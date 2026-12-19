@@ -46,6 +46,7 @@ function fixture(ffmpeg: FfmpegLocator) {
 }
 
 const url = (order: number | string, query = '') => `/api/movies/1/subtitles/embedded/${order}.vtt${query}`;
+const capablePlayback = '/api/movies/1/playback?video=h264&audio=aac&containers=mp4';
 const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
 
 describe('embedded subtitle route', () => {
@@ -101,7 +102,9 @@ describe('embedded subtitle route', () => {
       const cookie = String(set.headers['set-cookie']).split(';')[0];
       expect((await app.inject({ method: 'GET', url: url(2) })).statusCode).toBe(401);
       expect((await app.inject({ method: 'HEAD', url: url(2, '?key=wrong') })).statusCode).toBe(401);
-      const source = playbackSourceSchema.parse((await app.inject({ method: 'GET', url: '/api/movies/1/playback?video=h264', headers: { cookie } })).json());
+      const playback = await app.inject({ method: 'GET', url: capablePlayback, headers: { cookie } });
+      expect(playback.statusCode).toBe(200);
+      const source = playbackSourceSchema.parse(playback.json());
       const embedded = source.subtitles.find((subtitle) => subtitle.codec === 'WEBVTT')!;
       expect(embedded.url).toMatch(/^\/api\/movies\/1\/subtitles\/embedded\/2\.vtt\?key=/);
       expect((await app.inject({ method: 'GET', url: embedded.url })).statusCode).toBe(202);
@@ -118,7 +121,9 @@ describe('playback source with embedded subtitles', () => {
   it('lists the embedded text tracks and the image tracks for a capability request only', async () => {
     const { app, db } = fixture(fakeFfmpeg().locator);
     try {
-      const capable = playbackSourceSchema.parse((await app.inject({ method: 'GET', url: '/api/movies/1/playback?video=h264' })).json());
+      const playback = await app.inject({ method: 'GET', url: capablePlayback });
+      expect(playback.statusCode).toBe(200);
+      const capable = playbackSourceSchema.parse(playback.json());
       expect(capable.subtitles).toEqual([
         { url: '/api/movies/1/subtitles/embedded/2.vtt', language: 'eng', codec: 'WEBVTT', title: 'English', isForced: true, isHearingImpaired: false },
         { url: '/api/movies/1/subtitles/embedded/3.vtt', language: 'fra', codec: 'WEBVTT', title: null, isForced: false, isHearingImpaired: true }

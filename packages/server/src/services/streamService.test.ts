@@ -2,11 +2,10 @@ import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import Fastify from 'fastify';
+import { buildApp } from '../app.js';
 import { createDatabase } from '../db/db.js';
 import { FolderRepository } from '../repositories/folderRepository.js';
 import { MovieRepository } from '../repositories/movieRepository.js';
-import { registerStreamRoutes } from '../routes/stream.js';
 import { PlaybackService } from './playbackService.js';
 import { RangeError, StreamService } from './streamService.js';
 
@@ -20,14 +19,13 @@ async function createStream(filename = 'Example.2024.mp4') {
   const db = createDatabase(directory); const folders = new FolderRepository(db); const movies = new MovieRepository(db); const folder = folders.create(directory);
   const now = new Date().toISOString(); const entry = movies.upsertScanned({ folderId: folder.id, path: file, filename, title: 'Example', year: 2024, size: 10, mtimeMs: (await stat(file)).mtimeMs, seenAt: now });
   const playback = new PlaybackService(movies);
-  cleanupActions.push(() => db.close()); return { stream: new StreamService(playback), playback, id: entry.id };
+  cleanupActions.push(() => db.close()); return { stream: new StreamService(playback), db, directory, id: entry.id };
 }
 
 describe('StreamService', () => {
   it.each(['Example.mp4', '東京.mp4', 'दिल्ली.mp4', '🎬.mp4'])('serves full, HEAD and range responses over HTTP for %s', async (filename) => {
-    const { stream, playback, id } = await createStream(filename);
-    const app = Fastify();
-    registerStreamRoutes(app, stream, playback);
+    const { db, directory, id } = await createStream(filename);
+    const app = buildApp(db, directory, 0);
     try {
       const address = await app.listen({ host: '127.0.0.1', port: 0 });
       const url = `${address}/api/stream/${id}`;

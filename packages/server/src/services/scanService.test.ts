@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync, renameSync, readFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import Fastify from 'fastify';
+import { buildApp } from '../app.js';
 import { createDatabase } from '../db/db.js';
 import { FolderRepository } from '../repositories/folderRepository.js';
 import { MovieRepository } from '../repositories/movieRepository.js';
@@ -14,7 +14,6 @@ import { MediaTrackRepository } from '../repositories/mediaTrackRepository.js';
 import { ProfileRepository } from '../repositories/profileRepository.js';
 import { PlaybackProgressRepository } from '../repositories/playbackProgressRepository.js';
 import { WatchStateRepository } from '../repositories/watchStateRepository.js';
-import { registerFolderRoutes } from '../routes/folders.js';
 import { FolderService } from './folderService.js';
 import { LibraryRelinkService } from './libraryRelinkService.js';
 import type { MetadataMatchService } from './metadataMatchService.js';
@@ -43,7 +42,7 @@ function setup(runPending: () => Promise<void>, runCredits: () => Promise<void> 
   const probe = vi.fn<MediaProbeService['probe']>().mockRejectedValue(new Error('Corrupt file'));
   const media = new MediaInfoService(movies, new MediaTrackRepository(db), { probe } as unknown as MediaProbeService);
   const service = new ScanService(folders, movies, runs, new SettingRepository(db), { suggest } as unknown as MetadataMatchService, media, pictureArea, credits);
-  return { db, runs, pictureArea, credits, service, suggest, probe, source, library, folders, movies };
+  return { db, runs, pictureArea, credits, service, suggest, probe, source, library, folders, movies, root };
 }
 
 async function finished(runs: ScanRunRepository, id: number) {
@@ -205,9 +204,8 @@ describe('ScanService library recovery', () => {
   });
 
   it('re-enables a removed folder through its route and preserves its movie state', async () => {
-    const { db, runs, service, library, folders, movies } = setup(async () => {});
-    const app = Fastify();
-    registerFolderRoutes(app, new FolderService(folders, movies));
+    const { db, runs, service, library, folders, movies, root } = setup(async () => {});
+    const app = buildApp(db, join(root, 'data'), 0);
     try {
       await finished(runs, service.start().id);
       const owner = new ProfileRepository(db).getOwner()!.id;

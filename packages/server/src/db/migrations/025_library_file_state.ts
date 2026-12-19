@@ -1,7 +1,7 @@
 import type Database from 'better-sqlite3';
 
 export function ensureLibraryFileState(db: Database.Database): void {
-  const columns = new Set(db.pragma('table_info(movies)').map((column) => (column as { name: string }).name));
+  const columns = new Set((db.prepare('PRAGMA table_info(movies)').all() as Array<{ name: string }>).map((column) => column.name));
   db.transaction(() => {
     if (!columns.has('file_identity')) db.exec('ALTER TABLE movies ADD COLUMN file_identity TEXT');
     if (!columns.has('relink_path')) db.exec('ALTER TABLE movies ADD COLUMN relink_path TEXT');
