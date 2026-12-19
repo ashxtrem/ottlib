@@ -21,6 +21,7 @@ import dev.ottlib.core.network.AuthTokenInterceptor
 import dev.ottlib.core.network.DeviceIdInterceptor
 import dev.ottlib.core.network.OttlibApi
 import dev.ottlib.core.network.ProfileSessionInterceptor
+import dev.ottlib.core.network.WatchViewer
 import dev.ottlib.core.player.OttlibPlayerFactory
 import dev.ottlib.core.presentation.sync.LibrarySync
 import dev.ottlib.core.presentation.find.FindLauncher
@@ -64,7 +65,7 @@ class AppContainer(context: Context, val continueWatching: ContinueWatchingPubli
         .addInterceptor(ProfileSessionInterceptor({ profileTokens.tokenBlocking(it) }, { url, sent -> profileSession.onRequired(url, sent) }))
         .build()
 
-    val api: OttlibApi = OttlibApi(httpClient) { connection.activeServer.value }
+    val api: OttlibApi = OttlibApi(httpClient, profileTokens::tokenBlocking) { connection.activeServer.value }
     val connection = ConnectionManager(ServerStore(context), authTokens, ServerAccess(api::serverInfo, api::authStatus, api::login))
 
     /**
@@ -77,6 +78,9 @@ class AppContainer(context: Context, val continueWatching: ContinueWatchingPubli
         { connection.activeServer.value },
         { appScope.launch { continueWatching.clear() } },
     )
+
+    val activeViewer: Flow<WatchViewer?> = combine(connection.activeServer, profileSession.state) { _, _ -> api.watchViewer() }
+        .distinctUntilChanged()
 
     /** Recent searches are kept per server address and profile; follows both. Null while no server is active. */
     val recentSearchScope: Flow<String?> = combine(connection.activeServer, profileSession.state) { server, profile -> RecentSearchScope.of(server, profile) }

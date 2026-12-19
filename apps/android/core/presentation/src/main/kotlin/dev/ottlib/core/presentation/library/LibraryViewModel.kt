@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import dev.ottlib.core.network.MovieQuery
 import dev.ottlib.core.network.MovieSort
 import dev.ottlib.core.network.OttlibApi
+import dev.ottlib.core.network.WatchChanges
+import dev.ottlib.core.network.WatchViewer
 import dev.ottlib.core.presentation.PosterItem
 import dev.ottlib.core.presentation.hidden.withoutHidden
 import dev.ottlib.core.presentation.sync.LibrarySync
@@ -18,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -48,12 +51,16 @@ class LibraryViewModel(
     sync: LibrarySync,
     hiddenKeys: Flow<Set<String>> = flowOf(emptySet()),
     private val preset: LibraryPreset? = null,
+    viewerChanges: Flow<WatchViewer?> = emptyFlow(),
 ) : ViewModel() {
     private val state = MutableStateFlow(LibraryUiState(filters = preset?.applyTo(LibraryFilters()) ?: LibraryFilters()))
     /** [state] minus titles hidden on this device; paging still follows the unfiltered [state]. */
     val uiState: StateFlow<LibraryUiState> = combine(state, hiddenKeys) { current, hidden -> current.copy(items = current.items.withoutHidden(hidden)) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, state.value)
     private var page: Job? = null
+    private var viewer = api.watchViewer()
+    private var firstPageRevision = 0L
+    private val requestRevisions = mutableMapOf<Long, Long>()
     /** Restores focus to the same poster after returning from a movie. */
     var lastFocusedId: Long? = null
 
@@ -66,12 +73,26 @@ class LibraryViewModel(
             api.metadataRevision.collect { if (it > 0) { loadGenres(); reload() } }
         }
         viewModelScope.launch {
-            api.watchChange.collect { change ->
-                if (change == null) return@collect
-                state.update { current -> current.copy(items = current.items.map {
-                    if (it.id == change.movieId) it.copy(watched = change.watched, resumePositionMs = if (change.watched) null else it.resumePositionMs) else it
-                }) }
-                if (state.value.filters.watched != null) reload()
+            api.watchedEdits.collect { edits ->
+                if (edits.viewer != viewer || viewer != api.watchViewer()) return@collect
+                if (state.value.filters.watched != null && edits.revision > firstPageRevision) {
+                    reload()
+                } else {
+                    state.update { current ->
+                        current.copy(items = current.items.map { poster ->
+                            poster.withEdits(edits, requestRevisions.getValue(poster.id))
+                        })
+                    }
+                }
+            }
+        }
+        viewModelScope.launch {
+            viewerChanges.collect { active ->
+                if (active == viewer) return@collect
+                lastFocusedId = null
+                state.update { it.copy(genres = emptyList()) }
+                reload()
+                loadGenres()
             }
         }
         // A finished sync may have added titles (and genres): refresh the grid and the genre choices.
@@ -86,7 +107,12 @@ class LibraryViewModel(
     }
 
     private fun loadGenres() {
-        viewModelScope.launch { runCatching { api.filterOptions().genres }.onSuccess { genres -> state.update { it.copy(genres = genres) } } }
+        val requestedViewer = api.watchViewer()
+        viewModelScope.launch {
+            runCatching { api.filterOptions(requestedViewer).genres }.onSuccess { genres ->
+                if (requestedViewer == api.watchViewer()) state.update { it.copy(genres = genres) }
+            }
+        }
     }
 
     fun setFilters(filters: LibraryFilters) {
@@ -99,6 +125,8 @@ class LibraryViewModel(
 
     fun reload() {
         page?.cancel()
+        viewer = api.watchViewer()
+        requestRevisions.clear()
         state.update { it.copy(items = emptyList(), total = null, nextCursor = null, error = null) }
         fetch(cursor = null)
     }
@@ -107,28 +135,47 @@ class LibraryViewModel(
     fun loadMore() {
         val current = state.value
         if (current.loading || current.nextCursor == null) return
-        fetch(current.nextCursor)
+        if (viewer == api.watchViewer()) fetch(current.nextCursor) else reload()
     }
 
     private fun fetch(cursor: String?) {
         state.update { it.copy(loading = true) }
         val filters = state.value.filters
+        val requestedViewer = viewer
+        val query = MovieQuery(
+            watched = filters.watched,
+            genre = filters.genre,
+            mediaType = filters.mediaType,
+            sort = filters.sort,
+            limit = PAGE_SIZE,
+            cursor = cursor,
+            actor = filters.actor,
+            collection = filters.collectionId,
+        )
         page = viewModelScope.launch {
+            val revision = api.watchedEdits.value.revision
+            if (cursor == null) firstPageRevision = revision
             try {
-                val result = api.movies(MovieQuery(watched = filters.watched, genre = filters.genre, mediaType = filters.mediaType, sort = filters.sort, limit = PAGE_SIZE, cursor = cursor, actor = filters.actor, collection = filters.collectionId))
-                val change = api.watchChange.value
+                val result = api.movies(query, requestedViewer)
+                if (requestedViewer != api.watchViewer()) return@launch
+                val edits = api.watchedEdits.value.takeIf { it.viewer == requestedViewer }
                 val posters = result.items.map { item ->
-                    item.toPosterItem(api::resolve).let { poster ->
-                        if (change?.movieId == poster.id) poster.copy(watched = change.watched, resumePositionMs = if (change.watched) null else poster.resumePositionMs) else poster
-                    }
+                    requestRevisions[item.id] = revision
+                    item.toPosterItem { path -> api.resolve(path, requestedViewer) }
+                        .withEdits(edits, revision)
                 }
                 state.update { it.copy(items = it.items + posters, total = result.total, nextCursor = result.nextCursor, loading = false) }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                state.update { it.copy(loading = false, error = error.userMessage()) }
+                if (requestedViewer == api.watchViewer()) state.update { it.copy(loading = false, error = error.userMessage()) }
             }
         }
+    }
+
+    private fun PosterItem.withEdits(edits: WatchChanges?, revision: Long): PosterItem {
+        val change = edits?.byMovie?.get(id)?.takeIf { it.revision > revision } ?: return this
+        return copy(watched = change.watched, resumePositionMs = change.resumePositionMs)
     }
 
     companion object {
