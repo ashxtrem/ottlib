@@ -20,9 +20,6 @@ export class FolderService {
     const selected = aliases.find((alias) => resolve(alias) === requestedPath)
       ?? aliases.find((alias) => resolve(alias) === canonicalPath)
       ?? aliases[0] ?? canonicalPath;
-    for (const folder of this.folders.list()) {
-      if (folder.path !== selected && aliases.includes(folder.path)) this.remove(folder.id);
-    }
     return this.folders.create(selected);
   }
   public remove(id: number): void { this.movies.markFolderMissing(id); this.folders.remove(id); }

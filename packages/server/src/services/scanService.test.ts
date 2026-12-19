@@ -184,20 +184,23 @@ describe('ScanService library recovery', () => {
     } finally { db.close(); }
   });
 
-  it('prefers the requested stored root and enables only one equivalent alias', async () => {
-    const { db, library, folders, movies } = setup(async () => {});
+  it('prefers the requested stored root and preserves other enabled aliases', async () => {
+    const { db, runs, service: scanner, library, folders, movies } = setup(async () => {});
     const aliasPath = join(library, '..', 'alias');
+    const newAliasPath = join(library, '..', 'new-alias');
     symlinkSync(library, aliasPath, 'junction');
+    symlinkSync(library, newAliasPath, 'junction');
     const alias = folders.create(aliasPath);
     const service = new FolderService(folders, movies);
-    service.remove(1);
     service.remove(alias.id);
     try {
+      await finished(runs, scanner.start().id);
       expect(await service.add(aliasPath)).toMatchObject({ id: alias.id, path: aliasPath, enabled: true });
-      expect(folders.list().map(({ id }) => id)).toEqual([alias.id]);
-      expect(await service.add(library)).toMatchObject({ id: 1, path: library, enabled: true });
-      expect(folders.list().map(({ id }) => id)).toEqual([1]);
-      expect(folders.get(alias.id)?.enabled).toBe(false);
+      expect(folders.get(1)?.enabled).toBe(true);
+      expect(movies.get(1)?.missing).toBe(false);
+      expect(await service.add(newAliasPath)).toMatchObject({ id: 1, path: library, enabled: true });
+      expect(folders.get(alias.id)?.enabled).toBe(true);
+      expect(folders.paths()).toEqual([library, aliasPath]);
     } finally { db.close(); }
   });
 
