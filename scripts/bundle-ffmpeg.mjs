@@ -11,12 +11,12 @@ import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 
 // A dated autobuild, never `latest`. To update: pick a newer tag, take the hashes from its checksums.sha256.
-export const FFMPEG_RELEASE = 'autobuild-2026-11-10-12-39';
-const FFMPEG_BUILD = 'ffmpeg-n9.0.2-48-gd4070a14ce';
+export const FFMPEG_RELEASE = 'autobuild-2026-11-30-12-45';
+const FFMPEG_BUILD = 'ffmpeg-n9.1-7-gb19b76de55';
 const FFMPEG_ARCHIVES = {
-  'win32-x64': { file: `${FFMPEG_BUILD}-win64-gpl-9.0.zip`, sha256: 'e08cfa1d5ec52a4e405c55ddb6c91b42fb2a9dafe5bcecfcbffd6db3e9bdba0e' },
-  'linux-x64': { file: `${FFMPEG_BUILD}-linux64-gpl-9.0.tar.xz`, sha256: '8206a48ce342b5075d0e0293e468a61198a55b3ef479bec3f7e83b04a18667d4' },
-  'linux-arm64': { file: `${FFMPEG_BUILD}-linuxarm64-gpl-9.0.tar.xz`, sha256: '1da51cfc6e138620bf733937fea574313454f5b8b8de866dacc0e9ef9b6a0645' },
+  'win32-x64': { file: `${FFMPEG_BUILD}-win64-gpl-9.1.zip`, sha256: '9eed0a1d7afe36f2ecb44c03104a545c62ef87cc017f7d862ea18bffe0204a14' },
+  'linux-x64': { file: `${FFMPEG_BUILD}-linux64-gpl-9.1.tar.xz`, sha256: '1baa4ab43583a6c9882e7c7e61ed3bf16f8f09254c9a4265d616c30fe1fdf173' },
+  'linux-arm64': { file: `${FFMPEG_BUILD}-linuxarm64-gpl-9.1.tar.xz`, sha256: '4d1269102e02fc809d6564c8c914b955e8210c7cda4a0ae6abaa8601a6388c0f' },
 };
 
 export const FFMPEG_NOTICE =
