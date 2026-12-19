@@ -1,5 +1,7 @@
 import type { Settings } from '@ottlib/shared';
 
+export const maxMediaProbeAttempts = 3;
+
 export const defaultExtensions = ['mp4', 'mkv', 'avi', 'mov', 'm4v', 'wmv', 'flv', 'webm'];
 export const defaultIgnoredPatterns = ['.git', '@eaDir', 'sample', 'samples', 'extra', 'extras'];
 export const externalRequestTimeoutMs = 15_000;

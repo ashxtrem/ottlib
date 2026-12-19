@@ -24,6 +24,7 @@ import { TitleHeading } from '../components/TitleHeading';
 import { RatingsStrip } from '../components/RatingsStrip';
 import { CastRow } from '../components/CastRow';
 import { CollectionRow } from '../components/CollectionRow';
+import { RelinkMovie } from '../components/RelinkMovie';
 import { TrailerDialog } from '../components/TrailerDialog';
 
 
@@ -75,7 +76,8 @@ export function MovieDetailPage() {
   if (!movie.data) return <ErrorState resource="title" error={movie.error} retrying={movie.isFetching} onRetry={movie.refetch} />;
 
   const item = movie.data;
-  const activeTitle = override ?? item.title;
+  const baseTitle = item.metadataStatus === 'matched' ? item.title : item.title.replace(/ · S\d+E\d+$/, '');
+  const activeTitle = override ?? item.titleOverride ?? baseTitle;
   const runtime = formatRuntime(item.runtime, item.mediaInfo?.durationMs);
   const castMembers = item.castMembers.length ? item.castMembers : item.cast.map((name) => ({ name, photoUrl: null }));
   const toggleHidden = () => {
@@ -94,7 +96,8 @@ export function MovieDetailPage() {
           {item.posterUrl ? <PosterImage src={item.posterUrl} alt={`${item.title} poster`} loading="lazy" decoding="async" className="h-full w-full object-cover" style={{ viewTransitionName: 'poster' }} /> : <NoArtworkCard title={item.title} year={item.year} status={item.metadataStatus} />}
         </div>
         <div className="space-y-5">
-          <div><TitleHeading title={item.title} year={item.year} logoUrl={item.logoUrl} /><p className="mt-2 text-sm text-muted">{[runtime, item.metadataSource ?? 'Unmatched'].filter(Boolean).join(' · ')}</p><div className="mt-2"><RatingsStrip ratings={item.ratings} fallback={item.rating} /></div>{duplicates.data?.length ? <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-muted"><span>{duplicates.data.length} other cop{duplicates.data.length === 1 ? 'y' : 'ies'} in your library</span><button type="button" onClick={() => setCompareOpen(true)} className="rounded-lg border border-border-strong px-3 py-1.5 text-sm font-medium text-foreground hover:bg-surface-raised">Compare</button></div> : null}</div>
+          <div><TitleHeading title={item.title} year={item.year} logoUrl={item.logoUrl} /><p className="mt-2 text-sm text-muted">{[runtime, item.metadataSource ?? 'Unmatched'].filter(Boolean).join(' · ')}</p><div className="mt-2"><RatingsStrip ratings={item.ratings} fallback={item.rating} /></div>{duplicates.data?.movies.length ? <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-muted"><span>{duplicates.data.movies.length} possible match{duplicates.data.movies.length === 1 ? '' : 'es'}</span><button type="button" onClick={() => setCompareOpen(true)} className="rounded-lg border border-border-strong px-3 py-1.5 text-sm font-medium text-foreground hover:bg-surface-raised">Compare</button></div> : null}</div>
+          {item.missing && <RelinkMovie key={item.id} movie={item} />}
           <MovieActionButtons imdbUrl={imdbUrl} movie={item} onManageShelves={() => setShelfManagerOpen(true)} onSubtitles={() => setSubtitlesOpen(true)} onToggleWatched={() => actions.watch.mutate({ id: item.id, watched: !item.watched })} watchPending={actions.watch.isPending} hidden={hiddenTitles.isHidden(item)} onToggleHidden={toggleHidden} onTrailer={() => setTrailerOpen(true)} />
           {next.data && <NextTitlePanel current={item} next={next.data} shelfId={shelfId} />}
           {item.overview && <p className="max-w-3xl leading-7 text-foreground/90">{item.overview}</p>}
@@ -135,7 +138,7 @@ export function MovieDetailPage() {
     </div>}
     <MovieShelfDialog open={shelfManagerOpen} movie={item} shelves={shelves.data ?? []} saving={shelfActions.updateMovieShelves.isPending} onClose={() => setShelfManagerOpen(false)} onSave={({ shelfIds, newShelfName }) => shelfActions.updateMovieShelves.mutate({ movieId: item.id, shelfIds, newShelfName }, { onSuccess: () => setShelfManagerOpen(false) })} />
     <MetadataRefreshDialog open={refreshDialogOpen} title="Refresh title metadata" count={1} running={metadataRefresh.start.isPending} onClose={() => setRefreshDialogOpen(false)} onConfirm={() => metadataRefresh.start.mutate([item.id], { onSuccess: () => setRefreshDialogOpen(false) })} />
-    <DuplicateCompareDialog open={compareOpen} onClose={() => setCompareOpen(false)} primary={item} duplicates={duplicates.data ?? []} onDeleted={(deletedId, remaining) => { if (remaining.length === 0) setCompareOpen(false); if (deletedId === item.id && remaining[0]) { setCompareOpen(false); navigate(`/movie/${remaining[0].id}`, { replace: true }); } }} />
+    <DuplicateCompareDialog open={compareOpen} onClose={() => setCompareOpen(false)} primary={item} duplicates={duplicates.data?.movies ?? []} deletableIds={duplicates.data?.deletableIds ?? []} onDeleted={(deletedId, survivorId) => { if (deletedId === item.id) { setCompareOpen(false); navigate(`/movie/${survivorId}`, { replace: true }); } }} />
     {subtitlesOpen && <SubtitleDialog key={item.id} movie={item} onClose={() => setSubtitlesOpen(false)} />}
     {item.trailerKey && <TrailerDialog trailerKey={item.trailerKey} title={item.title} open={trailerOpen} onClose={() => setTrailerOpen(false)} />}
   </section>;
