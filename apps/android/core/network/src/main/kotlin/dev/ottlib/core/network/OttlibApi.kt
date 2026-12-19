@@ -62,15 +62,30 @@ private val subtitleRequestJson = Json(OttlibJson) { encodeDefaults = true }
  * Typed client for the Ottlib server endpoints the TV app uses. [baseUrl] is read per call so the
  * active server can change (Settings → Change server) without rebuilding the client.
  */
-class OttlibApi(private val client: OkHttpClient, private val baseUrl: () -> HttpUrl?) {
+class OttlibApi(
+    private val client: OkHttpClient,
+    private val profileToken: ((HttpUrl) -> String?)? = null,
+    private val baseUrl: () -> HttpUrl?,
+) {
     private val changes = MutableStateFlow(0L)
     val libraryRevision = changes.asStateFlow()
     private val metadataChanges = MutableStateFlow(0L)
     val metadataRevision = metadataChanges.asStateFlow()
     fun metadataUpdated() { metadataChanges.update { it + 1 }; changed() }
-    private val watchChanges = MutableStateFlow<WatchChange?>(null)
-    val watchChange = watchChanges.asStateFlow()
-    private fun watched(id: Long, watched: Boolean) { watchChanges.value = WatchChange(id, watched); changed() }
+    private val watchChanges = MutableStateFlow(WatchChanges())
+    val watchedEdits = watchChanges.asStateFlow()
+
+    fun watchViewer(): WatchViewer? = baseUrl()?.let { base ->
+        val origin = HttpUrl.Builder().scheme(base.scheme).host(base.host).port(base.port).build()
+        WatchViewer(origin, profileToken?.invoke(origin), sessionCaptured = profileToken != null)
+    }
+
+    private fun requireWatchViewer(): WatchViewer = checkNotNull(watchViewer()) { "No Ottlib server selected" }
+
+    private fun watched(viewer: WatchViewer, id: Long, watched: Boolean) {
+        watchChanges.update { if (viewer == watchViewer()) it.record(viewer, id, watched) else it }
+        if (viewer == watchViewer()) changed()
+    }
     private fun changed() { changes.update { it + 1 } }
     private val jsonType = "application/json".toMediaType()
 
@@ -106,7 +121,10 @@ class OttlibApi(private val client: OkHttpClient, private val baseUrl: () -> Htt
         client.newCall(Request.Builder().url(url("/api/profiles/$id")).delete().build()).awaitBody()
     }
 
-    suspend fun movies(query: MovieQuery): MovieListPage = get(query.applyTo(url("/api/movies").newBuilder()).build())
+    suspend fun movies(query: MovieQuery, viewer: WatchViewer? = null): MovieListPage {
+        val endpoint = viewer?.origin?.resolve("/api/movies") ?: url("/api/movies")
+        return get(query.applyTo(endpoint.newBuilder()).build(), viewer)
+    }
     suspend fun continueWatching(limit: Int = 20): List<MovieListItem> =
         get(url("/api/movies/continue-watching").newBuilder().addQueryParameter("limit", limit.toString()).build())
     suspend fun movie(id: Long): Movie = get(url("/api/movies/$id"))
@@ -141,10 +159,14 @@ class OttlibApi(private val client: OkHttpClient, private val baseUrl: () -> Htt
         send("POST", url("/api/movies/$id/subtitles/search"), subtitleRequestJson.encodeToString(SubtitleSearch.serializer(), search))
     suspend fun downloadSubtitle(id: Long, resultId: String): SubtitleDownloadResponse =
         send("POST", url("/api/movies/$id/subtitles/download"), OttlibJson.encodeToString(SubtitleDownloadRequest.serializer(), SubtitleDownloadRequest(resultId)))
-    suspend fun nextMovie(id: Long, shelfId: Long? = null): Movie? = get(sequenceUrl(id, "next", shelfId))
-    suspend fun complete(id: Long, shelfId: Long? = null): Movie = post<Movie>(sequenceUrl(id, "complete", shelfId)).also { watched(id, true) }
-    private fun sequenceUrl(id: Long, action: String, shelfId: Long?): HttpUrl =
-        url("/api/movies/$id/$action").newBuilder().apply { shelfId?.let { addQueryParameter("shelfId", it.toString()) } }.build()
+    suspend fun nextMovie(id: Long, shelfId: Long? = null): Movie? = get(sequenceUrl(url("/api/movies/$id/next"), shelfId))
+    suspend fun complete(id: Long, shelfId: Long? = null): Movie {
+        val viewer = requireWatchViewer()
+        val endpoint = sequenceUrl(viewer.origin.resolve("/api/movies/$id/complete")!!, shelfId)
+        return post<Movie>(endpoint, viewer).also { watched(viewer, id, true) }
+    }
+    private fun sequenceUrl(endpoint: HttpUrl, shelfId: Long?): HttpUrl =
+        endpoint.newBuilder().apply { shelfId?.let { addQueryParameter("shelfId", it.toString()) } }.build()
 
     /** Sets the shared "credits start here" mark at [startMs], or clears it with null; answers the credits the title now resolves to. */
     suspend fun setCreditsMark(id: Long, startMs: Long?): Credits? =
@@ -156,10 +178,18 @@ class OttlibApi(private val client: OkHttpClient, private val baseUrl: () -> Htt
     suspend fun setAutoSkipDefaults(defaults: AutoSkipDefaults): AutoSkipDefaults =
         send("PUT", url("/api/profiles/current/auto-skip"), OttlibJson.encodeToString(AutoSkipDefaults.serializer(), defaults))
 
-    suspend fun setWatched(id: Long, watched: Boolean): Movie =
-        send<Movie>("PUT", url("/api/movies/$id/watch-state"), OttlibJson.encodeToString(WatchStateUpdate.serializer(), WatchStateUpdate(watched))).also { watched(id, it.watched) }
-    suspend fun saveProgress(id: Long, update: PlaybackProgressUpdate): PlaybackProgressResult =
-        send<PlaybackProgressResult>("PUT", url("/api/movies/$id/progress"), OttlibJson.encodeToString(PlaybackProgressUpdate.serializer(), update)).also { if (it.watched) watched(id, true) }
+    suspend fun setWatched(id: Long, watched: Boolean): Movie {
+        val viewer = requireWatchViewer()
+        val payload = OttlibJson.encodeToString(WatchStateUpdate.serializer(), WatchStateUpdate(watched))
+        return send<Movie>("PUT", viewer.origin.resolve("/api/movies/$id/watch-state")!!, payload, viewer)
+            .also { watched(viewer, id, it.watched) }
+    }
+    suspend fun saveProgress(id: Long, update: PlaybackProgressUpdate): PlaybackProgressResult {
+        val viewer = requireWatchViewer()
+        val payload = OttlibJson.encodeToString(PlaybackProgressUpdate.serializer(), update)
+        return send<PlaybackProgressResult>("PUT", viewer.origin.resolve("/api/movies/$id/progress")!!, payload, viewer)
+            .also { if (it.watched) watched(viewer, id, true) }
+    }
     suspend fun clearProgress(id: Long) {
         client.newCall(Request.Builder().url(url("/api/movies/$id/progress")).delete().build()).awaitBody()
         changed()
@@ -200,15 +230,15 @@ class OttlibApi(private val client: OkHttpClient, private val baseUrl: () -> Htt
 
     private fun url(path: String): HttpUrl = (baseUrl() ?: throw IllegalStateException("No Ottlib server selected")).resolve(path)!!
 
-    private suspend inline fun <reified T> get(url: HttpUrl): T =
-        OttlibJson.decodeFromString(client.newCall(Request.Builder().url(url).get().build()).awaitBody())
+    private suspend inline fun <reified T> get(url: HttpUrl, viewer: WatchViewer? = null): T =
+        OttlibJson.decodeFromString(client.newCall(Request.Builder().url(url).tag(WatchViewer::class.java, viewer).get().build()).awaitBody())
 
     /** A POST with no body and no content type, exactly as the web client sends it (Fastify rejects an empty JSON body). */
-    private suspend inline fun <reified T> post(url: HttpUrl): T =
-        OttlibJson.decodeFromString(client.newCall(Request.Builder().url(url).post(ByteArray(0).toRequestBody()).build()).awaitBody())
+    private suspend inline fun <reified T> post(url: HttpUrl, viewer: WatchViewer? = null): T =
+        OttlibJson.decodeFromString(client.newCall(Request.Builder().url(url).tag(WatchViewer::class.java, viewer).post(ByteArray(0).toRequestBody()).build()).awaitBody())
 
-    private suspend inline fun <reified T> send(method: String, url: HttpUrl, json: String): T =
-        OttlibJson.decodeFromString(client.newCall(Request.Builder().url(url).method(method, json.toRequestBody(jsonType)).build()).awaitBody())
+    private suspend inline fun <reified T> send(method: String, url: HttpUrl, json: String, viewer: WatchViewer? = null): T =
+        OttlibJson.decodeFromString(client.newCall(Request.Builder().url(url).tag(WatchViewer::class.java, viewer).method(method, json.toRequestBody(jsonType)).build()).awaitBody())
 
     companion object {
         const val DEFAULT_PORT = 8081

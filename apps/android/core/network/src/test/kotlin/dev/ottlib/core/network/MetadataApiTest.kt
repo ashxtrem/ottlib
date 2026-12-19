@@ -51,7 +51,7 @@ class MetadataApiTest {
         assertEquals("""{"candidate":{"provider":"tmdb","providerId":"42","mediaType":"tv"},"season":3,"episode":7}""", request.body.readUtf8())
         assertEquals(1L, api.metadataRevision.value)
         assertEquals(1L, api.libraryRevision.value)
-        assertNull(api.watchChange.value)
+        assertEquals(0L, api.watchedEdits.value.revision)
     }
 
     @Test fun acceptsASavedSuggestionAndOmitsEpisodeFieldsForMovies() = runTest {

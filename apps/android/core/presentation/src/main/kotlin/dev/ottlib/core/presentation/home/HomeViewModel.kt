@@ -6,6 +6,7 @@ import dev.ottlib.core.model.Movie
 import dev.ottlib.core.network.MovieQuery
 import dev.ottlib.core.network.MovieSort
 import dev.ottlib.core.network.OttlibApi
+import dev.ottlib.core.network.WatchViewer
 import dev.ottlib.core.presentation.LoadState
 import dev.ottlib.core.presentation.PosterItem
 import dev.ottlib.core.presentation.hidden.withoutHidden
@@ -61,18 +62,22 @@ class HomeViewModel(private val api: OttlibApi, sync: LibrarySync, hiddenKeys: F
     var lastFocus: FocusTarget? = null
     private var resumedOnce = false
     private var loading: Job? = null
+    private var loadedViewer: WatchViewer? = null
+    private var loadedRevision = 0L
 
     init {
         load()
         viewModelScope.launch { api.libraryRevision.collect { if (it > 0) load() } }
         viewModelScope.launch {
-            api.watchChange.collect { change ->
-                if (change == null) return@collect
+            api.watchedEdits.collect { edits ->
+                if (edits.viewer != loadedViewer || loadedViewer != api.watchViewer() || edits.revision <= loadedRevision) return@collect
                 state.update { current ->
                     if (current !is LoadState.Loaded) current else LoadState.Loaded(current.value.map { row ->
-                        row.copy(items = row.items.map { item ->
-                            if (item.id == change.movieId) item.copy(watched = change.watched, resumePositionMs = if (change.watched) null else item.resumePositionMs) else item
-                        }.filterNot { it.id == change.movieId && change.watched && row.key in listOf(CONTINUE_KEY, UNWATCHED_KEY) })
+                        row.copy(items = row.items.mapNotNull { item ->
+                            val change = edits.byMovie[item.id]?.takeIf { it.revision > loadedRevision } ?: return@mapNotNull item
+                            if (change.watched && (row.key == CONTINUE_KEY || row.key == UNWATCHED_KEY)) return@mapNotNull null
+                            item.copy(watched = change.watched, resumePositionMs = if (change.watched) null else item.resumePositionMs)
+                        })
                     }.filter { it.items.isNotEmpty() })
                 }
             }
@@ -85,7 +90,18 @@ class HomeViewModel(private val api: OttlibApi, sync: LibrarySync, hiddenKeys: F
         loading?.cancel()
         loading = viewModelScope.launch {
             if (state.value !is LoadState.Loaded) state.value = LoadState.Loading
-            state.value = try { LoadState.Loaded(buildRows()) } catch (error: CancellationException) { throw error } catch (error: Exception) { LoadState.Failed(error.userMessage()) }
+            val viewer = api.watchViewer()
+            val revision = api.watchedEdits.value.revision
+            state.value = try {
+                val rows = buildRows()
+                loadedViewer = viewer
+                loadedRevision = revision
+                LoadState.Loaded(rows)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                LoadState.Failed(error.userMessage())
+            }
         }
     }
 
