@@ -12,16 +12,16 @@ data class WatchViewer internal constructor(
 }
 
 /** Successful writes, ordered relative to the start of each Library page request. */
-data class WatchChange(val watched: Boolean, val revision: Long)
+data class WatchChange(val watched: Boolean, val resumePositionMs: Long?, val revision: Long)
 
 data class WatchChanges internal constructor(
     val viewer: WatchViewer? = null,
     val revision: Long = 0,
     val byMovie: Map<Long, WatchChange> = emptyMap(),
 ) {
-    internal fun record(viewer: WatchViewer, id: Long, watched: Boolean): WatchChanges {
+    internal fun record(viewer: WatchViewer, id: Long, watched: Boolean, resumePositionMs: Long?): WatchChanges {
         val next = revision + 1
         val previous = if (this.viewer == viewer) byMovie else emptyMap()
-        return WatchChanges(viewer, next, previous + (id to WatchChange(watched, next)))
+        return WatchChanges(viewer, next, previous + (id to WatchChange(watched, resumePositionMs, next)))
     }
 }

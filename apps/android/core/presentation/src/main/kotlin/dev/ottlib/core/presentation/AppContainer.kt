@@ -79,7 +79,7 @@ class AppContainer(context: Context, val continueWatching: ContinueWatchingPubli
         { appScope.launch { continueWatching.clear() } },
     )
 
-    val libraryViewer: Flow<WatchViewer?> = combine(connection.activeServer, profileSession.state) { _, _ -> api.watchViewer() }
+    val activeViewer: Flow<WatchViewer?> = combine(connection.activeServer, profileSession.state) { _, _ -> api.watchViewer() }
         .distinctUntilChanged()
 
     /** Recent searches are kept per server address and profile; follows both. Null while no server is active. */

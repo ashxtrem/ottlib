@@ -82,8 +82,8 @@ class OttlibApi(
 
     private fun requireWatchViewer(): WatchViewer = checkNotNull(watchViewer()) { "No Ottlib server selected" }
 
-    private fun watched(viewer: WatchViewer, id: Long, watched: Boolean) {
-        watchChanges.update { if (viewer == watchViewer()) it.record(viewer, id, watched) else it }
+    private fun watched(viewer: WatchViewer, id: Long, watched: Boolean, resumePositionMs: Long?) {
+        watchChanges.update { if (viewer == watchViewer()) it.record(viewer, id, watched, resumePositionMs) else it }
         if (viewer == watchViewer()) changed()
     }
     private fun changed() { changes.update { it + 1 } }
@@ -122,12 +122,12 @@ class OttlibApi(
     }
 
     suspend fun movies(query: MovieQuery, viewer: WatchViewer? = null): MovieListPage {
-        val endpoint = viewer?.origin?.resolve("/api/movies") ?: url("/api/movies")
+        val endpoint = url("/api/movies", viewer)
         return get(query.applyTo(endpoint.newBuilder()).build(), viewer)
     }
-    suspend fun continueWatching(limit: Int = 20): List<MovieListItem> =
-        get(url("/api/movies/continue-watching").newBuilder().addQueryParameter("limit", limit.toString()).build())
-    suspend fun movie(id: Long): Movie = get(url("/api/movies/$id"))
+    suspend fun continueWatching(limit: Int = 20, viewer: WatchViewer? = null): List<MovieListItem> =
+        get(url("/api/movies/continue-watching", viewer).newBuilder().addQueryParameter("limit", limit.toString()).build(), viewer)
+    suspend fun movie(id: Long, viewer: WatchViewer? = null): Movie = get(url("/api/movies/$id", viewer), viewer)
     /** The saga the title with this movie id belongs to: the titles the library owns and the parts it lacks, or null when it has none (404). */
     suspend fun collection(id: Long): MovieCollection? = try {
         get<MovieCollection>(url("/api/movies/$id/collection"))
@@ -143,9 +143,9 @@ class OttlibApi(
     }
     suspend fun recommendations(id: Long, limit: Int = 24): List<Recommendation> =
         get(url("/api/movies/$id/recommendations").newBuilder().addQueryParameter("limit", limit.toString()).build())
-    suspend fun filterOptions(): MovieFilterOptions = get(url("/api/movies/filter-options"))
-    suspend fun shelves(): List<ShelfSummary> = get(url("/api/shelves"))
-    suspend fun shelf(id: Long): ShelfDetail = get(url("/api/shelves/$id"))
+    suspend fun filterOptions(viewer: WatchViewer? = null): MovieFilterOptions = get(url("/api/movies/filter-options", viewer), viewer)
+    suspend fun shelves(viewer: WatchViewer? = null): List<ShelfSummary> = get(url("/api/shelves", viewer), viewer)
+    suspend fun shelf(id: Long, viewer: WatchViewer? = null): ShelfDetail = get(url("/api/shelves/$id", viewer), viewer)
     /** The plain direct source, or with [request] the server's direct/remux/transcode answer for those capabilities (503 when every transcode slot is busy). */
     suspend fun playbackSource(id: Long, request: PlaybackRequest? = null): PlaybackSource =
         get(url("/api/movies/$id/playback").let { base -> request?.applyTo(base.newBuilder())?.build() ?: base })
@@ -163,7 +163,7 @@ class OttlibApi(
     suspend fun complete(id: Long, shelfId: Long? = null): Movie {
         val viewer = requireWatchViewer()
         val endpoint = sequenceUrl(viewer.origin.resolve("/api/movies/$id/complete")!!, shelfId)
-        return post<Movie>(endpoint, viewer).also { watched(viewer, id, true) }
+        return post<Movie>(endpoint, viewer).also { watched(viewer, id, true, it.resumePositionMs) }
     }
     private fun sequenceUrl(endpoint: HttpUrl, shelfId: Long?): HttpUrl =
         endpoint.newBuilder().apply { shelfId?.let { addQueryParameter("shelfId", it.toString()) } }.build()
@@ -182,13 +182,13 @@ class OttlibApi(
         val viewer = requireWatchViewer()
         val payload = OttlibJson.encodeToString(WatchStateUpdate.serializer(), WatchStateUpdate(watched))
         return send<Movie>("PUT", viewer.origin.resolve("/api/movies/$id/watch-state")!!, payload, viewer)
-            .also { watched(viewer, id, it.watched) }
+            .also { watched(viewer, id, it.watched, it.resumePositionMs) }
     }
     suspend fun saveProgress(id: Long, update: PlaybackProgressUpdate): PlaybackProgressResult {
         val viewer = requireWatchViewer()
         val payload = OttlibJson.encodeToString(PlaybackProgressUpdate.serializer(), update)
         return send<PlaybackProgressResult>("PUT", viewer.origin.resolve("/api/movies/$id/progress")!!, payload, viewer)
-            .also { if (it.watched) watched(viewer, id, true) }
+            .also { if (it.watched) watched(viewer, id, true, it.resumePositionMs) }
     }
     suspend fun clearProgress(id: Long) {
         client.newCall(Request.Builder().url(url("/api/movies/$id/progress")).delete().build()).awaitBody()
@@ -228,7 +228,11 @@ class OttlibApi(
     /** Turns a server-relative path (`/media/posters/x.jpg`, `/api/stream/1`) into an absolute URL on the active server. */
     fun resolve(path: String?): String? = path?.let { baseUrl()?.resolve(it)?.toString() }
 
-    private fun url(path: String): HttpUrl = (baseUrl() ?: throw IllegalStateException("No Ottlib server selected")).resolve(path)!!
+    fun resolve(path: String?, viewer: WatchViewer?): String? =
+        path?.let { viewer?.origin?.resolve(it)?.toString() }
+
+    private fun url(path: String, viewer: WatchViewer? = null): HttpUrl =
+        (viewer?.origin ?: baseUrl() ?: throw IllegalStateException("No Ottlib server selected")).resolve(path)!!
 
     private suspend inline fun <reified T> get(url: HttpUrl, viewer: WatchViewer? = null): T =
         OttlibJson.decodeFromString(client.newCall(Request.Builder().url(url).tag(WatchViewer::class.java, viewer).get().build()).awaitBody())

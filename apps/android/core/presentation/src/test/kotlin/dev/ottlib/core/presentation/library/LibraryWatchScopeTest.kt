@@ -65,7 +65,7 @@ class LibraryWatchScopeTest {
         }
     }
 
-    @Test fun preEditPagePreservesNewerEditsForEachMovie() = runTest {
+    @Test fun preEditPagePreservesNewerEditsAndWatchedReplayProgress() = runTest {
         val pageStarted = CompletableDeferred<Unit>()
         val releasePage = CountDownLatch(1)
         server { request ->
@@ -73,6 +73,8 @@ class LibraryWatchScopeTest {
                 pageStarted.complete(Unit)
                 check(releasePage.await(10, TimeUnit.SECONDS))
                 TestJson.page(TestJson.listItem(7, resumePositionMs = 720_000), TestJson.listItem(8, resumePositionMs = 60_000))
+            } else if (request.requestUrl?.encodedPath == "/api/movies/8/progress") {
+                """{"resumePositionMs":120000,"watched":true}"""
             } else null
         }.use { server ->
             val api = OttlibApi(OkHttpClient()) { server.url("/") }
@@ -86,10 +88,9 @@ class LibraryWatchScopeTest {
                 }
                 val posters = viewModel.uiState.first { it.items.isNotEmpty() }.items
                 assertEquals(listOf(7L, 8L), posters.map { it.id })
-                posters.forEach {
-                    assertTrue(it.watched)
-                    assertNull(it.resumePositionMs)
-                }
+                assertTrue(posters.all { it.watched })
+                assertNull(posters[0].resumePositionMs)
+                assertEquals(120_000L, posters[1].resumePositionMs)
             }
         }
     }

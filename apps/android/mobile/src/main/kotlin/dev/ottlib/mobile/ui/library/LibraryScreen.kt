@@ -52,7 +52,7 @@ private enum class LibraryDialog { Sort, Watched, Genre, Type }
 fun LibraryScreen(onOpenMovie: (Long) -> Unit, preset: LibraryPreset? = null, title: String = "Library", onBack: (() -> Unit)? = null) {
     val container = appContainer()
     // A preset grid gets its own ViewModel, never the top-level library's.
-    val viewModel = viewModel(key = preset?.let { "library-$it" }) { LibraryViewModel(container.api, container.librarySync, container.hiddenTitles.keys, preset, container.libraryViewer) }
+    val viewModel = viewModel(key = preset?.let { "library-$it" }) { LibraryViewModel(container.api, container.librarySync, container.hiddenTitles.keys, preset, container.activeViewer) }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var dialog by rememberSaveable { mutableStateOf<LibraryDialog?>(null) }
     val filters = state.filters

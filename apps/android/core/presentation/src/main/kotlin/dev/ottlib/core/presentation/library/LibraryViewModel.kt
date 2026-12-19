@@ -109,7 +109,7 @@ class LibraryViewModel(
     private fun loadGenres() {
         val requestedViewer = api.watchViewer()
         viewModelScope.launch {
-            runCatching { api.filterOptions().genres }.onSuccess { genres ->
+            runCatching { api.filterOptions(requestedViewer).genres }.onSuccess { genres ->
                 if (requestedViewer == api.watchViewer()) state.update { it.copy(genres = genres) }
             }
         }
@@ -161,7 +161,7 @@ class LibraryViewModel(
                 val edits = api.watchedEdits.value.takeIf { it.viewer == requestedViewer }
                 val posters = result.items.map { item ->
                     requestRevisions[item.id] = revision
-                    item.toPosterItem { path -> path?.let { requestedViewer?.origin?.resolve(it)?.toString() } }
+                    item.toPosterItem { path -> api.resolve(path, requestedViewer) }
                         .withEdits(edits, revision)
                 }
                 state.update { it.copy(items = it.items + posters, total = result.total, nextCursor = result.nextCursor, loading = false) }
@@ -175,7 +175,7 @@ class LibraryViewModel(
 
     private fun PosterItem.withEdits(edits: WatchChanges?, revision: Long): PosterItem {
         val change = edits?.byMovie?.get(id)?.takeIf { it.revision > revision } ?: return this
-        return copy(watched = change.watched, resumePositionMs = if (change.watched) null else resumePositionMs)
+        return copy(watched = change.watched, resumePositionMs = change.resumePositionMs)
     }
 
     companion object {

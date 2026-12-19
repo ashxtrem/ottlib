@@ -45,7 +45,7 @@ import dev.ottlib.mobile.ui.profiles.ProfileChip
 @Composable
 fun HomeScreen(onOpenMovie: (Long) -> Unit, onPlay: (Long) -> Unit, onSwitchProfile: () -> Unit) {
     val container = appContainer()
-    val viewModel = viewModel { HomeViewModel(container.api, container.librarySync, container.hiddenTitles.keys) }
+    val viewModel = viewModel { HomeViewModel(container.api, container.librarySync, container.hiddenTitles.keys, container.activeViewer) }
     val state by viewModel.rows.collectAsStateWithLifecycle()
     val hero by viewModel.hero.collectAsStateWithLifecycle()
     val profile by container.profileSession.state.collectAsStateWithLifecycle()
