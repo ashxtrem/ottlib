@@ -119,16 +119,30 @@ describe('LibraryDeletionService', () => {
   it.each([
     ['missing file identity', 'UPDATE movies SET file_identity = NULL WHERE id = 2'],
     ['unknown media type', 'UPDATE movies SET metadata_media_type = NULL'],
-    ['blank strong identifiers', "UPDATE movies SET imdb_id = ' ', provider_id = ' '"],
-    ['plus-delimited episode bundle', "UPDATE movies SET metadata_media_type = 'tv', season = 1, episode = 1, raw_filename = 'Atlas.S01E01+E02.mkv'"],
-    ['ampersand-delimited episode bundle', "UPDATE movies SET metadata_media_type = 'tv', season = 1, episode = 1, raw_filename = 'Atlas.S01E01 & E02.mkv'"],
-    ['ranges', "UPDATE movies SET metadata_media_type = 'tv', season = 1, episode = 1, raw_filename = 'Atlas.S01E01-E02.mkv'"]
+    ['blank strong identifiers', "UPDATE movies SET imdb_id = ' ', provider_id = ' '"]
   ])('refuses to delete with %s', async (_label, state) => {
     const { db, paths, service } = library(['Arrival.720p.mkv', 'Arrival.2160p.mkv']);
     try {
       db.exec(state);
       expect((await service.eligibleCopies([1, 2])).size).toBe(0);
       expect(await service.deleteCopy(1)).toMatchObject({ ok: false, status: 409 });
+      expect(paths.map((path) => readFileSync(path, 'utf8'))).toEqual(['video', 'video']);
+    } finally { db.close(); }
+  });
+
+  it.each([
+    'Atlas.S01E01+E02.mkv',
+    'Atlas.S01E01 & E02.mkv',
+    'Atlas.S01E01-E02.mkv',
+    'Atlas.S01E01 and E02.mkv',
+    'Atlas.S01E01 to E02.mkv'
+  ])('refuses deletion in either direction for %s paired with a single episode', async (bundle) => {
+    const { db, paths, service } = library(['Atlas.S01E01.mkv', bundle]);
+    try {
+      db.exec("UPDATE movies SET metadata_media_type = 'tv', season = 1, episode = 1");
+      expect((await service.eligibleCopies([1, 2])).size).toBe(0);
+      expect(await service.deleteCopy(1)).toMatchObject({ ok: false, status: 409 });
+      expect(await service.deleteCopy(2)).toMatchObject({ ok: false, status: 409 });
       expect(paths.map((path) => readFileSync(path, 'utf8'))).toEqual(['video', 'video']);
     } finally { db.close(); }
   });
