@@ -34,7 +34,7 @@ async function sendFile(reply: FastifyReply, path: Promise<string>) {
 export function registerHlsRoutes(app: FastifyInstance, sessions: TranscodeSessionService, info: TranscodeInfoService): void {
   app.get<{ Params: HlsParams }>(hlsRoutes.playlist, async (request, reply) => {
     try {
-      const body = sessions.playlist(Number(request.params.id), request.params.sessionId);
+      const body = sessions.playlist(Number(request.params.id), request.params.sessionId, request.streamGrantQuery);
       return reply.header('content-type', 'application/vnd.apple.mpegurl').header('cache-control', 'no-store').send(body);
     } catch (error) { return sendError(reply, error); }
   });

@@ -434,7 +434,7 @@ describe('native client endpoints', () => {
       expect((await app.inject({ method: 'GET', url: '/api/movies/1', headers: authorized })).statusCode).toBe(200);
 
       const source = playbackSourceSchema.parse((await app.inject({ method: 'GET', url: '/api/movies/1/playback', headers: authorized })).json());
-      expect(source.streamUrl).toMatch(/^\/api\/stream\/1\?key=[\w-]+$/);
+      expect(source.streamUrl).toMatch(/^\/api\/stream\/1\?key=v1\.\d+\.[\w-]{43}$/);
       expect(source.framePreviewUrl).toBe(source.streamUrl.replace('/api/stream/1', '/api/movies/1/frame'));
       expect((await app.inject({ method: 'HEAD', url: source.streamUrl })).statusCode).toBe(200);
       expect((await app.inject({ method: 'GET', url: source.subtitles[0].url })).statusCode).toBe(200);

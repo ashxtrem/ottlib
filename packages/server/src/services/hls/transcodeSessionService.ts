@@ -129,9 +129,9 @@ export class TranscodeSessionService implements HlsSessionOpener {
     return { playlistUrl: `${base}/main.m3u8${this.options.streamQuery(input.movie.id)}`, sessionUrl: base };
   }
 
-  public playlist(movieId: number, id: string): string {
+  public playlist(movieId: number, id: string, grantQuery = this.options.streamQuery(movieId)): string {
     const session = this.get(movieId, id);
-    return buildHlsPlaylist(session.options.plan, this.options.streamQuery(movieId));
+    return buildHlsPlaylist(session.options.plan, grantQuery);
   }
 
   public async init(movieId: number, id: string): Promise<string> { return this.get(movieId, id).init(); }

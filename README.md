@@ -152,6 +152,18 @@ config/     Bootstrap configuration example
 
 OttLib is designed for a single home LAN. There are no user accounts; instead you can set an optional **access PIN** (Settings → Access PIN, 4–8 digits). With a PIN set, every browser and the TV and phone apps must enter it once; repeated wrong PINs lock the client out for increasing periods. Without a PIN, anyone on your network can browse and stream. Either way, keep OttLib behind your local network: it serves plain HTTP and is not hardened for the public internet.
 
+### Server-local maintenance
+
+Set `"localMaintenanceOnly": true` in `config/config.json` and restart OttLib to restrict shared library changes to the server computer. The default is `false`. Use a browser on the server computer and open `http://localhost:8081` (substitute your configured port). Direct loopback connections are required for changes to shared settings, folders, scans, metadata, files, shelves, backups, profile creation and deletion, changes to other profiles, the library access PIN, and integration settings and handoffs. LAN clients can still browse, play, search, and save personal watch or profile state. Backup restore and PIN reset always require a direct local connection.
+
+If you use a local reverse proxy or tunnel, preserve the original Host and forwarding headers. A proxy that rewrites the Host to localhost and strips forwarding information can make remote traffic appear local to the server. Use the direct localhost URL for maintenance.
+
+### Playback links and request logs
+
+When the library access PIN is enabled, copied or downloaded playback links can be used for up to 24 hours. Reopen playback from a signed-in OttLib app to obtain a new link. Links issued before the expiring-link update stop working after upgrading. Changing the access PIN rotates the signing secret immediately, invalidates outstanding playback links, and requires other devices to sign in again.
+
+Server request logs record HTTP method, route pattern, status, and elapsed time. The repository's Windows launcher replaces `data/logs/server-startup.log` each time it starts. Delete old saved logs if they may contain full request URLs. Configure proxies or other log collectors to omit query strings as well.
+
 ## License
 
 [MIT](LICENSE)

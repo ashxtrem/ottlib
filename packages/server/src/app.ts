@@ -69,6 +69,8 @@ import type { FindHandoff } from './providers/find/FindHandoff.js';
 import { findMode } from '@ottlib/shared';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerAuthGuard } from './routes/authGuard.js';
+import { registerMaintenanceGuard } from './routes/maintenanceGuard.js';
+import { registerRequestLogging, requestLoggingOptions } from './routes/requestLogging.js';
 import { QbittorrentClient } from './providers/torrent/qbittorrentClient.js';
 import { QbittorrentSearch } from './providers/torrent/qbittorrentSearch.js';
 import { QbittorrentTorrents } from './providers/torrent/qbittorrentTorrents.js';
@@ -129,11 +131,12 @@ declare module 'fastify' {
   }
 }
 
-/** Collaborators a test can replace: the planner's session opener, the ffmpeg check, the HLS session service itself. */
-export interface AppOverrides { sessions?: HlsSessionOpener; ffmpegAvailable?: () => Promise<boolean>; hlsSessions?: TranscodeSessionService; ffmpeg?: FfmpegLocator; findHandoff?: FindHandoff }
+/** Startup options and collaborators a test can replace. */
+export interface AppOverrides { sessions?: HlsSessionOpener; ffmpegAvailable?: () => Promise<boolean>; hlsSessions?: TranscodeSessionService; ffmpeg?: FfmpegLocator; findHandoff?: FindHandoff; localMaintenanceOnly?: boolean }
 
 export function buildApp(db: Database.Database, appDataPath: string, port: number, overrides: AppOverrides = {}) {
-  const app = Fastify({ logger: true, trustProxy: false });
+  const app = Fastify({ ...requestLoggingOptions, trustProxy: false });
+  registerRequestLogging(app);
   app.addContentTypeParser('application/json', { parseAs: 'string' }, (_request, body, done) => {
     const text = typeof body === 'string' ? body : body.toString('utf8');
     if (!text.trim()) { done(null, {}); return; }
@@ -162,8 +165,10 @@ export function buildApp(db: Database.Database, appDataPath: string, port: numbe
   const appVersion = readAppVersion(); const latestRelease = new LatestRelease();
   const health = new HealthService(() => healthChecks({ appDataPath, folders: () => folders.list().map((folder) => folder.path), locateFfmpeg: locate, tmdbKey: () => settings.get().tmdbApiKey, testTmdbKey: checkTmdbKey, findMode: () => findMode(settings.get()), hashlarkAvailable: () => findHandoff.available(), testQbittorrent: () => torrentConnection.test(), backups, idsMissingExtras: () => movieExtras.idsMissingExtras(), update: { version: () => appVersion, enabled: () => settings.get().updateCheckEnabled, latestTag: () => latestRelease.tag() } }));
   const profileRecords = new ProfileRepository(db); const profilePins = new ProfilePinCheck(); const profileSessionRecords = new ProfileSessionRepository(db); const profileSessions = new ProfileSessionService(profileRecords, profileSessionRecords, profilePins);
-  registerAuthGuard(app, pins); registerAuthRoutes(app, pins); registerProfileContext(app, profileSessions);
-  registerProfileRoutes(app, new ProfileService(profileRecords, profilePins, profileSessionRecords), profileSessions, new LocalResetService(profileRecords, pins));
+  registerAuthGuard(app, pins);
+  registerMaintenanceGuard(app, overrides.localMaintenanceOnly ?? false);
+  registerAuthRoutes(app, pins); registerProfileContext(app, profileSessions);
+  registerProfileRoutes(app, new ProfileService(profileRecords, profilePins, profileSessionRecords), profileSessions, new LocalResetService(profileRecords, pins), overrides.localMaintenanceOnly);
   registerLibraryRoutes(app, movies, progress, metadata, library, new LibraryDeletionService(movies)); registerRecommendationRoutes(app, movies, new RecommendationService(movies, new RecommendationSignalRepository(db), () => settings.get())); registerPlaybackProgressRoutes(app, movies, progress); registerNextPlaybackRoutes(app, nextPlayback, progress, library); registerShelfRoutes(app, shelves); registerHideRoutes(app, new HideService(new HideRepository(db))); registerPlayRoutes(app, movies, playHistory); registerFolderRoutes(app, new FolderService(folders, movies)); registerSettingsRoutes(app, new SettingsService(settings, scheduler, backupScheduler));
   registerCollectionRoutes(app, new CollectionService(movies, new CollectionRepository(db), posters, () => settings.get()));
   registerScanRoutes(app, scanner, runs); registerStreamRoutes(app, new StreamService(playback), playback); registerPlaybackRoutes(app, playback); registerEmbeddedSubtitleRoutes(app, playback, embeddedSubtitles);

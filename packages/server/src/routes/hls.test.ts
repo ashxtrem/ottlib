@@ -90,12 +90,12 @@ describe('HLS routes', () => {
   });
 
   it('needs a session or the movie\'s stream key once an access PIN is set', async () => {
-    const { app, db, pins, open, runs } = fixture();
+    const { app, db, open, runs } = fixture();
     try {
       const set = await app.inject({ method: 'PUT', url: '/api/auth/pin', payload: { newPin: '1357' } });
       const cookie = cookieFrom(set.headers['set-cookie']);
-      const handle = await open(); const base = handle.sessionUrl; const query = pins.streamQuery(1);
-      expect(handle.playlistUrl).toBe(`${base}/main.m3u8${query}`);
+      const handle = await open(); const base = handle.sessionUrl;
+      const query = new URL(handle.playlistUrl, 'http://localhost').search;
       for (const path of ['main.m3u8', 'init.mp4', 'seg-0.m4s']) {
         expect((await app.inject({ method: 'GET', url: `${base}/${path}` })).statusCode, path).toBe(401);
         expect((await app.inject({ method: 'GET', url: `${base}/${path}?key=wrong` })).statusCode, path).toBe(401);

@@ -18,7 +18,7 @@ const badgeClassName = 'rounded-full bg-surface-raised px-2 py-0.5 text-xs text-
 type Editing = { kind: 'add' } | { kind: 'edit'; profile: ProfileSummary } | null;
 
 /** Settings → Profiles: list, add (owner, up to 6), rename/recolor and PIN (self or owner), delete (owner). */
-export function ProfilesSettingsSection() {
+export function ProfilesSettingsSection({ maintenanceRestricted = false }: { maintenanceRestricted?: boolean }) {
   const me = useCurrentProfile().data?.profile;
   const profiles = useProfiles();
   const { create, update, setPin, remove } = useProfileActions();
@@ -42,12 +42,12 @@ export function ProfilesSettingsSection() {
   return <section ref={section} id="profiles" aria-labelledby="profiles-heading" className="scroll-mt-24 rounded-xl border border-border bg-surface p-5">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 id="profiles-heading" className="font-semibold">Profiles</h2>
-      {canAddProfile(me, list.length) && <button type="button" onClick={() => openForm({ kind: 'add' })} className={`rounded-lg bg-accent px-4 py-2 text-sm font-medium text-accent-foreground hover:bg-accent-hover ${focusRing} ${pressable}`}>Add profile</button>}
+      {!maintenanceRestricted && canAddProfile(me, list.length) && <button type="button" onClick={() => openForm({ kind: 'add' })} className={`rounded-lg bg-accent px-4 py-2 text-sm font-medium text-accent-foreground hover:bg-accent-hover ${focusRing} ${pressable}`}>Add profile</button>}
     </div>
     <p className="mt-1 text-sm text-muted">Each profile has its own watch progress, watched titles and hidden titles. Shelves and settings are shared. Profile PINs keep watch lists separate. They don't secure the library.</p>
     {profiles.isError && <p role="alert" className="mt-3 text-sm text-error">{profiles.error.message}</p>}
     <ul className="mt-4 divide-y divide-border">
-      {list.map((profile) => <ProfileRow key={profile.id} profile={profile} me={me} clearing={setPin.isPending && setPin.variables?.id === profile.id}
+      {list.map((profile) => <ProfileRow key={profile.id} profile={profile} me={me} maintenanceRestricted={maintenanceRestricted} clearing={setPin.isPending && setPin.variables?.id === profile.id}
         onEdit={() => openForm({ kind: 'edit', profile })} onPin={() => openPin(profile)} onDelete={() => { remove.reset(); setDeleting(profile); }}
         onClearPin={() => setPin.mutate({ id: profile.id, input: { pin: null } })} />)}
     </ul>
@@ -64,10 +64,11 @@ export function ProfilesSettingsSection() {
   </section>;
 }
 
-interface ProfileRowProps { profile: ProfileSummary; me?: ProfileSummary; clearing: boolean; onEdit: () => void; onPin: () => void; onClearPin: () => void; onDelete: () => void }
+interface ProfileRowProps { profile: ProfileSummary; me?: ProfileSummary; maintenanceRestricted: boolean; clearing: boolean; onEdit: () => void; onPin: () => void; onClearPin: () => void; onDelete: () => void }
 
-function ProfileRow({ profile, me, clearing, onEdit, onPin, onClearPin, onDelete }: ProfileRowProps) {
+function ProfileRow({ profile, me, maintenanceRestricted, clearing, onEdit, onPin, onClearPin, onDelete }: ProfileRowProps) {
   const rights = profileRights(me, profile);
+  const mayEdit = rights.canEdit && (!maintenanceRestricted || me?.id === profile.id);
   return <li className="flex flex-wrap items-center gap-3 py-3">
     <ProfileAvatar name={profile.name} color={profile.color} className="h-10 w-10 text-base" />
     <div className="min-w-0 flex-1">
@@ -79,10 +80,10 @@ function ProfileRow({ profile, me, clearing, onEdit, onPin, onClearPin, onDelete
       </p>
     </div>
     <div className="flex w-full flex-wrap gap-2 sm:w-auto">
-      {rights.canEdit && <button type="button" onClick={onEdit} className={rowButtonClassName}>Edit</button>}
-      {rights.canEdit && <button type="button" onClick={onPin} className={rowButtonClassName}>{profile.hasPin ? 'Change PIN' : 'Set PIN'}</button>}
-      {rights.canClearPinDirectly && <button type="button" onClick={onClearPin} disabled={clearing} className={rowButtonClassName}>{clearing ? 'Clearing…' : 'Clear PIN'}</button>}
-      {rights.canDelete && <button type="button" onClick={onDelete} className={`${rowButtonClassName} text-error`}>Delete</button>}
+      {mayEdit && <button type="button" onClick={onEdit} className={rowButtonClassName}>Edit</button>}
+      {mayEdit && <button type="button" onClick={onPin} className={rowButtonClassName}>{profile.hasPin ? 'Change PIN' : 'Set PIN'}</button>}
+      {!maintenanceRestricted && rights.canClearPinDirectly && <button type="button" onClick={onClearPin} disabled={clearing} className={rowButtonClassName}>{clearing ? 'Clearing…' : 'Clear PIN'}</button>}
+      {!maintenanceRestricted && rights.canDelete && <button type="button" onClick={onDelete} className={`${rowButtonClassName} text-error`}>Delete</button>}
     </div>
   </li>;
 }

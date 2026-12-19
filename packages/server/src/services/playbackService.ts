@@ -37,7 +37,9 @@ export class PlaybackService {
   public hasVlc(): boolean { return this.local.hasVlc(); }
   public async playLocal(id: number, startSec = 0): Promise<void> { this.local.open(await this.movieFile(id), startSec); }
   public async reveal(id: number): Promise<void> { this.local.reveal(await this.movieFile(id)); }
-  public async playlistFor(id: number, origin: string, startSec = 0): Promise<string> { return this.playlist.playlist(origin, await this.movieFile(id), this.streamQuery(id), startSec); }
+  public async playlistFor(id: number, origin: string, startSec = 0, grantQuery = this.streamQuery(id)): Promise<string> {
+    return this.playlist.playlist(origin, await this.movieFile(id), grantQuery, startSec);
+  }
 
   /** What an embedded player should load. URLs are server-relative; the client resolves them against its server origin. */
   public async source(id: number, profileId: number | undefined, request?: PlaybackRequest, deviceId?: string): Promise<PlaybackSource> {
