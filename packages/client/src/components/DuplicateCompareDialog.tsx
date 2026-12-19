@@ -26,14 +26,14 @@ function ComparisonRow({ label, movies, children }: { label: string; movies: Mov
   return <tr className="border-t border-border align-top"><th scope="row" className="sticky left-0 z-10 w-32 bg-surface-raised p-3 text-left text-xs font-semibold uppercase tracking-wide text-subtle">{label}</th>{movies.map((movie) => <td key={movie.id} className="min-w-52 p-3 text-sm text-foreground">{children(movie)}</td>)}</tr>;
 }
 
-export function DuplicateCompareDialog({ open, onClose, primary, duplicates, deletableIds, onDeleted }: { open: boolean; onClose: () => void; primary: Movie; duplicates: Movie[]; deletableIds: number[]; onDeleted?: (deletedId: number, remaining: Movie[]) => void }) {
+export function DuplicateCompareDialog({ open, onClose, primary, duplicates, deletableIds, onDeleted }: { open: boolean; onClose: () => void; primary: Movie; duplicates: Movie[]; deletableIds: number[]; onDeleted?: (deletedId: number, survivorId: number) => void }) {
   const movies = [primary, ...duplicates.slice().sort((left, right) => (right.mediaInfo?.height ?? -1) - (left.mediaInfo?.height ?? -1) || left.id - right.id)];
   const [pendingDelete, setPendingDelete] = useState<Movie | null>(null);
   const deleteFile = useDeleteMovieFile();
   const confirmDelete = () => {
     if (!pendingDelete) return;
     const deleted = pendingDelete;
-    deleteFile.mutate(deleted.id, { onSuccess: () => { setPendingDelete(null); onDeleted?.(deleted.id, movies.filter((movie) => movie.id !== deleted.id)); }, onError: () => setPendingDelete(null) });
+    deleteFile.mutate(deleted.id, { onSuccess: ({ survivorId }) => { setPendingDelete(null); onDeleted?.(deleted.id, survivorId); }, onError: () => setPendingDelete(null) });
   };
   return <><Modal open={open} onClose={onClose} title="Compare files" subtitle="Deletion is available when another equivalent file has been verified." maxWidthClassName="max-w-4xl" footer={<button type="button" onClick={onClose} className="rounded-lg border border-border-strong px-4 py-2 text-sm font-medium hover:bg-surface-raised">Close</button>}>
     <div className="min-h-0 flex-1 overflow-y-auto p-5">

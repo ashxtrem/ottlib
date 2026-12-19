@@ -145,6 +145,19 @@ describe('ScanService library recovery', () => {
     } finally { db.close(); }
   });
 
+  it('skips a directory entry that disappears while the scan checks for a relink', async () => {
+    const { db, runs, service, source, movies, probe } = setup(async () => {});
+    const propose = vi.spyOn(LibraryRelinkService.prototype, 'propose').mockImplementation(async () => {
+      rmSync(source);
+      return false;
+    });
+    try {
+      expect(await finished(runs, service.start().id)).toMatchObject({ status: 'completed', filesFound: 1, filesProcessed: 1, titlesAdded: 0 });
+      expect(movies.hasPath(source)).toBe(false);
+      expect(probe).not.toHaveBeenCalled();
+    } finally { propose.mockRestore(); db.close(); }
+  });
+
   it('retries abandoned matching and limits failed probes until the file changes', async () => {
     const { db, runs, service, source, movies, suggest, probe } = setup(async () => {});
     try {

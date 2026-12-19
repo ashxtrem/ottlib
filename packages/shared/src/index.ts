@@ -287,6 +287,7 @@ export const shelfDetailSchema = shelfSummarySchema.extend({ movies: z.array(mov
 
 export const deleteCopySchema = z.object({ confirmed: z.literal(true) });
 export const confirmRelinkSchema = z.object({ confirmed: z.literal(true), path: z.string().min(1) });
+export interface DeleteCopyResponse { survivorId: number }
 export interface DuplicateComparison { movies: Movie[]; deletableIds: number[] }
 export interface RelinkCandidate { path: string }
 export interface ScanProbeStatus { unresolved: number }

@@ -138,7 +138,7 @@ export function MovieDetailPage() {
     </div>}
     <MovieShelfDialog open={shelfManagerOpen} movie={item} shelves={shelves.data ?? []} saving={shelfActions.updateMovieShelves.isPending} onClose={() => setShelfManagerOpen(false)} onSave={({ shelfIds, newShelfName }) => shelfActions.updateMovieShelves.mutate({ movieId: item.id, shelfIds, newShelfName }, { onSuccess: () => setShelfManagerOpen(false) })} />
     <MetadataRefreshDialog open={refreshDialogOpen} title="Refresh title metadata" count={1} running={metadataRefresh.start.isPending} onClose={() => setRefreshDialogOpen(false)} onConfirm={() => metadataRefresh.start.mutate([item.id], { onSuccess: () => setRefreshDialogOpen(false) })} />
-    <DuplicateCompareDialog open={compareOpen} onClose={() => setCompareOpen(false)} primary={item} duplicates={duplicates.data?.movies ?? []} deletableIds={duplicates.data?.deletableIds ?? []} onDeleted={(deletedId, remaining) => { if (remaining.length === 0) setCompareOpen(false); if (deletedId === item.id && remaining[0]) { setCompareOpen(false); navigate(`/movie/${remaining[0].id}`, { replace: true }); } }} />
+    <DuplicateCompareDialog open={compareOpen} onClose={() => setCompareOpen(false)} primary={item} duplicates={duplicates.data?.movies ?? []} deletableIds={duplicates.data?.deletableIds ?? []} onDeleted={(deletedId, survivorId) => { if (deletedId === item.id) { setCompareOpen(false); navigate(`/movie/${survivorId}`, { replace: true }); } }} />
     {subtitlesOpen && <SubtitleDialog key={item.id} movie={item} onClose={() => setSubtitlesOpen(false)} />}
     {item.trailerKey && <TrailerDialog trailerKey={item.trailerKey} title={item.title} open={trailerOpen} onClose={() => setTrailerOpen(false)} />}
   </section>;

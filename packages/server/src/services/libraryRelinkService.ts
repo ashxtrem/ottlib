@@ -1,9 +1,10 @@
+import { lstatSync } from 'node:fs';
 import { lstat } from 'node:fs/promises';
 import { basename } from 'node:path';
 import type { RelinkCandidate } from '@ottlib/shared';
 import type { LibraryFileRow, MovieRepository } from '../repositories/movieRepository.js';
 import { filenameEpisode } from '../library/filenameEpisode.js';
-import { checkedFile } from './scanner/libraryFileCheck.js';
+import { checkedFile, checkedFileSync } from './scanner/libraryFileCheck.js';
 import { parseTitle } from './scanner/titleParser.js';
 import type { CandidateFile } from './scanner/walker.js';
 
@@ -25,17 +26,24 @@ async function pathGone(path: string): Promise<boolean> {
   catch (error) { return (error as NodeJS.ErrnoException).code === 'ENOENT'; }
 }
 
+function pathGoneSync(path: string): boolean {
+  try { lstatSync(path); return false; }
+  catch (error) { return (error as NodeJS.ErrnoException).code === 'ENOENT'; }
+}
+
 export class LibraryRelinkService {
   public constructor(private readonly movies: MovieRepository) {}
 
-  public async propose(file: CandidateFile, folderId: number): Promise<boolean> {
+  public async propose(file: CandidateFile, folderId: number, folderPath: string): Promise<boolean> {
     // A filesystem copy gets its own row. A single-link rename can retain the original row after confirmation.
     if (!file.fileIdentity || !file.singleLink || this.movies.hasPath(file.path)) return false;
     const originals = this.movies.filesByIdentity(file.fileIdentity);
     if (originals.length !== 1) return false;
     const [original] = originals;
-    return matchingVersion(original, file) && compatibleEpisode(original, file.filename) && await pathGone(original.canonical_path)
-      && this.movies.proposeRelink(original, folderId, file.path);
+    if (!matchingVersion(original, file) || !compatibleEpisode(original, file.filename) || !await pathGone(original.canonical_path)) return false;
+    const current = checkedFileSync(folderPath, file.path);
+    return Boolean(current?.singleLink && current.identity === original.file_identity && matchingVersion(original, current)
+      && pathGoneSync(original.canonical_path) && this.movies.proposeRelink(original, folderId, file.path));
   }
 
   public async candidate(id: number): Promise<RelinkCandidate | null> {
@@ -43,10 +51,13 @@ export class LibraryRelinkService {
     return proposal ? { path: proposal.relink_path } : null;
   }
 
-  public async confirm(id: number, path: string): Promise<boolean> {
-    const proposal = await this.verifiedProposal(id);
-    if (!proposal || proposal.relink_path !== path) return false;
+  public confirm(id: number, path: string): boolean {
+    const proposal = this.movies.pendingRelink(id);
+    if (!proposal?.file_identity || proposal.relink_path !== path || this.movies.hasPath(path)) return false;
+    if (this.movies.filesByIdentity(proposal.file_identity).length !== 1 || !compatibleEpisode(proposal, basename(path))) return false;
     const parsed = parseTitle(path);
+    const file = checkedFileSync(proposal.relink_folder_path, path);
+    if (!file?.singleLink || file.identity !== proposal.file_identity || !matchingVersion(proposal, file) || !pathGoneSync(proposal.canonical_path)) return false;
     return this.movies.confirmRelink(proposal, basename(path), parsed.title, parsed.year);
   }
 

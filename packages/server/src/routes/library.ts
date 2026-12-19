@@ -62,7 +62,12 @@ export function registerLibraryRoutes(app: FastifyInstance, movies: MovieReposit
   app.get('/api/movies/:id/duplicates', async (request, reply) => {
     const id = Number((request.params as any).id); if (!movies.get(id)) return reply.code(404).send({ error: 'Movie not found' });
     const copies = library.listDuplicates(id, requireProfile(request));
-    return { movies: copies, deletableIds: copies.length ? await deletion.eligibleIds([id, ...copies.map((copy) => copy.id)]) : [] };
+    const eligible = copies.length ? await deletion.eligibleCopies([id, ...copies.map((copy) => copy.id)]) : new Map<number, number[]>();
+    if ((request.query as { comparison?: string }).comparison === 'details') {
+      return { movies: copies, deletableIds: [...eligible.keys()] };
+    }
+    const counterparts = new Set(eligible.get(id));
+    return copies.filter((copy) => counterparts.has(copy.id));
   });
   app.get('/api/movies/:id/relink', async (request) => relink.candidate(Number((request.params as any).id)));
   app.post('/api/movies/:id/relink', async (request, reply) => {
@@ -70,13 +75,16 @@ export function registerLibraryRoutes(app: FastifyInstance, movies: MovieReposit
     const input = confirmRelinkSchema.safeParse(request.body);
     if (!input.success) return reply.code(400).send({ error: 'Confirm the new file path to relink this title.' });
     const profileId = requireProfile(request);
-    if (!await relink.confirm(id, input.data.path)) return reply.code(409).send({ error: 'The move could no longer be verified. Scan your library and try again.' });
+    if (!relink.confirm(id, input.data.path)) return reply.code(409).send({ error: 'The move could no longer be verified. Scan your library and try again.' });
     return library.get(id, profileId);
   });
   app.delete('/api/movies/:id/file', async (request, reply) => {
-    if (!deleteCopySchema.safeParse(request.body).success) return reply.code(400).send({ error: 'Confirm deletion of this copy.' });
+    const details = (request.query as { comparison?: string }).comparison === 'details';
+    if ((details || request.body !== undefined) && !deleteCopySchema.safeParse(request.body).success)
+      return reply.code(400).send({ error: 'Confirm deletion of this copy.' });
     const result = await deletion.deleteCopy(Number((request.params as any).id));
-    return result.ok ? reply.code(204).send() : reply.code(result.status).send({ error: result.error });
+    if (!result.ok) return reply.code(result.status).send({ error: result.error });
+    return details ? { survivorId: result.survivorId } : reply.code(204).send();
   });
   app.post('/api/movies/:id/candidates/:candidateId/accept', async (request, reply) => {
     const id = Number((request.params as any).id); const profileId = requireProfile(request); const candidateId = Number((request.params as any).candidateId);

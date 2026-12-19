@@ -1,5 +1,5 @@
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
-import type { DuplicateComparison, ManualMatchCandidate, RelinkCandidate, MatchCandidate, Movie, MovieFilterOptions, MovieListPage, Recommendation } from '@ottlib/shared';
+import type { DeleteCopyResponse, DuplicateComparison, ManualMatchCandidate, RelinkCandidate, MatchCandidate, Movie, MovieFilterOptions, MovieListPage, Recommendation } from '@ottlib/shared';
 import { api } from './apiClient';
 import { useToast } from './useToast';
 
@@ -31,7 +31,7 @@ export function useMatchCandidates(id: string | undefined, enabled: boolean) {
   return useQuery({ queryKey: ['movie-candidates', id], enabled: Boolean(id) && enabled, queryFn: () => api<MatchCandidate[]>(`/api/movies/${id}/candidates`) });
 }
 export function useMovieDuplicates(id: string | undefined) {
-  return useQuery({ queryKey: ['movie-duplicates', id], enabled: Boolean(id), queryFn: () => api<DuplicateComparison>(`/api/movies/${id}/duplicates`) });
+  return useQuery({ queryKey: ['movie-duplicates', id], enabled: Boolean(id), queryFn: () => api<DuplicateComparison>(`/api/movies/${id}/duplicates?comparison=details`) });
 }
 export function useRelinkCandidate(id: number, enabled: boolean) {
   return useQuery({ queryKey: ['movie-relink', id], enabled, queryFn: () => api<RelinkCandidate | null>(`/api/movies/${id}/relink`) });
@@ -63,7 +63,7 @@ export function useNextTitle(id: string | undefined, shelfId?: number) {
 export function useDeleteMovieFile() {
   const client = useQueryClient(); const { show } = useToast();
   return useMutation({
-    mutationFn: (id: number) => api<void>(`/api/movies/${id}/file`, { method: 'DELETE', body: JSON.stringify({ confirmed: true }) }),
+    mutationFn: (id: number) => api<DeleteCopyResponse>(`/api/movies/${id}/file?comparison=details`, { method: 'DELETE', body: JSON.stringify({ confirmed: true }) }),
     onSuccess: () => {
       ['movies', 'movie', 'movie-duplicates', 'movie-recommendations', 'movie-next', 'shelf', 'shelves', 'library-title-count', 'unavailable-movie-count', 'movie-filter-options', 'home-rows'].forEach((key) => { void client.invalidateQueries({ queryKey: [key] }); });
       show('The file was deleted from disk.', 'success');

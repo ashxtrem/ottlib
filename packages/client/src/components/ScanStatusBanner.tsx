@@ -22,13 +22,18 @@ function CollapsibleBanner({ open, children }: { open: boolean; children: ReactN
 export function ScanStatusBanner() {
   const { data } = useScanStatus(); const { data: probes } = useScanProbeStatus(); const autoAccept = useAutoAcceptBackfillRunStatus(); const metadataRefresh = useMetadataRefresh(); const client = useQueryClient();
   const { show } = useToast(); const previousStatus = useRef<'idle' | 'running' | 'completed' | 'failed' | undefined>(undefined);
+  const terminalScanId = useRef<number | undefined>(undefined);
   const previousAutoAcceptStatus = useRef<'idle' | 'running' | 'completed' | 'failed' | undefined>(undefined);
   const previousMetadataRefreshStatus = useRef<'idle' | 'running' | 'completed' | 'failed' | undefined>(undefined);
   useEffect(() => {
     if (previousStatus.current === 'running' && data?.status === 'failed') show(`Scan failed — ${firstErrorLine(data.errorSummary)}`, 'error');
     if (previousStatus.current === 'running' && data?.status === 'completed') show(`Scan finished — ${data.titlesAdded} new ${data.titlesAdded === 1 ? 'title' : 'titles'}.`, 'success');
-    if (previousStatus.current === 'running' && data?.status !== 'running') {
-      for (const key of ['scan-probe-status', 'movie', 'movie-relink']) void client.invalidateQueries({ queryKey: [key] });
+    if (data && (data.status === 'completed' || data.status === 'failed') && terminalScanId.current !== data.id) {
+      terminalScanId.current = data.id;
+      for (const key of [
+        'scan-probe-status', 'scan-history', 'movies', 'movie', 'movie-relink', 'movie-duplicates',
+        'library-title-count', 'unavailable-movie-count', 'suggested-movie-count', 'movie-filter-options', 'home-rows'
+      ]) void client.invalidateQueries({ queryKey: [key] });
     }
     previousStatus.current = data?.status;
   }, [client, data, show]);

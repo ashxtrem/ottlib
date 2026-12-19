@@ -10,6 +10,7 @@ import type { CreditsService } from './credits/creditsService.js';
 import type { PictureAreaService } from './pictureArea/pictureAreaService.js';
 import { parseTitle } from './scanner/titleParser.js';
 import { LibraryRelinkService } from './libraryRelinkService.js';
+import { checkedFileSync } from './scanner/libraryFileCheck.js';
 import { walkMovies } from './scanner/walker.js';
 
 export class ScanService {
@@ -32,9 +33,14 @@ export class ScanService {
         for await (const candidate of walkMovies(folder.path, settings.extensions, settings.ignoredPatterns, settings.excludedFolders)) {
           if (!this.folders.get(folder.id)?.enabled) break;
           found += 1;
-          const proposed = await relink.propose(candidate, folder.id);
+          const proposed = await relink.propose(candidate, folder.id, folder.path);
           if (!this.folders.get(folder.id)?.enabled) break;
           if (proposed) {
+            this.runs.progress(runId, found, ++processed, titlesAdded);
+            continue;
+          }
+          const current = checkedFileSync(folder.path, candidate.path);
+          if (!current || current.identity !== candidate.fileIdentity || current.size !== candidate.size || current.mtimeMs !== candidate.mtimeMs) {
             this.runs.progress(runId, found, ++processed, titlesAdded);
             continue;
           }

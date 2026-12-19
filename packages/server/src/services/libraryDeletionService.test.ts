@@ -30,7 +30,7 @@ describe('LibraryDeletionService', () => {
   it('deletes the file and the title when another copy remains', async () => {
     const { movies, db, paths, service } = library(['Arrival.720p.mkv', 'Arrival.2160p.mkv']);
     try {
-      expect(await service.deleteCopy(1)).toEqual({ ok: true });
+      expect(await service.deleteCopy(1)).toEqual({ ok: true, survivorId: 2 });
       expect(existsSync(paths[0])).toBe(false);
       expect(existsSync(paths[1])).toBe(true);
       expect(movies.get(1)).toBeUndefined();
@@ -71,7 +71,7 @@ describe('LibraryDeletionService', () => {
     const { db, paths, service } = library(['Arrival.720p.mkv', 'Arrival.2160p.mkv']);
     try {
       rmSync(paths[1]);
-      expect(await service.eligibleIds([1, 2])).toEqual([]);
+      expect((await service.eligibleCopies([1, 2])).size).toBe(0);
       expect(await service.deleteCopy(1)).toMatchObject({ ok: false, status: 409 });
       expect(readFileSync(paths[0], 'utf8')).toBe('video');
     } finally { db.close(); }
@@ -92,7 +92,9 @@ describe('LibraryDeletionService', () => {
     movies.resetForRematch(2);
     const app = buildApp(db, join(directory, 'data'), 8081);
     try {
-      const comparison = await app.inject({ method: 'GET', url: '/api/movies/1/duplicates' });
+      const legacy = await app.inject({ method: 'GET', url: '/api/movies/1/duplicates' });
+      expect(legacy.json()).toEqual([]);
+      const comparison = await app.inject({ method: 'GET', url: '/api/movies/1/duplicates?comparison=details' });
       expect(comparison.json()).toMatchObject({ movies: [{ id: 2, title: 'Arrival · S01E02' }], deletableIds: [] });
       expect(movies.listSummaries(undefined).items.map(({ title }) => title)).toEqual(['Arrival · S01E01', 'Arrival · S01E02']);
       expect(await service.deleteCopy(2)).toMatchObject({ ok: false, status: 409 });
@@ -108,10 +110,44 @@ describe('LibraryDeletionService', () => {
     });
     try {
       expect(movies.get(1)?.title).toBe('Atlas · S1E1');
-      expect(await service.eligibleIds([1, 2])).toEqual([1, 2]);
-      expect(await service.deleteCopy(1)).toEqual({ ok: true });
+      expect(await service.eligibleCopies([1, 2])).toEqual(new Map([[1, [2]], [2, [1]]]));
+      expect(await service.deleteCopy(1)).toEqual({ ok: true, survivorId: 2 });
       expect(readFileSync(paths[1], 'utf8')).toBe('video');
     } finally { db.close(); }
+  });
+
+  it.each([
+    ['missing file identity', 'UPDATE movies SET file_identity = NULL WHERE id = 2'],
+    ['unknown media type', 'UPDATE movies SET metadata_media_type = NULL'],
+    ['blank strong identifiers', "UPDATE movies SET imdb_id = ' ', provider_id = ' '"],
+    ['plus-delimited episode bundle', "UPDATE movies SET metadata_media_type = 'tv', season = 1, episode = 1, raw_filename = 'Atlas.S01E01+E02.mkv'"],
+    ['ampersand-delimited episode bundle', "UPDATE movies SET metadata_media_type = 'tv', season = 1, episode = 1, raw_filename = 'Atlas.S01E01 & E02.mkv'"],
+    ['ranges', "UPDATE movies SET metadata_media_type = 'tv', season = 1, episode = 1, raw_filename = 'Atlas.S01E01-E02.mkv'"]
+  ])('refuses to delete with %s', async (_label, state) => {
+    const { db, paths, service } = library(['Arrival.720p.mkv', 'Arrival.2160p.mkv']);
+    try {
+      db.exec(state);
+      expect((await service.eligibleCopies([1, 2])).size).toBe(0);
+      expect(await service.deleteCopy(1)).toMatchObject({ ok: false, status: 409 });
+      expect(paths.map((path) => readFileSync(path, 'utf8'))).toEqual(['video', 'video']);
+    } finally { db.close(); }
+  });
+
+  it('returns only anchor equivalents to older clients and identifies the verified survivor to the web app', async () => {
+    const { db, paths, directory, movies } = library(['Primary.mkv', 'Weak.mkv', 'Equivalent.mkv']);
+    movies.resetForRematch(2);
+    const app = buildApp(db, join(directory, 'data'), 8081);
+    try {
+      const legacy = await app.inject({ method: 'GET', url: '/api/movies/1/duplicates' });
+      expect(legacy.json()).toMatchObject([{ id: 3 }]);
+      const details = await app.inject({ method: 'GET', url: '/api/movies/1/duplicates?comparison=details' });
+      expect(details.json()).toMatchObject({ movies: [{ id: 2 }, { id: 3 }], deletableIds: [1, 3] });
+      const removed = await app.inject({ method: 'DELETE', url: '/api/movies/1/file?comparison=details', payload: { confirmed: true } });
+      expect(removed.statusCode).toBe(200);
+      expect(removed.json()).toEqual({ survivorId: 3 });
+      expect(existsSync(paths[0])).toBe(false);
+      expect(paths.slice(1).map((path) => readFileSync(path, 'utf8'))).toEqual(['video', 'video']);
+    } finally { await app.close(); db.close(); }
   });
 
   it('reports an unknown title', async () => {
@@ -123,8 +159,8 @@ describe('LibraryDeletionService', () => {
     const { db, paths, directory } = library(['Arrival.720p.mkv', 'Arrival.2160p.mkv']);
     const app = buildApp(db, join(directory, 'data'), 8081);
     try {
-      expect((await app.inject({ method: 'DELETE', url: '/api/movies/1/file' })).statusCode).toBe(400);
-      expect((await app.inject({ method: 'DELETE', url: '/api/movies/1/file', payload: { confirmed: true } })).statusCode).toBe(204);
+      expect((await app.inject({ method: 'DELETE', url: '/api/movies/1/file?comparison=details' })).statusCode).toBe(400);
+      expect((await app.inject({ method: 'DELETE', url: '/api/movies/1/file' })).statusCode).toBe(204);
       expect(existsSync(paths[0])).toBe(false);
       const refused = await app.inject({ method: 'DELETE', url: '/api/movies/2/file', payload: { confirmed: true } });
       expect(refused.statusCode).toBe(409);

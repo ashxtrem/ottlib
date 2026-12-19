@@ -1,7 +1,7 @@
 import { basename, extname } from 'node:path';
 
 const coordinatePattern = /\b(?:s(\d{1,2})[ ._-]?e(\d{1,3})|(\d{1,2})x(\d{2,3})|season[ ._-]?(\d{1,2})[ ._-]+episode[ ._-]?(\d{1,3}))(?!\d)/gi;
-const additionalEpisodePattern = /^(?:[ ._]*e\d|[ ._]*[-–][ ._]*(?:(?:s\d+[ ._-]?)?e)?\d{1,3}(?!\d|[a-z])|[ ._]*x\d)/i;
+const additionalEpisodePattern = /^[ ._]*(?:e\d|x\d|(?:[-–—+&,/]|to|and)[ ._]*(?:(?:s\d+[ ._-]?)?e(?:p(?:isode)?[ ._-]?)?)?\d{1,3}(?!\d|[a-z]))/i;
 const episodeHintPattern = /\b(?:s\d{1,2}[ ._-]?e\d|\d{1,2}x\d{2,3}\b|season[ ._-]?\d|episode[ ._-]?\d)/i;
 
 /** undefined means no episode hint, null means the filename does not identify a single episode. */
