@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore, type RefObject } from 'react';
 import type { PlaybackOrder } from '@ottlib/shared';
-import { api } from './apiClient';
 import { progressStatus, queueProgress, retryProgress, subscribeProgress, type ProgressViewer, type ProgressStatus } from './pendingPlaybackProgress';
 import { isRealVideoEnd, type EndGuard } from '../utils/playbackEnd';
 import { progressAction, progressBody, type ProgressTrigger } from '../utils/progressSchedule';
@@ -28,16 +27,9 @@ export function usePlaybackProgress(video: HTMLVideoElement | null, { movieId, v
   const status = useSyncExternalStore(subscribeProgress, () => viewer ? progressStatus(viewer, movieId) : 'saved', () => 'saved' as const);
 
   const complete = useCallback(async () => {
+    if (!viewer) throw new Error('Playback progress requires a current profile.');
     completion.current ??= { order: order() };
-    if (viewer) return queueProgress(viewer, movieId, { complete: true, shelfId, order: completion.current.order });
-    const shelfQuery = shelfId === undefined ? '' : `?shelfId=${shelfId}`;
-    try {
-      await api(`/api/movies/${movieId}/complete${shelfQuery}`, { method: 'POST', keepalive: true,
-        body: completion.current.order ? JSON.stringify(completion.current) : undefined });
-    } catch (error) {
-      completion.current = null;
-      throw error;
-    }
+    return queueProgress(viewer, movieId, { complete: true, shelfId, order: completion.current.order });
   }, [movieId, viewer, shelfId, order]);
   // Keeps the last known duration of this movie: a track switch renders the page without a source (null) while the
   // emptied element reports NaN, and the switch-time leave still needs a duration.
@@ -45,7 +37,7 @@ export function usePlaybackProgress(video: HTMLVideoElement | null, { movieId, v
   if (fallback.current.movieId !== movieId) fallback.current = { movieId, ms: fallbackDurationMs };
   else if (fallbackDurationMs !== null && Number.isFinite(fallbackDurationMs) && fallbackDurationMs > 0) fallback.current.ms = fallbackDurationMs;
   useEffect(() => {
-    if (!video) return;
+    if (!video || !viewer) return;
     let lastSentAt: number | null = null;
     // The last position seen on timeupdate/seeked: VideoSurface may unmount first and reset currentTime to 0.
     const lastPosition = { ms: video.currentTime * 1000 };
@@ -57,9 +49,7 @@ export function usePlaybackProgress(video: HTMLVideoElement | null, { movieId, v
       if (action === 'put') {
         lastSentAt = now;
         const update = { ...progressBody(positionMs, duration, shelfId), order: order() };
-        const save = viewer ? queueProgress(viewer, movieId, { update })
-          : api(`/api/movies/${movieId}/progress`, { method: 'PUT', body: JSON.stringify(update), keepalive: true });
-        void save.catch(() => undefined);
+        void queueProgress(viewer, movieId, { update }).catch(() => undefined);
       } else if (action === 'complete') {
         void complete().catch(() => undefined);
       }

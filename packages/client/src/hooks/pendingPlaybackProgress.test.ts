@@ -27,6 +27,48 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); });
 
 describe('pending playback progress', () => {
+  it('blocks a fresh start when a pending save fails or times out, then opens only after recovery', async () => {
+    const playback = await import('./pendingPlaybackProgress');
+    vi.mocked(api).mockRejectedValueOnce(new Error('offline'));
+    await expect(playback.queueProgress(viewer, 7, update(1, 300_000))).rejects.toThrow('offline');
+    const getPlayback = vi.fn().mockResolvedValue({ progressGeneration: generation });
+    const start = async (waitMs?: number) => {
+      if (await playback.recoverProgressBeforePlayback(viewer, 7, waitMs)) await getPlayback();
+    };
+    vi.mocked(api).mockRejectedValueOnce(new Error('transient PUT failure'));
+    await start();
+    expect(getPlayback).not.toHaveBeenCalled();
+    expect(playback.progressStatus(viewer, 7)).toBe('error');
+
+    let finish!: (result: unknown) => void;
+    vi.mocked(api).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    await start(0);
+    expect(getPlayback).not.toHaveBeenCalled();
+    expect(playback.progressStatus(viewer, 7)).not.toBe('saved');
+    finish({ applied: true });
+    await start();
+    expect(getPlayback).toHaveBeenCalledTimes(1);
+    expect(playback.progressStatus(viewer, 7)).toBe('saved');
+  });
+
+  it('never sends a queued save under a token another tab selected', async () => {
+    const playback = await import('./pendingPlaybackProgress');
+    vi.mocked(api).mockRejectedValueOnce(new Error('offline'));
+    await expect(playback.queueProgress(viewer, 7, update(1, 300_000))).rejects.toThrow('offline');
+    const otherTabViewer = { ...viewer, profileId: 13, token: 'other-profile-token' };
+    vi.mocked(getProfileToken).mockReturnValue(otherTabViewer.token);
+    await playback.retryProgress(viewer);
+    await playback.retryProgress(otherTabViewer);
+    expect(api).toHaveBeenCalledTimes(1);
+    expect(playback.progressStatus(viewer, 7)).toBe('error');
+
+    vi.mocked(getProfileToken).mockReturnValue(viewer.token);
+    vi.mocked(api).mockResolvedValueOnce({ applied: true });
+    await playback.retryProgress(viewer);
+    expect(api).toHaveBeenCalledTimes(2);
+    expect(playback.progressStatus(viewer, 7)).toBe('saved');
+  });
+
   it('recovers the latest backseek after reload and reconnect, scoped to the current server and profile', async () => {
     const playback = await import('./pendingPlaybackProgress');
     vi.mocked(api).mockRejectedValue(new Error('offline'));

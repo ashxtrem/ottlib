@@ -105,10 +105,17 @@ export async function retryProgress(viewer: ProgressViewer, movieId?: number): P
   }));
 }
 
-/** Capture before the start request, so another tab's newly issued generation is left alone. */
-export function supersededProgress(viewer: ProgressViewer, movieId: number): () => void {
-  const previous = keys(movieKey(viewer, movieId)).map((key) => ({ key, item: read(key) }));
-  return () => {
-    for (const { key, item } of previous) if (item) settle(key, item, false);
-  };
+export async function recoverProgressBeforePlayback(viewer: ProgressViewer, movieId: number, waitMs = 2_000): Promise<boolean> {
+  if (progressStatus(viewer, movieId) === 'saved') return true;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([retryProgress(viewer, movieId), new Promise<void>((resolve) => { timeout = setTimeout(resolve, waitMs); })]);
+  clearTimeout(timeout);
+  return progressStatus(viewer, movieId) === 'saved';
+}
+
+export function discardPendingProgress(viewer: ProgressViewer, movieId: number): void {
+  for (const key of keys(movieKey(viewer, movieId))) {
+    const item = read(key);
+    if (item) settle(key, item, false);
+  }
 }

@@ -34,12 +34,31 @@ class PlaybackProgressPublisherTest {
             val movie = Json { ignoreUnknownKeys = true }.decodeFromString(Movie.serializer(), TestJson.movie(7))
             val publisher = Publisher()
             val scoped = PlaybackProgressPublisher(api, publisher)
+            val session = scoped.start(original, 7)
             token = "other-profile"
-            scoped.progress(original, movie, 1_000_000, PlaybackProgressResult(180_000, true))
-            scoped.completion(original, 7, 8)
+            scoped.clear()
+            scoped.progress(session, movie, 1_000_000, PlaybackProgressResult(180_000, true))
+            scoped.completion(session, 8)
             assertTrue(publisher.upserts.isEmpty())
             assertTrue(publisher.removals.isEmpty())
             assertEquals(0, server.requestCount)
+        }
+    }
+
+    @Test fun newerLocalPlaybackPreventsPublishingAnOlderAcceptedResponseForTheSameMovie() = runTest {
+        MockWebServer().use { server ->
+            val api = OttlibApi(OkHttpClient()) { server.url("/") }
+            val viewer = checkNotNull(api.watchViewer())
+            val movie = Json { ignoreUnknownKeys = true }.decodeFromString(Movie.serializer(), TestJson.movie(7))
+            val publisher = Publisher()
+            val scoped = PlaybackProgressPublisher(api, publisher)
+            val older = scoped.start(viewer, 7)
+            val newer = scoped.start(viewer, 7)
+            scoped.progress(newer, movie, 1_000_000, PlaybackProgressResult(160_000, true))
+            scoped.progress(older, movie, 1_000_000, PlaybackProgressResult(350_000, true))
+            scoped.completion(older, 8)
+            assertEquals(listOf(160_000L), publisher.upserts.map { it.positionMs })
+            assertTrue(publisher.removals.isEmpty())
         }
     }
 
@@ -53,7 +72,8 @@ class PlaybackProgressPublisherTest {
                 .build()
             val api = OttlibApi(client, { token }) { server.url("/") }
             val publisher = Publisher()
-            PlaybackProgressPublisher(api, publisher).completion(checkNotNull(api.watchViewer()), 7, 8)
+            val scoped = PlaybackProgressPublisher(api, publisher)
+            scoped.completion(scoped.start(checkNotNull(api.watchViewer()), 7), 8)
             assertEquals("original", server.takeRequest().getHeader(PROFILE_SESSION_HEADER))
             assertEquals(listOf(7L), publisher.removals)
             assertTrue(publisher.upserts.isEmpty())

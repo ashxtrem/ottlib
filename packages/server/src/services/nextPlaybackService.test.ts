@@ -35,13 +35,33 @@ function fixture() {
 afterEach(() => directories.splice(0).forEach(dir => rmSync(dir, { force: true, recursive: true })));
 
 describe('next playback', () => {
-  it('orders two devices, accepts backseeks and replay, and never repeats next-up for a completed generation', () => {
+  it('reserves start order before source planning and keeps the newest successful session terminal', async () => {
+    const { db, service, viewer, owner } = fixture();
+    try {
+      let finishPlanning!: () => void;
+      const slow = service.start(1, owner, () => new Promise<void>((resolve) => { finishPlanning = resolve; }));
+      const newest = await service.start(1, owner, async () => null);
+      expect(service.complete(1, viewer, undefined, { generation: newest.generation, sequence: 1 })).toBe(true);
+      finishPlanning();
+      const late = await slow;
+      const update = { positionMs: 400_000, durationMs: 1_000_000 };
+      expect(service.record(1, viewer, { ...update, order: { generation: late.generation, sequence: 1 } }).applied).toBe(false);
+      expect(service.record(1, viewer, { ...update, order: { generation: newest.generation, sequence: 2 } }).applied).toBe(false);
+
+      const firstSuccessful = service.start(1, owner, async () => null);
+      await expect(service.start(1, owner, async () => { throw new Error('source unavailable'); })).rejects.toThrow('source unavailable');
+      const active = await firstSuccessful;
+      expect(service.record(1, viewer, { ...update, order: { generation: active.generation, sequence: 1 } }).applied).toBe(true);
+    } finally { db.close(); }
+  });
+
+  it('orders two devices, accepts backseeks and replay, and never repeats next-up for a completed generation', async () => {
     const { db, service, progress, viewer, kid, owner, episode } = fixture();
     try {
       episode(1, 1, 1); episode(2, 1, 2);
       const other = { ...viewer, deviceId: 'other-device' };
-      const first = service.start(1, owner);
-      const second = service.start(1, owner);
+      const { generation: first } = await service.start(1, owner, async () => null);
+      const { generation: second } = await service.start(1, owner, async () => null);
       const update = (generation: string, sequence: number, positionMs: number) =>
         ({ positionMs, durationMs: 1_000_000, order: { generation, sequence } });
       expect(service.record(1, other, update(second, 2, 400_000))).toMatchObject({ applied: true, resumePositionMs: 400_000 });
@@ -59,10 +79,19 @@ describe('next playback', () => {
       expect(progress.get(1, owner)).toBeUndefined();
       expect(progress.get(2, owner)).toBeUndefined();
 
-      const replay = service.start(1, owner);
+      const { generation: replay } = await service.start(1, owner, async () => null);
       expect(service.record(1, viewer, update(replay, 1, 150_000))).toEqual({ applied: true, resumePositionMs: 150_000, watched: true });
       expect(service.record(1, viewer, update(replay, 2, 950_000))).toMatchObject({ applied: true, watched: true, resumePositionMs: null });
-      expect(service.record(1, viewer, update(replay, 3, 250_000)).applied).toBe(false);
+      expect(progress.get(2, owner)).toBeUndefined();
+      expect(service.record(1, viewer, update(replay, 3, 250_000))).toMatchObject({ applied: true, watched: true, resumePositionMs: 250_000 });
+
+      service.record(1, viewer, { positionMs: 950_000, durationMs: 1_000_000 });
+      expect(service.record(1, viewer, update(replay, 4, 300_000)).applied).toBe(false);
+      expect(progress.get(2, owner)?.positionMs).toBe(0);
+
+      const following = await service.start(1, owner, async () => null);
+      expect(service.complete(1, viewer)).toBe(true);
+      expect(service.record(1, viewer, update(following.generation, 1, 300_000)).applied).toBe(false);
     } finally { db.close(); }
   });
 

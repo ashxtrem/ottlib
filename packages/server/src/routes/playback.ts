@@ -29,10 +29,11 @@ export function registerPlaybackRoutes(app: FastifyInstance, playback: PlaybackS
     const device = request.headers['x-device-id'];
     try {
       const id = Number((request.params as any).id);
-      const source = await playback.source(id, profileId, parsed?.data, typeof device === 'string' ? device : undefined);
-      if (query.startProgress !== '1' || !progress) return source;
+      const load = () => playback.source(id, profileId, parsed?.data, typeof device === 'string' ? device : undefined);
+      if (query.startProgress !== '1' || !progress) return await load();
       reply.header('Cache-Control', 'no-store');
-      return { ...source, progressGeneration: progress.start(id, profileId) };
+      const { source, generation } = await progress.start(id, profileId, load);
+      return { ...source, progressGeneration: generation };
     } catch (error) {
       if (error instanceof SessionBusyError) return reply.code(503).send({ error: error.code, message: error.message });
       if (error instanceof PlaybackUnavailableError) return reply.code(503).send({ error: error.code, message: error.message });

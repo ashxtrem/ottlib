@@ -3,22 +3,40 @@ const lastProfileKey = 'ottlib-last-profile';
 
 /** Fired when the server answers 409 PROFILE_REQUIRED, so the profile gate can show the picker. */
 export const profileRequiredEvent = 'ottlib:profile-required';
+const tokenChangedEvent = 'ottlib:profile-token-changed';
 
 // Kept in memory too, so a browser with blocked storage still keeps its profile for this page load.
 let memoryToken: string | null = null;
+let memoryOnly = false;
 
 export function getProfileToken(): string | null {
-  try { return localStorage.getItem(tokenKey) ?? memoryToken; } catch { return memoryToken; }
+  try { return memoryOnly ? memoryToken : localStorage.getItem(tokenKey); } catch { return memoryToken; }
 }
 
 export function setProfileToken(token: string): void {
   memoryToken = token;
-  try { localStorage.setItem(tokenKey, token); } catch { /* The memory copy covers this page load. */ }
+  try { localStorage.setItem(tokenKey, token); memoryOnly = false; } catch { memoryOnly = true; }
+  window.dispatchEvent(new Event(tokenChangedEvent));
 }
 
 export function clearProfileToken(): void {
   memoryToken = null;
-  try { localStorage.removeItem(tokenKey); } catch { /* Nothing stored. */ }
+  try { localStorage.removeItem(tokenKey); memoryOnly = false; } catch { memoryOnly = true; }
+  window.dispatchEvent(new Event(tokenChangedEvent));
+}
+
+export function subscribeProfileToken(listener: () => void): () => void {
+  const onStorage = (event: StorageEvent) => {
+    if (event.key !== tokenKey && event.key !== null) return;
+    memoryOnly = false;
+    listener();
+  };
+  window.addEventListener(tokenChangedEvent, listener);
+  window.addEventListener('storage', onStorage);
+  return () => {
+    window.removeEventListener(tokenChangedEvent, listener);
+    window.removeEventListener('storage', onStorage);
+  };
 }
 
 /**

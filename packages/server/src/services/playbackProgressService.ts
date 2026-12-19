@@ -10,37 +10,75 @@ import type { Viewer } from './viewer.js';
 
 /** Progress and watched marks belong to the viewer's profile; the viewer's device is kept as the last device. */
 export class PlaybackProgressService {
+  private readonly pendingStarts = new Map<string, { pending: number; issued: number; activated: number }>();
   public constructor(private readonly progress: PlaybackProgressRepository, private readonly watches: WatchStateRepository, private readonly nextPlayback?: NextPlaybackService, private readonly history?: PlaybackHistoryService, private readonly generations?: PlaybackGenerationRepository) {}
 
-  public start(movieId: number, profileId: number): string {
+  public async start<T>(movieId: number, profileId: number, load: () => Promise<T>): Promise<{ source: T; generation: string }> {
+    const generations = this.generations;
+    if (!generations) throw new Error('Playback generations are unavailable');
+    const key = `${profileId}:${movieId}`;
+    const starts = this.pendingStarts.get(key) ?? { pending: 0, issued: 0, activated: 0 };
+    this.pendingStarts.set(key, starts);
+    const order = ++starts.issued;
     const generation = randomUUID();
-    if (!this.generations) throw new Error('Playback generations are unavailable');
-    this.generations.start(movieId, profileId, generation);
-    return generation;
+    starts.pending += 1;
+    try {
+      const source = await load();
+      if (order > starts.activated) {
+        generations.start(movieId, profileId, generation);
+        starts.activated = order;
+      }
+      // A superseded start still gets a token so its client cannot fall back to legacy writes.
+      return { source, generation };
+    } finally {
+      starts.pending -= 1;
+      if (starts.pending === 0) this.pendingStarts.delete(key);
+    }
   }
 
   public record(movieId: number, viewer: Viewer, update: PlaybackProgressUpdate): PlaybackProgressResult {
-    if (!update.order) return this.saveProgress(movieId, viewer, update);
+    if (!update.order) {
+      return this.progress.transaction(() => {
+        if (this.reachedWatchedThreshold(update)) this.finishActiveGeneration(movieId, viewer.profileId);
+        return this.saveProgress(movieId, viewer, update);
+      });
+    }
     const order = update.order;
     return this.progress.transaction(() => {
       const current = this.generations?.get(movieId, viewer.profileId);
       if (current?.generation !== order.generation || current.completed || order.sequence <= current.sequence) {
         return { ...this.result(movieId, viewer.profileId), applied: false };
       }
-      const completed = Math.min(update.positionMs, update.durationMs) >= update.durationMs * playbackProgressRules.watchedFraction;
       const result = this.saveProgress(movieId, viewer, update);
-      this.generations?.advance(movieId, viewer.profileId, order, completed);
+      this.generations?.advance(movieId, viewer.profileId, order, false);
       return { ...result, applied: true };
     });
+  }
+
+  private reachedWatchedThreshold(update: PlaybackProgressUpdate): boolean {
+    return update.positionMs >= update.durationMs * playbackProgressRules.watchedFraction;
+  }
+
+  private finishActiveGeneration(movieId: number, profileId: number): void {
+    const current = this.generations?.get(movieId, profileId);
+    if (current && !current.completed) this.generations?.advance(movieId, profileId, current, true);
   }
 
   private saveProgress(movieId: number, viewer: Viewer, update: PlaybackProgressUpdate): PlaybackProgressResult {
     const { profileId, deviceId } = viewer;
     const positionMs = Math.min(update.positionMs, update.durationMs);
     const resumedFromMs = this.progress.get(movieId, profileId)?.positionMs ?? 0;
-    if (positionMs >= update.durationMs * playbackProgressRules.watchedFraction) {
-      this.completeTitle(movieId, viewer, update.shelfId);
-      this.history?.progressSaved(viewer, movieId, { positionMs, completed: true, resumedFromMs });
+    if (this.reachedWatchedThreshold(update)) {
+      if (update.order) {
+        // Mark watched at the threshold, while the player can still seek back before it finishes.
+        const collectionId = this.nextPlayback?.collectionId(movieId, profileId, update.shelfId);
+        this.watches.set(movieId, profileId, true, deviceId);
+        this.progress.clear(movieId, profileId);
+        if (collectionId !== undefined) this.watches.setCollection(movieId, profileId, collectionId);
+      } else {
+        this.completeTitle(movieId, viewer, update.shelfId);
+      }
+      this.history?.progressSaved(viewer, movieId, { positionMs, completed: !update.order, resumedFromMs });
       return { resumePositionMs: null, watched: true };
     }
     if (positionMs < playbackProgressRules.minimumPositionMs) {
@@ -65,7 +103,7 @@ export class PlaybackProgressService {
     });
   }
 
-  /** A retry after a threshold save or completed POST is acknowledged without repeating completion. */
+  /** A retry after terminal completion is acknowledged without repeating completion. */
   public complete(movieId: number, viewer: Viewer, shelfId?: number, order?: PlaybackOrder): boolean {
     return this.progress.transaction(() => {
       if (order) {
@@ -74,6 +112,8 @@ export class PlaybackProgressService {
         if (current.completed) return true;
         if (order.sequence <= current.sequence) return false;
         this.generations?.advance(movieId, viewer.profileId, order, true);
+      } else {
+        this.finishActiveGeneration(movieId, viewer.profileId);
       }
       const resumedFromMs = this.progress.get(movieId, viewer.profileId)?.positionMs ?? 0;
       this.completeTitle(movieId, viewer, shelfId);

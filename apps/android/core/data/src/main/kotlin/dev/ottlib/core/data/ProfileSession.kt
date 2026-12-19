@@ -28,7 +28,7 @@ class ProfileSession(
     private val tokens: ProfileTokens,
     private val access: ProfileAccess,
     private val activeServer: () -> HttpUrl?,
-    private val onProfileChanged: () -> Unit,
+    private val onProfileChanged: suspend () -> Unit,
 ) {
     private val mutableState = MutableStateFlow<ProfileState>(ProfileState.Unknown)
     val state: StateFlow<ProfileState> = mutableState.asStateFlow()

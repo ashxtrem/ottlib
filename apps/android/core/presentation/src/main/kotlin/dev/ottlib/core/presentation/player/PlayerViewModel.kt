@@ -28,7 +28,6 @@ import dev.ottlib.core.player.hasOnlyUnsupportedVideo
 import dev.ottlib.core.player.isPassthroughInitFailure
 import dev.ottlib.core.player.toMediaItem
 import dev.ottlib.core.player.withSubtitlesFrom
-import dev.ottlib.core.presentation.ContinueWatchingPublisher
 import dev.ottlib.core.presentation.userMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -68,7 +67,7 @@ class PlayerViewModel(
     private val preferences: PlaybackPreferences,
     private val pictureModes: PictureModeStore,
     private val trackChoices: TrackChoiceStore,
-    continueWatching: ContinueWatchingPublisher,
+    private val progressPublisher: PlaybackProgressPublisher,
     private val backgroundScope: CoroutineScope,
     private val movieId: Long,
     private val fromStart: Boolean,
@@ -102,9 +101,9 @@ class PlayerViewModel(
     val autoPlay: StateFlow<AutoPlayState> = countdown.state
     private var autoPlaySeconds = 0
     private val saving = Mutex()
-    private val progressPublisher = PlaybackProgressPublisher(api, continueWatching)
     private val collectionId = sequence.collectionFor(movieId)
     private val playbackViewer = api.watchViewer()
+    private val publication = playbackViewer?.let { progressPublisher.start(it, movieId) }
     private var progressGeneration: String? = null
     private var progressReporter: ProgressReporter? = null
     private var completionOrder: PlaybackOrder? = null
@@ -379,7 +378,7 @@ class PlayerViewModel(
             api.complete(movieId, collectionId, viewer, completionOrder)
             completionSaved = true
             completion.value = null
-            runCatching { progressPublisher.completion(viewer, movieId, next.value?.id) }
+            runCatching { publication?.let { progressPublisher.completion(it, next.value?.id) } }
             true
         } catch (error: CancellationException) { throw error }
         catch (error: Exception) {
@@ -399,7 +398,7 @@ class PlayerViewModel(
         val order = progressGeneration?.let { PlaybackOrder(it, sequence) }
         val result = api.saveProgress(movieId, PlaybackProgressUpdate(positionMs, durationMs, collectionId, order), viewer)
         val current = movie ?: return@withLock
-        progressPublisher.progress(viewer, current, durationMs, result)
+        publication?.let { progressPublisher.progress(it, current, durationMs, result) }
     }
 
     private fun audioCodecs(): String = movie?.mediaInfo?.tracks?.filter { it.isAudio }?.mapNotNull { it.codec }?.distinct()?.joinToString(", ")?.ifEmpty { null } ?: "unknown codec"

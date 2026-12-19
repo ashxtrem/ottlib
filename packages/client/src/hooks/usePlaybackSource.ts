@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PlaybackSource } from '@ottlib/shared';
 import { api } from './apiClient';
-import { retryProgress, supersededProgress, type ProgressViewer } from './pendingPlaybackProgress';
+import { discardPendingProgress, recoverProgressBeforePlayback, type ProgressViewer } from './pendingPlaybackProgress';
 import { getProfileToken } from './profileSession';
 import { startSessionKeepAlive } from '../utils/sessionKeepAlive';
 import { playbackQuery, type PlaybackCapabilities, type PlaybackSwitch } from '../utils/browserCaps';
@@ -11,6 +11,9 @@ export interface PlaybackSourceState {
   error: Error | null;
   loading: boolean;
   generation: string | null;
+  recoveryBlocked: boolean;
+  retryRecovery: () => void;
+  discardRecovery: () => void;
   /** Asks the server again with another audio track, burned-in subtitle or start position (the old session is stopped). */
   switchTo: (change: PlaybackSwitch) => void;
   /** Applies a change the server confirmed (credits mark, auto-skip) without reopening the stream. */
@@ -33,7 +36,7 @@ function pingSession(url: string): Promise<unknown> {
  */
 export function usePlaybackSource(movieId: number, capabilities: PlaybackCapabilities | null, viewer?: ProgressViewer): PlaybackSourceState {
   const [change, setChange] = useState<PlaybackSwitch>({});
-  const [state, setState] = useState<Omit<PlaybackSourceState, 'switchTo' | 'patchSource'>>({ source: null, error: null, loading: true, generation: null });
+  const [state, setState] = useState<Omit<PlaybackSourceState, 'switchTo' | 'patchSource' | 'retryRecovery' | 'discardRecovery'>>({ source: null, error: null, loading: true, recoveryBlocked: false, generation: null });
   const generation = useRef<string | null | undefined>(undefined);
   const session = useRef<string | undefined>(undefined);
   const stopKeepAlive = useRef<(() => void) | undefined>(undefined);
@@ -43,32 +46,26 @@ export function usePlaybackSource(movieId: number, capabilities: PlaybackCapabil
     if (!capabilities) return;
     let active = true;
     // Drop the old source: its session is DELETEd below, so the old <video> must stop (the page shows its spinner meanwhile).
-    setState({ source: null, error: null, loading: true, generation: generation.current ?? null });
+    setState({ source: null, error: null, loading: true, recoveryBlocked: false, generation: generation.current ?? null });
     const load = async () => {
       const starting = generation.current === undefined;
-      if (starting && viewer) {
-        // Prefer recovery before opening a fresh generation. A hung save can't hold the player open indefinitely.
-        let timeout: ReturnType<typeof setTimeout> | undefined;
-        await Promise.race([retryProgress(viewer, movieId), new Promise<void>((resolve) => { timeout = setTimeout(resolve, 2_000); })]);
-        clearTimeout(timeout);
+      if (starting && viewer && !await recoverProgressBeforePlayback(viewer, movieId)) {
+        if (active) setState({ source: null, error: null, loading: false, recoveryBlocked: true, generation: null });
+        return;
       }
       if (!active || (viewer && viewer.token !== getProfileToken())) return;
-      const discard = starting && viewer ? supersededProgress(viewer, movieId) : undefined;
       const query = playbackQuery(capabilities, change);
-      const source = await api<PlaybackSource>(`/api/movies/${movieId}/playback?${query}${starting ? '&startProgress=1' : ''}`, { cache: 'no-store' }, viewer?.token);
+      const source = await api<PlaybackSource>(`/api/movies/${movieId}/playback?${query}${starting && viewer ? '&startProgress=1' : ''}`, { cache: 'no-store' }, viewer?.token);
       // An answer that arrives after leaving (or after another switch) still opened a session: stop it right away.
       // Safe: the server issues a distinct sessionUrl per request, so this never stops the current session.
       if (!active || (viewer && viewer.token !== getProfileToken())) { stopSession(source.sessionUrl); return; }
-      if (starting) {
-        generation.current = source.progressGeneration ?? null;
-        if (generation.current) discard?.();
-      }
+      if (starting) generation.current = source.progressGeneration ?? null;
       session.current = source.sessionUrl;
       if (source.sessionUrl) stopKeepAlive.current = startSessionKeepAlive(source.sessionUrl, { post: pingSession });
-      setState({ source, error: null, loading: false, generation: generation.current ?? null });
+      setState({ source, error: null, loading: false, recoveryBlocked: false, generation: generation.current ?? null });
     };
     void load().catch((error: unknown) => {
-      if (active) setState({ source: null, error: error instanceof Error ? error : new Error('Playback failed'), loading: false, generation: generation.current ?? null });
+      if (active) setState({ source: null, error: error instanceof Error ? error : new Error('Playback failed'), loading: false, recoveryBlocked: false, generation: generation.current ?? null });
     });
     return () => {
       active = false;
@@ -88,15 +85,20 @@ export function usePlaybackSource(movieId: number, capabilities: PlaybackCapabil
   }, []);
 
   useEffect(() => {
-    if (!state.error || generation.current !== undefined) return;
+    if ((!state.error && !state.recoveryBlocked) || generation.current !== undefined) return;
     const retry = () => setChange((previous) => ({ ...previous }));
     window.addEventListener('online', retry);
     return () => window.removeEventListener('online', retry);
-  }, [state.error]);
+  }, [state.error, state.recoveryBlocked]);
 
   const switchTo = useCallback((next: PlaybackSwitch) => setChange({ ...next }), []);
   const patchSource = useCallback((changes: Partial<PlaybackSource>) => {
     setState((previous) => (previous.source ? { ...previous, source: { ...previous.source, ...changes } } : previous));
   }, []);
-  return { ...state, switchTo, patchSource };
+  const retryRecovery = useCallback(() => setChange((previous) => ({ ...previous })), []);
+  const discardRecovery = useCallback(() => {
+    if (viewer && viewer.token === getProfileToken()) discardPendingProgress(viewer, movieId);
+    retryRecovery();
+  }, [viewer, movieId, retryRecovery]);
+  return { ...state, switchTo, patchSource, retryRecovery, discardRecovery };
 }

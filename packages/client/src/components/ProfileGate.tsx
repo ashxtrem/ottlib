@@ -1,7 +1,6 @@
 import { useEffect, type ReactNode } from 'react';
 import { useCurrentProfile } from '../hooks/useProfile';
 import { ProfilePicker } from './ProfilePicker';
-import { getProfileToken } from '../hooks/profileSession';
 import { retryProgress } from '../hooks/pendingPlaybackProgress';
 
 /**
@@ -11,7 +10,7 @@ import { retryProgress } from '../hooks/pendingPlaybackProgress';
 export function ProfileGate({ children }: { children: ReactNode }) {
   const current = useCurrentProfile();
   const profileId = current.data?.profile.id;
-  const token = getProfileToken();
+  const token = current.data?.token ?? null;
   useEffect(() => {
     if (profileId === undefined) return;
     const viewer = { origin: window.location.origin, profileId, token };

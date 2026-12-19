@@ -17,7 +17,6 @@ import { useCreditsActions } from '../hooks/useCreditsActions';
 import { useFullscreen, type FullscreenControls } from '../hooks/useFullscreen';
 import { usePlaybackProgress } from '../hooks/usePlaybackProgress';
 import { useCurrentProfile } from '../hooks/useProfile';
-import { getProfileToken } from '../hooks/profileSession';
 import type { ProgressViewer } from '../hooks/pendingPlaybackProgress';
 import { useMovie } from '../hooks/useMovies';
 import { usePlaybackSource } from '../hooks/usePlaybackSource';
@@ -57,8 +56,9 @@ function useLeaveWatch(movieId: number): () => void {
 export function WatchPage() {
   const movieId = positiveInt(useParams().id) ?? 0;
   const shelfId = positiveInt(useSearchParams()[0].get('shelf'));
-  const profileId = useCurrentProfile().data?.profile.id;
-  const token = getProfileToken();
+  const profile = useCurrentProfile().data;
+  const profileId = profile?.profile.id;
+  const token = profile?.token ?? null;
   const viewer = useMemo(() => profileId === undefined ? undefined : { profileId, token, origin: window.location.origin }, [profileId, token]);
   const [replay, setReplay] = useState({ movieId: 0, count: 0 });
   const replayCount = replay.movieId === movieId ? replay.count : 0;
@@ -104,6 +104,9 @@ function WatchPlayer({ movieId, shelfId, viewer, fromStart, onReplay, screen, on
   const endGuard = useMemo<EndGuard>(() => ({ durationMs: endGuardMs, lastFalseEnd }), [endGuardMs]);
   const scrub = useScrub(video, source);
   const { complete, status, retry } = usePlaybackProgress(video, { movieId, viewer, generation: playback.generation, fallbackDurationMs: source?.durationMs ?? null, shelfId, endGuard, scrubbing: scrub.scrubbingRef });
+  useEffect(() => {
+    if (playback.recoveryBlocked && status === 'saved') playback.retryRecovery();
+  }, [playback.recoveryBlocked, playback.retryRecovery, status]);
   const state = useVideoState(video, source?.durationMs ?? null, endGuard);
   const commands = usePlayerCommands(video);
   const togglePlay = state.ended ? onReplay : commands.togglePlay;
@@ -192,7 +195,16 @@ function WatchPlayer({ movieId, shelfId, viewer, fromStart, onReplay, screen, on
         {creditsKind && <SkipCreditsButton kind={creditsKind} aboveUpNext={upNextShown} onPress={creditsKind === 'skip' ? credits.skipCredits : credits.watchCredits} />}
       </>}
     </>}
-    {status !== 'saved' && <div role="status" className="absolute left-1/2 top-4 z-20 flex -translate-x-1/2 items-center gap-2 rounded bg-black/80 px-3 py-2 text-sm">
+    {playback.recoveryBlocked && <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/90 p-5">
+      <div role="alert" className="max-w-md space-y-4 text-center">
+        <p>Your previous progress is still waiting to sync.</p>
+        <div className="flex flex-wrap justify-center gap-4">
+          <button type="button" onClick={playback.retryRecovery} className={`rounded bg-white/15 px-3 py-2 ${focusRing}`}>Retry sync</button>
+          <button type="button" onClick={playback.discardRecovery} className={`rounded px-3 py-2 underline ${focusRing}`}>Discard save and play</button>
+        </div>
+      </div>
+    </div>}
+    {!playback.recoveryBlocked && status !== 'saved' && <div role="status" className="absolute left-1/2 top-4 z-20 flex -translate-x-1/2 items-center gap-2 rounded bg-black/80 px-3 py-2 text-sm">
       {status === 'error' ? 'Progress could not sync.' : 'Progress pending'}
       {status === 'error' && <button type="button" onClick={retry} className={`underline ${focusRing}`}>Retry</button>}
     </div>}
