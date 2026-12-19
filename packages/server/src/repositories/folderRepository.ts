@@ -9,14 +9,20 @@ export class FolderRepository {
     return this.db.prepare('SELECT id, path, enabled, created_at FROM folders WHERE enabled = 1 ORDER BY path').all().map(this.map);
   }
 
+  public paths(): string[] {
+    return (this.db.prepare('SELECT path FROM folders ORDER BY id').all() as Array<{ path: string }>).map((row) => row.path);
+  }
+
   public get(id: number): FolderRecord | undefined {
     const row = this.db.prepare('SELECT id, path, enabled, created_at FROM folders WHERE id = ?').get(id);
     return row ? this.map(row) : undefined;
   }
 
   public create(path: string): FolderRecord {
-    const result = this.db.prepare('INSERT INTO folders (path) VALUES (?)').run(path);
-    return this.get(Number(result.lastInsertRowid))!;
+    const row = this.db.prepare(`INSERT INTO folders (path) VALUES (?)
+      ON CONFLICT(path) DO UPDATE SET enabled = 1
+      RETURNING id, path, enabled, created_at`).get(path);
+    return this.map(row);
   }
 
   public remove(id: number): void { this.db.prepare('UPDATE folders SET enabled = 0 WHERE id = ?').run(id); }

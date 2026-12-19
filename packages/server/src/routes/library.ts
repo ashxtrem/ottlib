@@ -1,10 +1,11 @@
 import type { FastifyInstance } from 'fastify';
-import { acceptCandidateSchema, acceptManualCandidateSchema, imdbLookupSchema, metadataRefreshSchema, moviePatchSchema, rematchSchema, watchStateSchema } from '@ottlib/shared';
+import { confirmRelinkSchema, deleteCopySchema, acceptCandidateSchema, acceptManualCandidateSchema, imdbLookupSchema, metadataRefreshSchema, moviePatchSchema, rematchSchema, watchStateSchema } from '@ottlib/shared';
 import { MetadataMatchService } from '../services/metadataMatchService.js';
 import { MovieRepository } from '../repositories/movieRepository.js';
 import { PlaybackProgressService } from '../services/playbackProgressService.js';
 import { LibraryService } from '../services/libraryService.js';
 import { LibraryDeletionService } from '../services/libraryDeletionService.js';
+import { LibraryRelinkService } from '../services/libraryRelinkService.js';
 import { requireProfile } from './profileContext.js';
 import { viewerOf } from './viewer.js';
 
@@ -20,6 +21,7 @@ function limit(value: string | undefined): number {
 }
 
 export function registerLibraryRoutes(app: FastifyInstance, movies: MovieRepository, progress: PlaybackProgressService, matcher: MetadataMatchService, library: LibraryService, deletion: LibraryDeletionService): void {
+  const relink = new LibraryRelinkService(movies);
   app.get('/api/movies', async (request) => {
     const query = request.query as { search?: string; watched?: string; availability?: string; mediaType?: string; sort?: string; genre?: string; actor?: string; quality?: string; audioLanguage?: string; minRating?: string; needsReview?: string; collection?: string; cursor?: string; limit?: string };
     const availability = query.availability === 'available' || query.availability === 'unavailable' ? query.availability : undefined;
@@ -59,9 +61,20 @@ export function registerLibraryRoutes(app: FastifyInstance, movies: MovieReposit
   });
   app.get('/api/movies/:id/duplicates', async (request, reply) => {
     const id = Number((request.params as any).id); if (!movies.get(id)) return reply.code(404).send({ error: 'Movie not found' });
-    return library.listDuplicates(id, requireProfile(request));
+    const copies = library.listDuplicates(id, requireProfile(request));
+    return { movies: copies, deletableIds: copies.length ? await deletion.eligibleIds([id, ...copies.map((copy) => copy.id)]) : [] };
+  });
+  app.get('/api/movies/:id/relink', async (request) => relink.candidate(Number((request.params as any).id)));
+  app.post('/api/movies/:id/relink', async (request, reply) => {
+    const id = Number((request.params as any).id);
+    const input = confirmRelinkSchema.safeParse(request.body);
+    if (!input.success) return reply.code(400).send({ error: 'Confirm the new file path to relink this title.' });
+    const profileId = requireProfile(request);
+    if (!await relink.confirm(id, input.data.path)) return reply.code(409).send({ error: 'The move could no longer be verified. Scan your library and try again.' });
+    return library.get(id, profileId);
   });
   app.delete('/api/movies/:id/file', async (request, reply) => {
+    if (!deleteCopySchema.safeParse(request.body).success) return reply.code(400).send({ error: 'Confirm deletion of this copy.' });
     const result = await deletion.deleteCopy(Number((request.params as any).id));
     return result.ok ? reply.code(204).send() : reply.code(result.status).send({ error: result.error });
   });

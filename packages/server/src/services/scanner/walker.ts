@@ -1,7 +1,8 @@
-import { readdir, stat } from 'node:fs/promises';
+import { lstat, readdir } from 'node:fs/promises';
 import { extname, isAbsolute, join, resolve, relative, sep } from 'node:path';
+import { fileIdentity, fileMtimeMs } from './fileIdentity.js';
 
-export interface CandidateFile { path: string; filename: string; size: number; mtimeMs: number }
+export interface CandidateFile { path: string; filename: string; size: number; mtimeMs: number; fileIdentity: string | null; singleLink: boolean }
 
 export function isWithinRoot(root: string, candidate: string): boolean {
   const relativePath = relative(resolve(root), resolve(candidate));
@@ -24,8 +25,13 @@ export async function* walkMovies(root: string, extensions: string[], ignoredPat
       if (entry.isDirectory()) {
         if (!entry.name.startsWith('.') && !ignored.has(entry.name.toLowerCase())) yield* visit(fullPath);
       } else if (entry.isFile() && allowed.has(extname(entry.name).slice(1).toLowerCase())) {
-        const details = await stat(fullPath);
-        yield { path: resolve(fullPath), filename: entry.name, size: details.size, mtimeMs: details.mtimeMs };
+        const details = await lstat(fullPath, { bigint: true }).catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== 'ENOENT') throw error;
+        });
+        if (details?.isFile()) yield {
+          path: resolve(fullPath), filename: entry.name, size: Number(details.size), mtimeMs: fileMtimeMs(details),
+          fileIdentity: fileIdentity(details), singleLink: details.nlink === 1n
+        };
       }
     }
   }
