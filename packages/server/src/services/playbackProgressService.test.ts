@@ -97,6 +97,13 @@ describe('play history on progress saves', () => {
       save(4, 5_900_000);
       expect(service.complete(1, owner, undefined, { generation, sequence: 5 })).toBe(true);
       expect(plays()).toEqual([{ method: 'm3u', start: 60_000, end: 5_800_000, ended: 1, completed: 1 }]);
+
+      service.record(1, owner, { positionMs: 300_000, durationMs: 6_000_000 });
+      expect(service.complete(1, owner)).toBe(true);
+      expect(plays()).toEqual([
+        { method: 'm3u', start: 60_000, end: 5_800_000, ended: 1, completed: 1 },
+        { method: 'android_app', start: 0, end: 300_000, ended: 1, completed: 1 }
+      ]);
     } finally { db.close(); }
   });
 

@@ -124,6 +124,24 @@ describe('next playback', () => {
     } finally { db.close(); }
   });
 
+  it('queues next-up when a legacy replay finishes after a terminal ordered generation', async () => {
+    const { db, service, progress, viewer, owner, episode } = fixture();
+    try {
+      episode(1, 1, 1); episode(2, 1, 2);
+      const { generation } = await service.start(1, owner, async () => null);
+      expect(service.complete(1, viewer, undefined, { generation, sequence: 1 })).toBe(true);
+      expect(progress.get(2, owner)?.positionMs).toBe(0);
+      service.clear(2, owner);
+
+      service.record(1, viewer, { positionMs: 250_000, durationMs: 1_000_000 });
+      expect(service.record(1, viewer, { positionMs: 950_000, durationMs: 1_000_000 })).toMatchObject({ watched: true, resumePositionMs: null });
+      expect(progress.get(2, owner)?.positionMs).toBe(0);
+      expect(service.record(1, viewer, {
+        positionMs: 500_000, durationMs: 1_000_000, order: { generation, sequence: 2 }
+      }).applied).toBe(false);
+    } finally { db.close(); }
+  });
+
   it('uses numeric episode order, excludes duplicates and other shows, crosses seasons and skips missing files', () => {
     const { db, episode, next, owner } = fixture();
     try {

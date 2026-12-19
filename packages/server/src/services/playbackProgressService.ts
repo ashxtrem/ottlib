@@ -39,8 +39,8 @@ export class PlaybackProgressService {
   public record(movieId: number, viewer: Viewer, update: PlaybackProgressUpdate): PlaybackProgressResult {
     if (!update.order) {
       return this.progress.transaction(() => {
-        const watchedRecorded = this.reachedWatchedThreshold(update) && this.finishActiveGeneration(movieId, viewer.profileId);
-        return this.saveProgress(movieId, viewer, update, watchedRecorded);
+        if (this.reachedWatchedThreshold(update)) this.finishActiveGeneration(movieId, viewer.profileId);
+        return this.saveProgress(movieId, viewer, update, false);
       });
     }
     const order = update.order;
@@ -60,10 +60,9 @@ export class PlaybackProgressService {
   }
 
   /** A legacy completion still ends the active generation, if any. */
-  private finishActiveGeneration(movieId: number, profileId: number): boolean {
+  private finishActiveGeneration(movieId: number, profileId: number): void {
     const current = this.generations?.get(movieId, profileId);
     if (current && !current.completed) this.generations?.advance(movieId, profileId, current, true, true);
-    return Boolean(current?.watchedRecorded);
   }
 
   private saveProgress(movieId: number, viewer: Viewer, update: PlaybackProgressUpdate, watchedRecorded: boolean): PlaybackProgressResult {
@@ -101,7 +100,7 @@ export class PlaybackProgressService {
   /** A retry after terminal completion is acknowledged without repeating completion. */
   public complete(movieId: number, viewer: Viewer, shelfId?: number, order?: PlaybackOrder): boolean {
     return this.progress.transaction(() => {
-      let watchedRecorded: boolean;
+      let watchedRecorded = false;
       if (order) {
         const current = this.generations?.get(movieId, viewer.profileId);
         if (current?.generation !== order.generation) return false;
@@ -110,7 +109,7 @@ export class PlaybackProgressService {
         watchedRecorded = Boolean(current.watchedRecorded);
         this.generations?.advance(movieId, viewer.profileId, order, true, true);
       } else {
-        watchedRecorded = this.finishActiveGeneration(movieId, viewer.profileId);
+        this.finishActiveGeneration(movieId, viewer.profileId);
       }
       const resumedFromMs = this.progress.get(movieId, viewer.profileId)?.positionMs ?? 0;
       this.completeTitle(movieId, viewer, shelfId, !watchedRecorded);
