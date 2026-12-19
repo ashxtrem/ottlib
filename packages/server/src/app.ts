@@ -13,6 +13,7 @@ import { WatchStateRepository } from './repositories/watchStateRepository.js';
 import { ShelfRepository } from './repositories/shelfRepository.js';
 import { ShelfMovieRepository } from './repositories/shelfMovieRepository.js';
 import { MediaTrackRepository } from './repositories/mediaTrackRepository.js';
+import { PlaybackGenerationRepository } from './repositories/playbackGenerationRepository.js';
 import { PlaybackProgressRepository } from './repositories/playbackProgressRepository.js';
 import { AccessPinRepository } from './repositories/accessPinRepository.js';
 import { AuthSessionRepository } from './repositories/authSessionRepository.js';
@@ -159,7 +160,7 @@ export function buildApp(db: Database.Database, appDataPath: string, port: numbe
   const embeddedSubtitles = new EmbeddedSubtitleService(mediaTracks, locate, appDataPath);
   const autoSkip = new AutoSkipRepository(db); const creditsResolver = new CreditsResolver(movies, autoSkip);
   const playback = new PlaybackService(movies, (id) => pins.streamQuery(id), subtitleLibrary, undefined, planner, embeddedSubtitles, creditsResolver);
-  const library = new LibraryService(movies, shelfMovies, mediaTracks); const progressRecords = new PlaybackProgressRepository(db); const nextPlayback = new NextPlaybackService(movies, shelfMovies, progressRecords, watches); const playHistory = new PlaybackHistoryService(new PlaybackHistoryRepository(db), progressRecords); const progress = new PlaybackProgressService(progressRecords, watches, nextPlayback, playHistory); const shelves = new ShelfService(shelfRecords, shelfMovies, movies, library);
+  const library = new LibraryService(movies, shelfMovies, mediaTracks); const progressRecords = new PlaybackProgressRepository(db); const nextPlayback = new NextPlaybackService(movies, shelfMovies, progressRecords, watches); const playHistory = new PlaybackHistoryService(new PlaybackHistoryRepository(db), progressRecords); const progress = new PlaybackProgressService(progressRecords, watches, nextPlayback, playHistory, new PlaybackGenerationRepository(db)); const shelves = new ShelfService(shelfRecords, shelfMovies, movies, library);
   const qbittorrent = new QbittorrentClient(() => settings.get()); const qbittorrentSearch = new QbittorrentSearch(qbittorrent); const qbittorrentTorrents = new QbittorrentTorrents(qbittorrent); const torrentSearch = new TorrentSearchService(qbittorrentSearch, movies, () => qbittorrent.isConfigured(), () => releasePreferences(settings.get())); const torrentHandoff = new TorrentHandoffService(qbittorrentTorrents, qbittorrent, settings); const torrentConnection = new TorrentConnectionService(qbittorrent, qbittorrentSearch); const torrentDownloads = new TorrentDownloadService(qbittorrentTorrents, settings);
   const findHandoff = overrides.findHandoff ?? new HashlarkLink(); const find = new FindHandoffService(findHandoff, () => settings.get());
   const appVersion = readAppVersion(); const latestRelease = new LatestRelease();
@@ -171,7 +172,7 @@ export function buildApp(db: Database.Database, appDataPath: string, port: numbe
   registerProfileRoutes(app, new ProfileService(profileRecords, profilePins, profileSessionRecords), profileSessions, new LocalResetService(profileRecords, pins), overrides.localMaintenanceOnly);
   registerLibraryRoutes(app, movies, progress, metadata, library, new LibraryDeletionService(movies)); registerRecommendationRoutes(app, movies, new RecommendationService(movies, new RecommendationSignalRepository(db), () => settings.get())); registerPlaybackProgressRoutes(app, movies, progress); registerNextPlaybackRoutes(app, nextPlayback, progress, library); registerShelfRoutes(app, shelves); registerHideRoutes(app, new HideService(new HideRepository(db))); registerPlayRoutes(app, movies, playHistory); registerFolderRoutes(app, new FolderService(folders, movies)); registerSettingsRoutes(app, new SettingsService(settings, scheduler, backupScheduler));
   registerCollectionRoutes(app, new CollectionService(movies, new CollectionRepository(db), posters, () => settings.get()));
-  registerScanRoutes(app, scanner, runs); registerStreamRoutes(app, new StreamService(playback), playback); registerPlaybackRoutes(app, playback); registerEmbeddedSubtitleRoutes(app, playback, embeddedSubtitles);
+  registerScanRoutes(app, scanner, runs); registerStreamRoutes(app, new StreamService(playback), playback); registerPlaybackRoutes(app, playback, progress); registerEmbeddedSubtitleRoutes(app, playback, embeddedSubtitles);
   registerCreditsRoutes(app, new CreditsEditService(movies, autoSkip, creditsResolver));
   registerHlsRoutes(app, hlsSessions, new TranscodeInfoService(locate, encodersFor, encoderSetting));
   registerFrameRoutes(app, new FrameService(playback, movies, locate));

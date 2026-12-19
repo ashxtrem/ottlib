@@ -20,14 +20,20 @@ class ProgressReporter(
     private val saveScope: CoroutineScope,
     private val fallbackDurationMs: Long?,
     private val intervalMs: Long = 15_000,
-    private val save: suspend (positionMs: Long, durationMs: Long) -> Unit,
+    private val save: suspend (positionMs: Long, durationMs: Long, sequence: Long) -> Unit,
 ) {
     private var ticker: Job? = null
     private var lastSavedPositionMs = -1L
+    private var sequence = 0L
+
+    fun reserveSequence(): Long = ++sequence
 
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (isPlaying) startTicker() else { ticker?.cancel(); report() }
+        }
+        override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+            if (reason == Player.DISCONTINUITY_REASON_SEEK) report()
         }
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_ENDED) durationMs()?.let { submit(it, it) }
@@ -61,7 +67,8 @@ class ProgressReporter(
     private fun submit(positionMs: Long, durationMs: Long) {
         if (abs(positionMs - lastSavedPositionMs) < 1_000) return
         lastSavedPositionMs = positionMs
-        saveScope.launch { runCatching { save(positionMs, durationMs) } }
+        val order = reserveSequence()
+        saveScope.launch { runCatching { save(positionMs, durationMs, order) } }
     }
 
     private fun durationMs(): Long? = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: fallbackDurationMs?.takeIf { it > 0 }

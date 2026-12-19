@@ -28,6 +28,7 @@ import dev.ottlib.core.presentation.find.FindLauncher
 import dev.ottlib.core.presentation.metadata.MetadataRefresh
 import dev.ottlib.core.presentation.player.AutoPlayStreak
 import dev.ottlib.core.presentation.player.PlaybackSequence
+import dev.ottlib.core.presentation.player.PlaybackProgressPublisher
 import dev.ottlib.core.presentation.update.AppUpdates
 import dev.ottlib.core.presentation.update.InstalledApp
 import kotlinx.coroutines.CoroutineScope
@@ -36,7 +37,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -66,6 +67,7 @@ class AppContainer(context: Context, val continueWatching: ContinueWatchingPubli
         .build()
 
     val api: OttlibApi = OttlibApi(httpClient, profileTokens::tokenBlocking) { connection.activeServer.value }
+    val progressPublisher = PlaybackProgressPublisher(api, continueWatching)
     val connection = ConnectionManager(ServerStore(context), authTokens, ServerAccess(api::serverInfo, api::authStatus, api::login))
 
     /**
@@ -76,7 +78,7 @@ class AppContainer(context: Context, val continueWatching: ContinueWatchingPubli
         profileTokens,
         ProfileAccess(api::profiles, api::selectProfile, api::deselectProfile, api::profileMe),
         { connection.activeServer.value },
-        { appScope.launch { continueWatching.clear() } },
+        { withContext(Dispatchers.IO) { progressPublisher.clear() } },
     )
 
     val activeViewer: Flow<WatchViewer?> = combine(connection.activeServer, profileSession.state) { _, _ -> api.watchViewer() }

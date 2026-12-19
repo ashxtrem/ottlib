@@ -20,9 +20,9 @@ async function toApiError(response: Response): Promise<ApiError> {
   return new ApiError(error ?? `Request failed (${response.status})`, response.status);
 }
 
-export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
+export async function api<T>(path: string, options: RequestInit = {}, profileToken = getProfileToken()): Promise<T> {
   const headers = new Headers(options.headers); headers.set('x-device-id', getDeviceId());
-  const profileToken = getProfileToken(); if (profileToken) headers.set(PROFILE_SESSION_HEADER, profileToken);
+  if (profileToken) headers.set(PROFILE_SESSION_HEADER, profileToken);
   if (options.body !== undefined && !headers.has('content-type')) headers.set('content-type', 'application/json');
   const response = await fetch(path, { ...options, headers });
   if (response.status === 401) window.dispatchEvent(new Event(unauthorizedEvent));

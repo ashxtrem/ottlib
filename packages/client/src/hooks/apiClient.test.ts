@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, ApiError } from './apiClient';
-import { clearProfileToken, getProfileToken, profileRequiredEvent, setProfileToken } from './profileSession';
+import { clearProfileToken, getProfileToken, profileRequiredEvent, setProfileToken, subscribeProfileToken } from './profileSession';
 
 vi.mock('./useDeviceId', () => ({ getDeviceId: () => 'device-1' }));
 
@@ -51,6 +51,25 @@ describe('api', () => {
     fetchMock.mockResolvedValue(json(200, {}));
     await api('/api/movies');
     expect(sentHeaders().has('x-profile-session')).toBe(false);
+  });
+
+  it('notifies subscribers of a different tab and sends a captured token with its own request', async () => {
+    setProfileToken('profile-a');
+    const captured = getProfileToken();
+    const observed: Array<string | null> = [];
+    const unsubscribe = subscribeProfileToken(() => observed.push(getProfileToken()));
+    localStorage.setItem('ottlib-profile-session', 'profile-b');
+    const storageEvent = Object.assign(new Event('storage'), { key: 'ottlib-profile-session' });
+    window.dispatchEvent(storageEvent);
+    expect(observed).toEqual(['profile-b']);
+    fetchMock.mockResolvedValue(json(200, {}));
+    await api('/api/profiles/me', {}, captured);
+    expect(sentHeaders().get('x-profile-session')).toBe('profile-a');
+
+    localStorage.removeItem('ottlib-profile-session');
+    window.dispatchEvent(Object.assign(new Event('storage'), { key: 'ottlib-profile-session' }));
+    expect(observed).toEqual(['profile-b', null]);
+    unsubscribe();
   });
 
   it('clears the token and notifies the gate on 409 PROFILE_REQUIRED', async () => {

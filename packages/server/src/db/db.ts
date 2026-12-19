@@ -27,6 +27,7 @@ import { ensurePictureArea } from './migrations/022_picture_area.js';
 import { ensureCredits } from './migrations/023_credits.js';
 import { ensureTitleExtras } from './migrations/024_title_extras.js';
 import { ensureLibraryFileState } from './migrations/025_library_file_state.js';
+import { playbackGenerationsMigration } from './migrations/026_playback_generations.js';
 
 export interface CreateDatabaseOptions {
   /** Copy an existing library to `backups/pre-update-*.sqlite` before migrating it to a newer schema. Only the server start passes true. */
@@ -76,6 +77,7 @@ export function createDatabase(appDataPath: string, options: CreateDatabaseOptio
   ensureCredits(db);
   ensureTitleExtras(db);
   ensureLibraryFileState(db);
+  db.exec(playbackGenerationsMigration);
   // A library already on a newer schema (opened after a downgrade) keeps its version.
   if (readSchemaVersion(db) < SCHEMA_VERSION) writeSchemaVersion(db, SCHEMA_VERSION);
   return db;

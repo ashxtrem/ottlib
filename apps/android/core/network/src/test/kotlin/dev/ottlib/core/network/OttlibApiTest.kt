@@ -1,5 +1,7 @@
 package dev.ottlib.core.network
 
+import dev.ottlib.core.model.PROFILE_SESSION_HEADER
+import dev.ottlib.core.model.PlaybackOrder
 import dev.ottlib.core.model.PlaybackProgressUpdate
 import dev.ottlib.core.model.PlaybackRequest
 import kotlinx.coroutines.test.runTest
@@ -73,6 +75,44 @@ class OttlibApiTest {
         assertEquals(WatchChange(watched = true, resumePositionMs = null, revision = 1), api.watchedEdits.value.byMovie[7L])
         assertEquals(1L, api.libraryRevision.value)
         assertEquals("""{"positionMs":6960000,"durationMs":6960000,"shelfId":3}""", server.takeRequest().body.readUtf8())
+    }
+
+    @Test
+    fun queuedPlaybackWritesRetainTheirViewerWhenTheSameMovieIsOpenAfterProfileSwitch() = runTest {
+        var token = "original"
+        val client = OkHttpClient.Builder().addInterceptor(ProfileSessionInterceptor({ token }) { _, _ -> }).build()
+        val scopedApi = OttlibApi(client, { token }) { server.url("/") }
+        val captured = checkNotNull(scopedApi.watchViewer())
+        token = "other-profile"
+        val order = PlaybackOrder("f4531855-5e2f-4272-92e9-45a3160c0425", 4)
+        server.enqueue(MockResponse().setBody("""{"resumePositionMs":240000,"watched":true,"applied":true}"""))
+
+        scopedApi.saveProgress(7, PlaybackProgressUpdate(240_000, 1_000_000, order = order), captured)
+
+        val request = server.takeRequest()
+        assertEquals("original", request.getHeader(PROFILE_SESSION_HEADER))
+        assertTrue(request.body.readUtf8().contains(""""sequence":4"""))
+        assertEquals(0L, scopedApi.watchedEdits.value.revision)
+    }
+
+    @Test
+    fun progressResponseAfterSwitchDoesNotPublishForTheCurrentViewer() = runTest {
+        var token = "original"
+        val client = OkHttpClient.Builder()
+            .addInterceptor(ProfileSessionInterceptor({ token }) { _, _ -> })
+            .addInterceptor { chain -> chain.proceed(chain.request()).also { token = "other-profile" } }
+            .build()
+        val scopedApi = OttlibApi(client, { token }) { server.url("/") }
+        server.enqueue(MockResponse().setBody("""{"resumePositionMs":240000,"watched":true,"applied":true}"""))
+        val original = checkNotNull(scopedApi.watchViewer())
+        scopedApi.saveProgress(7, PlaybackProgressUpdate(240_000, 1_000_000), original)
+        assertEquals("original", server.takeRequest().getHeader(PROFILE_SESSION_HEADER))
+        assertEquals(0L, scopedApi.libraryRevision.value)
+
+        server.enqueue(MockResponse().setBody("""{"resumePositionMs":260000,"watched":true,"applied":true}"""))
+        scopedApi.saveProgress(7, PlaybackProgressUpdate(260_000, 1_000_000))
+        assertEquals("other-profile", server.takeRequest().getHeader(PROFILE_SESSION_HEADER))
+        assertEquals(260_000L, scopedApi.watchedEdits.value.byMovie[7L]?.resumePositionMs)
     }
 
     @Test

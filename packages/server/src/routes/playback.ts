@@ -4,9 +4,10 @@ import { MovieUnavailableError, PlaybackService } from '../services/playbackServ
 import { SessionBusyError } from '../services/hls/sessionOpener.js';
 import { PlaybackUnavailableError } from '../services/playbackUnavailable.js';
 import { isLoopback } from './loopback.js';
+import type { PlaybackProgressService } from '../services/playbackProgressService.js';
 import { requireProfile } from './profileContext.js';
 
-export function registerPlaybackRoutes(app: FastifyInstance, playback: PlaybackService): void {
+export function registerPlaybackRoutes(app: FastifyInstance, playback: PlaybackService, progress?: PlaybackProgressService): void {
   app.post('/api/movies/:id/play-local', async (request, reply) => {
     if (!isLoopback(request.socket.remoteAddress)) return reply.code(403).send({ error: 'Local playback is only available from localhost' });
     const body = playLocalRequestSchema.safeParse(request.body ?? {});
@@ -26,7 +27,14 @@ export function registerPlaybackRoutes(app: FastifyInstance, playback: PlaybackS
     const parsed = asked ? playbackRequestSchema.safeParse(query) : undefined;
     if (parsed && !parsed.success) return reply.code(400).send({ error: 'Invalid playback request' });
     const device = request.headers['x-device-id'];
-    try { return await playback.source(Number((request.params as any).id), profileId, parsed?.data, typeof device === 'string' ? device : undefined); } catch (error) {
+    try {
+      const id = Number((request.params as any).id);
+      const load = () => playback.source(id, profileId, parsed?.data, typeof device === 'string' ? device : undefined);
+      if (query.startProgress !== '1' || !progress) return await load();
+      reply.header('Cache-Control', 'no-store');
+      const { source, generation } = await progress.start(id, profileId, load);
+      return { ...source, progressGeneration: generation };
+    } catch (error) {
       if (error instanceof SessionBusyError) return reply.code(503).send({ error: error.code, message: error.message });
       if (error instanceof PlaybackUnavailableError) return reply.code(503).send({ error: error.code, message: error.message });
       if (error instanceof MovieUnavailableError) return reply.code(404).send({ error: error.message });

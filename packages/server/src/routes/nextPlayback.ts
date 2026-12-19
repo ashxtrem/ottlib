@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { playbackOrderSchema } from '@ottlib/shared';
 import { z } from 'zod';
 import { NextPlaybackService } from '../services/nextPlaybackService.js';
 import { PlaybackProgressService } from '../services/playbackProgressService.js';
@@ -6,6 +7,7 @@ import { LibraryService } from '../services/libraryService.js';
 import { viewerOf } from './viewer.js';
 
 const querySchema = z.object({ shelfId: z.coerce.number().int().positive().optional() });
+const completionSchema = z.object({ order: playbackOrderSchema.optional() });
 const paramsSchema = z.object({ id: z.coerce.number().int().positive() });
 
 export function registerNextPlaybackRoutes(app: FastifyInstance, next: NextPlaybackService, progress: PlaybackProgressService, library: LibraryService): void {
@@ -22,7 +24,10 @@ export function registerNextPlaybackRoutes(app: FastifyInstance, next: NextPlayb
     const { id } = paramsSchema.parse(request.params);
     const { shelfId } = querySchema.parse(request.query);
     if (!library.get(id)) return reply.code(404).send({ error: 'Movie not found' });
-    progress.complete(id, viewer, shelfId);
+    const { order } = completionSchema.parse(request.body ?? {});
+    if (!progress.complete(id, viewer, shelfId, order)) {
+      return reply.code(409).send({ error: 'PLAYBACK_SUPERSEDED', message: 'A newer playback session replaced this save.' });
+    }
     return library.get(id, viewer.profileId);
   });
 }

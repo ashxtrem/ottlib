@@ -12,8 +12,10 @@ import dev.ottlib.core.data.TrackChoiceStore
 import dev.ottlib.core.model.Movie
 import dev.ottlib.core.model.PictureArea
 import dev.ottlib.core.model.PictureMode
+import dev.ottlib.core.model.PlaybackOrder
 import dev.ottlib.core.model.PlaybackProgressUpdate
 import dev.ottlib.core.model.TrackChoice
+import dev.ottlib.core.network.ApiException
 import dev.ottlib.core.network.OttlibApi
 import dev.ottlib.core.player.OttlibPlayerFactory
 import dev.ottlib.core.player.framePreviewPath
@@ -26,8 +28,6 @@ import dev.ottlib.core.player.hasOnlyUnsupportedVideo
 import dev.ottlib.core.player.isPassthroughInitFailure
 import dev.ottlib.core.player.toMediaItem
 import dev.ottlib.core.player.withSubtitlesFrom
-import dev.ottlib.core.presentation.ContinueWatchingEntry
-import dev.ottlib.core.presentation.ContinueWatchingPublisher
 import dev.ottlib.core.presentation.userMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -67,7 +67,7 @@ class PlayerViewModel(
     private val preferences: PlaybackPreferences,
     private val pictureModes: PictureModeStore,
     private val trackChoices: TrackChoiceStore,
-    private val continueWatching: ContinueWatchingPublisher,
+    private val progressPublisher: PlaybackProgressPublisher,
     private val backgroundScope: CoroutineScope,
     private val movieId: Long,
     private val fromStart: Boolean,
@@ -102,6 +102,11 @@ class PlayerViewModel(
     private var autoPlaySeconds = 0
     private val saving = Mutex()
     private val collectionId = sequence.collectionFor(movieId)
+    private val playbackViewer = api.watchViewer()
+    private val publication = playbackViewer?.let { progressPublisher.start(it, movieId) }
+    private var progressGeneration: String? = null
+    private var progressReporter: ProgressReporter? = null
+    private var completionOrder: PlaybackOrder? = null
     @Volatile private var ended = false
     private var completionSaved = false
     private var session: PlaybackSession? = null
@@ -120,7 +125,7 @@ class PlayerViewModel(
         saveLanguages = preferences::setSubtitleSearchLanguages,
         applySubtitle = { source ->
             val active = session ?: error("Playback is no longer active")
-            rememberTracks(active.useSubtitle(source) { api.resolve(it) ?: error("No server selected") })
+            rememberTracks(active.useSubtitle(source) { api.resolve(it, playbackViewer) ?: error("No server selected") })
         })
 
     /** The skip pill, the early up-next countdown and the Credits panel. */
@@ -133,7 +138,7 @@ class PlayerViewModel(
     val title: String get() = movie?.title ?: ""
 
     /** A preview frame near [positionMs] on direct play and via the server alike, else null (the source offers no frames: scrubbing moves the video). */
-    fun framePreviewUrl(positionMs: Long): String? = frameTemplate?.let { api.resolve(framePreviewPath(it, positionMs)) }
+    fun framePreviewUrl(positionMs: Long): String? = frameTemplate?.let { api.resolve(framePreviewPath(it, positionMs), playbackViewer) }
 
     private val listener = object : Player.Listener {
         override fun onPlayerError(error: PlaybackException) {
@@ -181,10 +186,12 @@ class PlayerViewModel(
         cover.newItem()
         startup = viewModelScope.launch {
             try {
-                val details = async { api.movie(movieId) }
-                val source = api.playbackSource(movieId)
+                val viewer = checkNotNull(playbackViewer) { "No Ottlib server selected" }
+                val details = async { api.movie(movieId, viewer) }
+                val source = api.playbackSource(movieId, viewer = viewer, startProgress = true)
+                progressGeneration = source.progressGeneration
                 val loaded = details.await().also { movie = it }
-                cover.detailsLoaded(loaded.title, api.resolve(loaded.backdropUrl))
+                cover.detailsLoaded(loaded.title, api.resolve(loaded.backdropUrl, viewer))
                 viewModelScope.launch {
                     next.value = try { sequence.next(loaded) }
                     catch (error: CancellationException) { throw error }
@@ -206,12 +213,14 @@ class PlayerViewModel(
                 val savedTracks = trackChoices.get(movieId)
                 val exo = playerFactory.create(PlayerSettings(settings.audioLanguage, settings.subtitleLanguage, skipBackMs, skipForwardMs))
                 // Before prepare(), so the first track list is seen and the title's remembered tracks are restored.
+                val reporter = ProgressReporter(exo, viewModelScope, backgroundScope, source.durationMs ?: loaded.mediaInfo?.durationMs, save = ::save)
+                progressReporter = reporter
                 session = PlaybackSession(
                     exo, listener,
-                    ProgressReporter(exo, viewModelScope, backgroundScope, source.durationMs ?: loaded.mediaInfo?.durationMs) { position, duration -> save(position, duration) },
+                    reporter,
                     TrackMemory(exo, savedTracks, ::rememberTracks),
                 )
-                exo.setMediaItem(source.toMediaItem(movieId, loaded.title) { api.resolve(it)!! }, resumeMs)
+                exo.setMediaItem(source.toMediaItem(movieId, loaded.title) { api.resolve(it, viewer)!! }, resumeMs)
                 exo.prepare()
                 exo.playWhenReady = true
                 credits.follow { player?.let { it.currentPosition to it.isPlaying } }
@@ -275,6 +284,7 @@ class PlayerViewModel(
     private suspend fun finishEarly(): Boolean {
         ended = true
         credits.finish()
+        reserveCompletion()
         if (backgroundScope.async { completeNow() }.await()) return true
         player?.pause()
         state.value = PlayerUiState.Ended
@@ -316,7 +326,7 @@ class PlayerViewModel(
         exo.pause()
         fallback?.cancel()
         fallback = viewModelScope.launch {
-            val source = try { api.playbackSource(movieId, request) }
+            val source = try { api.playbackSource(movieId, request, viewer = playbackViewer) }
             catch (error: CancellationException) { throw error }
             catch (error: Exception) { currentProblem.value = PlaybackProblem.ServerUnavailable(error.userMessage(), shown); return@launch }
             val refusal = serverFallbackRefusal(source)
@@ -326,7 +336,7 @@ class PlayerViewModel(
                 if (refusal != null) currentProblem.value = PlaybackProblem.ServerUnavailable(refusal, shown)
                 return@launch
             }
-            val item = runCatching { source.toMediaItem(movieId, title) { api.resolve(it)!! }.withSubtitlesFrom(active.currentMediaItem) }
+            val item = runCatching { source.toMediaItem(movieId, title) { api.resolve(it, playbackViewer)!! }.withSubtitlesFrom(active.currentMediaItem) }
                 .getOrElse { error ->
                     source.sessionUrl?.let(::stopServerSession)
                     currentProblem.value = PlaybackProblem.ServerUnavailable(error.userMessage(), shown)
@@ -344,43 +354,51 @@ class PlayerViewModel(
     }
 
     private fun stopServerSession(sessionUrl: String) {
-        backgroundScope.launch { runCatching { api.stopSession(sessionUrl) } }
+        backgroundScope.launch { runCatching { api.stopSession(sessionUrl, playbackViewer) } }
     }
 
     /** Saves on [backgroundScope] so leaving can't cut it short. A failure stops the end-screen countdown: leaving the title unwatched would be worse than waiting for the viewer. */
+    private fun reserveCompletion() {
+        if (completionOrder != null) return
+        val generation = progressGeneration ?: return
+        val sequence = progressReporter?.reserveSequence() ?: return
+        completionOrder = PlaybackOrder(generation, sequence)
+    }
+
     fun saveCompletion() {
+        reserveCompletion()
         viewModelScope.launch { if (!backgroundScope.async { completeNow() }.await()) countdown.cancel() }
     }
 
     /** Marks the title watched (once); answers false, with [completionError] set, when the server couldn't be reached. */
     private suspend fun completeNow(): Boolean = saving.withLock {
         if (completionSaved) return@withLock true
+        val viewer = playbackViewer ?: return@withLock false
         try {
-            api.complete(movieId, collectionId)
+            api.complete(movieId, collectionId, viewer, completionOrder)
             completionSaved = true
             completion.value = null
-            runCatching {
-                continueWatching.remove(movieId)
-                next.value?.let { upcoming ->
-                    val queued = api.continueWatching().find { it.id == upcoming.id }
-                    if (queued != null) continueWatching.upsert(ContinueWatchingEntry(queued.id, queued.title, api.resolve(queued.posterUrl), queued.resumePositionMs ?: 0, queued.durationMs ?: 0, nextUp = queued.nextUp != null))
-                }
-            }
+            runCatching { publication?.let { progressPublisher.completion(it, next.value?.id) } }
             true
         } catch (error: CancellationException) { throw error }
-        catch (_: Exception) {
+        catch (error: Exception) {
+            if (error is ApiException && error.errorCode == "PLAYBACK_SUPERSEDED") {
+                completionSaved = true
+                completion.value = null
+                return@withLock true
+            }
             completion.value = "Couldn't save watched status. Check your connection and retry."
             false
         }
     }
 
-    private suspend fun save(positionMs: Long, durationMs: Long) = saving.withLock {
+    private suspend fun save(positionMs: Long, durationMs: Long, sequence: Long) = saving.withLock {
         if (ended) return@withLock
-        val result = api.saveProgress(movieId, PlaybackProgressUpdate(positionMs, durationMs, collectionId))
+        val viewer = playbackViewer ?: return@withLock
+        val order = progressGeneration?.let { PlaybackOrder(it, sequence) }
+        val result = api.saveProgress(movieId, PlaybackProgressUpdate(positionMs, durationMs, collectionId, order), viewer)
         val current = movie ?: return@withLock
-        val resume = result.resumePositionMs
-        if (resume != null) continueWatching.upsert(ContinueWatchingEntry(movieId, current.title, api.resolve(current.posterUrl), resume, durationMs))
-        else continueWatching.remove(movieId)
+        publication?.let { progressPublisher.progress(it, current, durationMs, result) }
     }
 
     private fun audioCodecs(): String = movie?.mediaInfo?.tracks?.filter { it.isAudio }?.mapNotNull { it.codec }?.distinct()?.joinToString(", ")?.ifEmpty { null } ?: "unknown codec"
