@@ -62,9 +62,8 @@ private val RowCacheWindow = LazyLayoutCacheWindow(ahead = 320.dp, behind = 320.
 @Composable
 fun HomeScreen(onOpenMovie: (Long) -> Unit, onNavigate: (TopDestination) -> Unit) {
     val container = appContainer()
-    val viewModel = viewModel { HomeViewModel(container.api, container.librarySync, container.hiddenTitles.keys) }
+    val viewModel = viewModel { HomeViewModel(container.api, container.librarySync, container.hiddenTitles.keys, container.activeViewer) }
     val state by viewModel.rows.collectAsStateWithLifecycle()
-    var focused by remember { mutableStateOf<PosterItem?>(null) }
 
     LifecycleResumeEffect(viewModel) {
         viewModel.onResume()
@@ -82,7 +81,11 @@ fun HomeScreen(onOpenMovie: (Long) -> Unit, onNavigate: (TopDestination) -> Unit
                 is LoadState.Loaded -> if (current.value.isEmpty()) {
                     EmptyMessage("Your library is empty.\nAdd folders and run a scan from the Ottlib web app.")
                 } else {
-                    HeroText(focused)
+                    var focused by remember { mutableStateOf<FocusTarget?>(null) }
+                    val poster = focused?.let { focus ->
+                        current.value.firstOrNull { it.key == focus.rowKey }?.items?.firstOrNull { it.id == focus.itemId }
+                    }
+                    HeroText(poster)
                     HomeRows(current.value, viewModel, onOpenMovie, onFocused = { focused = it })
                 }
             }
@@ -92,7 +95,7 @@ fun HomeScreen(onOpenMovie: (Long) -> Unit, onNavigate: (TopDestination) -> Unit
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun HomeRows(rows: List<HomeRow>, viewModel: HomeViewModel, onOpenMovie: (Long) -> Unit, onFocused: (PosterItem) -> Unit) {
+private fun HomeRows(rows: List<HomeRow>, viewModel: HomeViewModel, onOpenMovie: (Long) -> Unit, onFocused: (FocusTarget) -> Unit) {
     val appSequence = appContainer().playbackSequence
     val restore = remember { FocusRequester() }
     val target = viewModel.lastFocus?.takeIf { focus -> rows.any { row -> row.key == focus.rowKey && row.items.any { it.id == focus.itemId } } }
@@ -108,8 +111,9 @@ private fun HomeRows(rows: List<HomeRow>, viewModel: HomeViewModel, onOpenMovie:
                         items = row.items,
                         onOpen = { appSequence.select(if (row.key == "continue") emptyList() else row.items.map { item -> item.id }, shelf = row.key.removePrefix("shelf-").toLongOrNull()); onOpenMovie(it.id) },
                         onFocused = { item ->
-                            viewModel.lastFocus = FocusTarget(row.key, item.id)
-                            onFocused(item)
+                            val focus = FocusTarget(row.key, item.id)
+                            viewModel.lastFocus = focus
+                            onFocused(focus)
                         },
                         itemModifier = { item -> if (row.key == target.rowKey && item.id == target.itemId) Modifier.focusRequester(restore) else Modifier },
                     )

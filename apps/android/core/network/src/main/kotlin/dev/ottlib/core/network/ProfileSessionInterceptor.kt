@@ -19,7 +19,9 @@ class ProfileSessionInterceptor(
 ) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
-        val token = tokenFor(request.url)
+        // A queued watch request must keep the session it captured, including a captured absence.
+        val viewer = request.tag(WatchViewer::class.java)
+        val token = if (viewer?.sessionCaptured == true) viewer.session else tokenFor(request.url)
         val response = chain.proceed(if (token == null) request else request.newBuilder().header(PROFILE_SESSION_HEADER, token).build())
         if (response.code == 409 && isProfileRequired(response)) onProfileRequired(request.url, token)
         return response

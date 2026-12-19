@@ -1,11 +1,14 @@
 package dev.ottlib.core.presentation.home
 
 import androidx.lifecycle.ViewModelStore
+import dev.ottlib.core.model.PROFILE_SESSION_HEADER
 import dev.ottlib.core.model.ScanStatus
 import dev.ottlib.core.network.OttlibApi
+import dev.ottlib.core.network.ProfileSessionInterceptor
 import dev.ottlib.core.presentation.LoadState
 import dev.ottlib.core.presentation.TestJson
 import dev.ottlib.core.presentation.sync.LibrarySync
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -13,6 +16,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import okhttp3.OkHttpClient
@@ -23,6 +27,8 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -105,6 +111,94 @@ class HomeHeroTest {
             testScheduler.advanceUntilIdle()
             assertEquals(1L, viewModel.hero.value!!.item.id)
             assertEquals(1, home.movieFetches.get())
+        }
+    }
+
+    @Test fun lateRowsAndHeroDetailsDoNotCrossProfilesWithTheSameMovieId() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val server = MockWebServer()
+        val store = ViewModelStore()
+        val oldHeroStarted = CompletableDeferred<Unit>()
+        val oldRefreshStarted = CompletableDeferred<Unit>()
+        val oldHeroReleased = CompletableDeferred<Unit>()
+        val oldRefreshReleased = CompletableDeferred<Unit>()
+        val newRowsStarted = CompletableDeferred<Unit>()
+        val releaseOld = CountDownLatch(1)
+        val releaseNew = CountDownLatch(1)
+        val oldRowCalls = AtomicInteger()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val profile = checkNotNull(request.getHeader(PROFILE_SESSION_HEADER))
+                check(profile == "Alice" || profile == "Bob")
+                val body = when (request.requestUrl?.encodedPath) {
+                    "/api/movies/continue-watching" -> {
+                        if (profile == "Alice" && oldRowCalls.incrementAndGet() > 1) {
+                            oldRefreshStarted.complete(Unit)
+                            check(releaseOld.await(10, TimeUnit.SECONDS))
+                            oldRefreshReleased.complete(Unit)
+                        }
+                        if (profile == "Bob") {
+                            newRowsStarted.complete(Unit)
+                            check(releaseNew.await(10, TimeUnit.SECONDS))
+                        }
+                        "[${TestJson.listItem(7, title = profile, resumePositionMs = 600_000)}]"
+                    }
+                    "/api/movies/7" -> {
+                        if (profile == "Alice") {
+                            oldHeroStarted.complete(Unit)
+                            check(releaseOld.await(10, TimeUnit.SECONDS))
+                            oldHeroReleased.complete(Unit)
+                        }
+                        TestJson.movie(7, overview = "About $profile")
+                    }
+                    "/api/movies/filter-options" -> """{"genres":[],"actors":[],"resolutions":[],"audioLanguages":[]}"""
+                    "/api/movies" -> TestJson.page(TestJson.listItem(7, title = profile))
+                    "/api/shelves" -> "[]"
+                    else -> error("Unexpected path: ${request.path}")
+                }
+                return MockResponse().setBody(body)
+            }
+        }
+        server.start()
+        try {
+            var token = "Alice"
+            val client = OkHttpClient.Builder().addInterceptor(ProfileSessionInterceptor({ token }) { _, _ -> }).build()
+            val api = OttlibApi(client, { token }) { server.url("/") }
+            val viewers = MutableStateFlow(api.watchViewer())
+            val sync = LibrarySync(backgroundScope, { ScanStatus("idle") }, { ScanStatus("idle") })
+            val viewModel = HomeViewModel(api, sync, viewerChanges = viewers)
+            store.put("home", viewModel)
+
+            oldHeroStarted.await()
+            assertEquals("Alice", viewModel.hero.first { it != null }?.item?.title)
+            viewModel.load()
+            oldRefreshStarted.await()
+
+            token = "Bob"
+            viewers.value = api.watchViewer()
+            newRowsStarted.await()
+            runCurrent()
+            assertEquals(LoadState.Loading, viewModel.rows.value)
+            assertNull(viewModel.hero.value)
+
+            releaseNew.countDown()
+            val hero = viewModel.hero.first { it?.overview != null }
+            assertEquals("Bob", hero?.item?.title)
+            assertEquals("About Bob", hero?.overview)
+            releaseOld.countDown()
+            oldHeroReleased.await()
+            oldRefreshReleased.await()
+            runCurrent()
+            val rows = (viewModel.rows.value as LoadState.Loaded).value
+            assertEquals(setOf("Bob"), rows.flatMap { it.items }.map { it.title }.toSet())
+            assertEquals("About Bob", viewModel.hero.value?.overview)
+        } finally {
+            releaseOld.countDown()
+            releaseNew.countDown()
+            store.clear()
+            testScheduler.advanceUntilIdle()
+            server.shutdown()
+            Dispatchers.resetMain()
         }
     }
 }

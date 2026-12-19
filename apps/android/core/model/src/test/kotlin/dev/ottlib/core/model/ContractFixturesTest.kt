@@ -86,6 +86,7 @@ class ContractFixturesTest {
     fun playbackSourceCarriesResumeAndSubtitles() {
         val source = strict.decodeFromString(PlaybackSource.serializer(), File(fixtures, "playback-source.json").readText())
         assertEquals("direct", source.kind)
+        assertEquals("f4531855-5e2f-4272-92e9-45a3160c0425", source.progressGeneration)
         assertTrue(source.subtitles.isNotEmpty())
         assertEquals(null, source.mode)
         assertEquals(SUPPORTED_API_VERSION, strict.decodeFromString(ServerInfo.serializer(), File(fixtures, "server-info.json").readText()).apiVersion)

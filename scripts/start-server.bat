@@ -5,5 +5,5 @@ rem Run the production server from this repository, regardless of the caller's f
 cd /d "%~dp0.."
 
 if not exist "data\logs" mkdir "data\logs"
-call npm start >> "data\logs\server-startup.log" 2>&1
+call npm start > "data\logs\server-startup.log" 2>&1
 

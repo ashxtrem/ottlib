@@ -15,4 +15,5 @@ internal fun PlaybackRequest.applyTo(builder: HttpUrl.Builder): HttpUrl.Builder 
     value("audioOrder", audioOrder)
     value("burnSubtitleOrder", burnSubtitleOrder)
     value("startMs", startMs)
+    value("forceVideoTranscode", forceVideoTranscode)
 }

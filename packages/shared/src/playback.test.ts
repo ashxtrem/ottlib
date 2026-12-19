@@ -16,6 +16,7 @@ describe('playbackRequestSchema', () => {
     expect(playbackRequestSchema.parse({ hdr: '1' }).hdr).toBe(true);
     expect(playbackRequestSchema.parse({ hdr: 'false' }).hdr).toBe(false);
     expect(playbackRequestSchema.parse({ hdr: '0' }).hdr).toBe(false);
+    expect(playbackRequestSchema.parse({ forceVideoTranscode: 'true' }).forceVideoTranscode).toBe(true);
     expect(playbackRequestSchema.parse({ maxHeight: '1080', audioOrder: '1', burnSubtitleOrder: '0', startMs: '90000' }))
       .toEqual({ maxHeight: 1080, audioOrder: 1, burnSubtitleOrder: 0, startMs: 90000 });
   });
@@ -23,6 +24,7 @@ describe('playbackRequestSchema', () => {
   it('accepts an empty query and rejects bad values', () => {
     expect(playbackRequestSchema.parse({})).toEqual({});
     expect(playbackRequestSchema.safeParse({ hdr: 'maybe' }).success).toBe(false);
+    expect(playbackRequestSchema.safeParse({ forceVideoTranscode: 'maybe' }).success).toBe(false);
     expect(playbackRequestSchema.safeParse({ maxHeight: '-1' }).success).toBe(false);
     expect(playbackRequestSchema.safeParse({ startMs: '1.5' }).success).toBe(false);
   });

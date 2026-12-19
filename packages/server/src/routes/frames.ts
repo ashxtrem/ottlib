@@ -30,7 +30,7 @@ export function registerFrameRoutes(app: FastifyInstance, frames: FrameService):
     try {
       const jpeg = await frames.frame(id, Number(t), clientKeyOf(request), controller.signal);
       if (!jpeg) return reply.code(204).send();
-      return reply.header('content-type', 'image/jpeg').header('cache-control', framePreviewConfig.cacheControl).send(jpeg);
+      return reply.header('content-type', 'image/jpeg').header('cache-control', reply.getHeader('cache-control') ?? framePreviewConfig.cacheControl).send(jpeg);
     } catch (error) {
       if (error instanceof MovieUnavailableError) return reply.code(404).send({ error: error.message });
       if (error instanceof FrameError) return reply.code(error.status).send({ error: error.message });

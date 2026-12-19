@@ -1,7 +1,39 @@
 import { describe, expect, it, vi } from 'vitest';
-import { retryAfterMs, waitForSubtitle } from './subtitleReadiness';
+import { browserSubtitleUrl, findSubtitleByRoute, retryAfterMs, subtitleRoute, waitForSubtitle } from './subtitleReadiness';
+
+const subtitle = { language: null, title: null, isForced: false, isHearingImpaired: false };
 
 const answer = (status: number, retryAfter?: string) => ({ status, ok: status >= 200 && status < 300, headers: new Headers(retryAfter ? { 'retry-after': retryAfter } : {}) });
+
+describe('browserSubtitleUrl', () => {
+  it('requests WebVTT for SRT sidecars and downloads and keeps their stream keys', () => {
+    expect(browserSubtitleUrl({ ...subtitle, codec: 'SRT', url: '/api/movies/1/subtitles/10000' }))
+      .toBe('/api/movies/1/subtitles/10000?format=vtt');
+    expect(browserSubtitleUrl({ ...subtitle, codec: 'SRT', url: '/api/movies/1/subtitles/1000001?key=abc' }))
+      .toBe('/api/movies/1/subtitles/1000001?key=abc&format=vtt');
+    expect(browserSubtitleUrl({ ...subtitle, codec: 'WebVTT', url: '/api/movies/1/subtitles/10001' }))
+      .toBe('/api/movies/1/subtitles/10001');
+  });
+});
+
+describe('findSubtitleByRoute', () => {
+  it.each(['10000', '1000001'])('rechecks the same track with the latest stream key (%s)', async (order) => {
+    const path = `/api/movies/1/subtitles/${order}`;
+    const route = subtitleRoute(`${path}?key=before-reopen`);
+    expect(findSubtitleByRoute([], route)).toBeUndefined();
+    const tracks = [
+      { ...subtitle, codec: 'SRT', url: `/api/movies/2/subtitles/${order}?key=other-movie` },
+      { ...subtitle, codec: 'SRT', url: `${path}?key=after-reopen` }
+    ];
+    const selected = findSubtitleByRoute(tracks, route);
+    expect(selected).toBe(tracks[1]);
+    const fetchImpl = vi.fn().mockResolvedValue(answer(200));
+    await expect(waitForSubtitle(browserSubtitleUrl(selected!), {
+      signal: new AbortController().signal, onPreparing: vi.fn(), fetchImpl
+    })).resolves.toBe(true);
+    expect(fetchImpl.mock.calls[0][0]).toBe(`${path}?key=after-reopen&format=vtt`);
+  });
+});
 
 describe('retryAfterMs', () => {
   it('reads seconds, clamps to 1–30 s and defaults to 2 s', () => {

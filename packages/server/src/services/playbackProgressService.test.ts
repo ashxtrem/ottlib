@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createDatabase } from '../db/db.js';
 import { MovieRepository } from '../repositories/movieRepository.js';
 import { PlaybackHistoryRepository } from '../repositories/playbackHistoryRepository.js';
+import { PlaybackGenerationRepository } from '../repositories/playbackGenerationRepository.js';
 import { PlaybackProgressRepository } from '../repositories/playbackProgressRepository.js';
 import { ProfileRepository } from '../repositories/profileRepository.js';
 import { WatchStateRepository } from '../repositories/watchStateRepository.js';
@@ -26,7 +27,7 @@ function fixture() {
   const progress = new PlaybackProgressRepository(db); const watches = new WatchStateRepository(db); const records = new PlaybackHistoryRepository(db);
   const history = new PlaybackHistoryService(records, progress);
   const plays = () => db.prepare('SELECT method, start_position_ms AS start, end_position_ms AS end, ended_at IS NOT NULL AS ended, completed FROM playback_history ORDER BY id').all();
-  return { db, progress, watches, history, plays, owner, kid, service: new PlaybackProgressService(progress, watches, undefined, history) };
+  return { db, progress, watches, history, plays, owner, kid, service: new PlaybackProgressService(progress, watches, undefined, history, new PlaybackGenerationRepository(db)) };
 }
 
 afterEach(() => directories.splice(0).forEach((directory) => rmSync(directory, { force: true, recursive: true })));
@@ -83,6 +84,29 @@ describe('PlaybackProgressService', () => {
 });
 
 describe('play history on progress saves', () => {
+  it('records one completion at the ordered threshold even after a backseek, another threshold save, and EOF', async () => {
+    const { db, service, history, plays, owner } = fixture();
+    try {
+      history.start(owner, 1, 'm3u', 60_000);
+      const { generation } = await service.start(1, owner.profileId, async () => null);
+      const save = (sequence: number, positionMs: number) => service.record(1, owner,
+        { positionMs, durationMs: 6_000_000, order: { generation, sequence } });
+      save(1, 1_800_000);
+      save(2, 5_800_000);
+      expect(save(3, 1_500_000)).toMatchObject({ applied: true, watched: true, resumePositionMs: 1_500_000 });
+      save(4, 5_900_000);
+      expect(service.complete(1, owner, undefined, { generation, sequence: 5 })).toBe(true);
+      expect(plays()).toEqual([{ method: 'm3u', start: 60_000, end: 5_800_000, ended: 1, completed: 1 }]);
+
+      service.record(1, owner, { positionMs: 300_000, durationMs: 6_000_000 });
+      expect(service.complete(1, owner)).toBe(true);
+      expect(plays()).toEqual([
+        { method: 'm3u', start: 60_000, end: 5_800_000, ended: 1, completed: 1 },
+        { method: 'android_app', start: 0, end: 300_000, ended: 1, completed: 1 }
+      ]);
+    } finally { db.close(); }
+  });
+
   it('finishes the open play with the saved position, and completes it at the watched threshold', () => {
     const { db, service, history, plays, owner } = fixture();
     try {

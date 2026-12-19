@@ -21,6 +21,14 @@ export function decodeSubtitle(input: Buffer, filename: string, fallbackFormat: 
   }
   if (!subtitleFormats[format]) format = fallbackFormat;
   if (!subtitleFormats[format]) throw new Error('This subtitle format is unsupported');
+  const text = decodeSubtitleText(data);
+  if (/^\s*(?:<!doctype|<html)/i.test(text) || !(format === 'ass' || format === 'ssa' ? /\[Events\]/i.test(text) && /^Dialogue:/m.test(text) : /\d{1,2}:\d{2}(?::\d{2})?[,.]\d{3}\s*-->/.test(text))) {
+    throw new Error('The downloaded file does not contain valid subtitles');
+  }
+  return { bytes: Buffer.from(text, 'utf8'), format };
+}
+
+export function decodeSubtitleText(data: Buffer): string {
   if (!data.length || data.length > subtitleLimits.maxBytes) throw new Error('Subtitle file is empty or too large');
   let text: string;
   if (data[0] === 0xff && data[1] === 0xfe) text = new TextDecoder('utf-16le').decode(data);
@@ -29,9 +37,5 @@ export function decodeSubtitle(input: Buffer, filename: string, fallbackFormat: 
     try { text = new TextDecoder('utf-8', { fatal: true }).decode(data); }
     catch { throw new Error('Subtitle encoding is unsupported; choose a UTF-8 subtitle'); }
   }
-  text = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
-  if (/^\s*(?:<!doctype|<html)/i.test(text) || !(format === 'ass' || format === 'ssa' ? /\[Events\]/i.test(text) && /^Dialogue:/m.test(text) : /\d{1,2}:\d{2}(?::\d{2})?[,.]\d{3}\s*-->/.test(text))) {
-    throw new Error('The downloaded file does not contain valid subtitles');
-  }
-  return { bytes: Buffer.from(text, 'utf8'), format };
+  return text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
 }

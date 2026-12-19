@@ -56,6 +56,7 @@ function stable(value: unknown, media: string): unknown {
   return JSON.parse(JSON.stringify(value, (key, field) => {
     if (['addedAt', 'createdAt', 'updatedAt'].includes(key)) return '2026-01-01T00:00:00.000Z';
     if (key === 'token' && typeof field === 'string') return 'session-token';
+    if (key === 'progressGeneration' && typeof field === 'string') return 'f4531855-5e2f-4272-92e9-45a3160c0425';
     if (['startedAt', 'finishedAt'].includes(key) && typeof field === 'string') return '2026-01-01 00:00:00';
     if (key === 'filePath' && typeof field === 'string') return field.replace(media, 'D:\\Movies').replaceAll('/', '\\');
     return field;
@@ -168,6 +169,10 @@ describe('native client endpoints', () => {
       const login = (await app.inject({ method: 'POST', url: '/api/auth/login', payload: { pin: '2468' } })).json();
       const keyed = playbackSourceSchema.parse((await app.inject({ method: 'GET', url: '/api/movies/1/playback', headers: { ...headers, authorization: `Bearer ${login.token}` } })).json()).subtitles.find(subtitle => subtitle.url.includes('/1000001'))!;
       expect((await app.inject({ method: 'GET', url: keyed.url })).statusCode).toBe(200);
+      const browser = await app.inject({ method: 'GET', url: `${keyed.url}&format=vtt` });
+      expect(browser.statusCode).toBe(200);
+      expect(browser.headers['content-type']).toMatch(/^text\/vtt/);
+      expect(browser.body).toBe('WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nDownloaded subtitle\n');
       expect((await app.inject({ method: 'GET', url: keyed.url.replace('/movies/1/', '/movies/2/') })).statusCode).toBe(401);
     } finally { await app.close(); db.close(); }
   });
@@ -200,14 +205,31 @@ describe('native client endpoints', () => {
   it('describe the playback source, including side-loadable subtitles', async () => {
     const { app, db, media } = fixture();
     try {
-      const response = await app.inject({ method: 'GET', url: '/api/movies/1/playback', headers });
+      const response = await app.inject({ method: 'GET', url: '/api/movies/1/playback?startProgress=1', headers });
       expect(response.statusCode).toBe(200);
+      expect(response.headers['cache-control']).toBe('no-store');
       const source = playbackSourceSchema.parse(response.json());
+      expect(source.progressGeneration).toBeDefined();
       expect(source).toMatchObject({ kind: 'direct', streamUrl: '/api/stream/1', mimeType: 'video/x-matroska', durationMs: 6_960_000, resumePositionMs: null, autoSkipCredits: false, framePreviewUrl: '/api/movies/1/frame?' });
       expect(source.subtitles).toHaveLength(1);
       expect(source.subtitles[0]).toMatchObject({ language: 'eng', codec: 'SRT' });
       await snapshot('playback-source', source, media);
       expect(source.credits).toBeNull();
+      const refreshed = await app.inject({ method: 'GET', url: '/api/movies/1/playback', headers });
+      expect(refreshed.json().progressGeneration).toBeUndefined();
+      const order = { generation: source.progressGeneration, sequence: 1 };
+      const saved = await app.inject({ method: 'PUT', url: '/api/movies/1/progress', headers,
+        payload: { positionMs: 400_000, durationMs: 6_960_000, order } });
+      expect(saved.json()).toMatchObject({ applied: true, resumePositionMs: 400_000 });
+      const completed = await app.inject({ method: 'POST', url: '/api/movies/1/complete', headers,
+        payload: { order: { ...order, sequence: 2 } } });
+      expect(completed.json()).toMatchObject({ watched: true, resumePositionMs: null });
+      const replay = await app.inject({ method: 'GET', url: '/api/movies/1/playback?startProgress=1', headers });
+      expect(replay.json().progressGeneration).not.toBe(source.progressGeneration);
+      const staleCompletion = await app.inject({ method: 'POST', url: '/api/movies/1/complete', headers,
+        payload: { order: { ...order, sequence: 3 } } });
+      expect(staleCompletion.statusCode).toBe(409);
+      expect(staleCompletion.json().error).toBe('PLAYBACK_SUPERSEDED');
 
       const subtitle = await app.inject({ method: 'GET', url: source.subtitles[0].url });
       expect(subtitle.statusCode).toBe(200);
@@ -215,6 +237,28 @@ describe('native client endpoints', () => {
       expect(subtitle.body).toContain('Hello');
       expect((await app.inject({ method: 'GET', url: '/api/movies/1/subtitles/99999' })).statusCode).toBe(404);
       expect((await app.inject({ method: 'GET', url: '/api/movies/999/playback' })).statusCode).toBe(404);
+    } finally { await app.close(); db.close(); }
+  });
+
+  it('serves browser-ready SRT and VTT sidecars while keeping native SRT bytes', async () => {
+    const { app, db, media } = fixture();
+    const subrip = '\uFEFF1\r\n00:00:01,000 --> 00:00:35,000\r\nこんにちは नमस्ते 👋\r\n';
+    const webvtt = 'WEBVTT\n\n00:00:01.000 --> 00:00:35.000\nBonjour\n';
+    writeFileSync(join(media, 'Arrival.2016.eng.srt'), subrip);
+    writeFileSync(join(media, 'Arrival.2016.fra.vtt'), webvtt);
+    writeFileSync(join(media, 'Arrival.2016.jpn.srt'), 'Invalid subtitle');
+    try {
+      const source = playbackSourceSchema.parse((await app.inject({ method: 'GET', url: '/api/movies/1/playback', headers })).json());
+      const english = source.subtitles.find((subtitle) => subtitle.language === 'eng')!;
+      const french = source.subtitles.find((subtitle) => subtitle.language === 'fra')!;
+      const japanese = source.subtitles.find((subtitle) => subtitle.language === 'jpn')!;
+      expect((await app.inject({ method: 'GET', url: english.url })).body).toBe(subrip);
+      const converted = await app.inject({ method: 'GET', url: `${english.url}?format=vtt` });
+      expect(converted.statusCode).toBe(200);
+      expect(converted.headers['content-type']).toMatch(/^text\/vtt/);
+      expect(converted.body).toBe('WEBVTT\n\n00:00:01.000 --> 00:00:35.000\nこんにちは नमस्ते 👋\n');
+      expect((await app.inject({ method: 'GET', url: french.url })).body).toBe(webvtt);
+      expect((await app.inject({ method: 'HEAD', url: `${japanese.url}?format=vtt` })).statusCode).toBe(422);
     } finally { await app.close(); db.close(); }
   });
 
@@ -244,7 +288,7 @@ describe('native client endpoints', () => {
     } finally { await app.close(); db.close(); }
   });
 
-  it('answers 503 TRANSCODE_BUSY when the session limit is hit, and plays directly without ffmpeg', async () => {
+  it('reports a busy server and missing conversion support with distinct errors', async () => {
     const busy: HlsSessionOpener = { open: vi.fn().mockRejectedValue(new SessionBusyError()) };
     const { app, db } = fixture({ sessions: busy, ffmpegAvailable: async () => true });
     const { app: bare, db: bareDb } = fixture({ ffmpegAvailable: async () => false });
@@ -252,9 +296,9 @@ describe('native client endpoints', () => {
       const response = await app.inject({ method: 'GET', url: '/api/movies/1/playback?video=h264', headers });
       expect(response.statusCode).toBe(503);
       expect(response.json()).toMatchObject({ error: 'TRANSCODE_BUSY' });
-      const noFfmpeg = playbackSourceSchema.parse((await bare.inject({ method: 'GET', url: '/api/movies/1/playback?video=h264', headers })).json());
-      expect(noFfmpeg).toMatchObject({ kind: 'direct', mode: 'direct', streamUrl: '/api/stream/1' });
-      expect(noFfmpeg.reasons).toContain('ffmpeg-missing');
+      const noFfmpeg = await bare.inject({ method: 'GET', url: '/api/movies/1/playback?video=h264&maxHeight=1080&forceVideoTranscode=true', headers });
+      expect(noFfmpeg.statusCode).toBe(503);
+      expect(noFfmpeg.json()).toMatchObject({ error: 'PLAYBACK_UNAVAILABLE', message: expect.stringContaining('ffmpeg') });
     } finally { await app.close(); db.close(); await bare.close(); bareDb.close(); }
   });
 
@@ -408,7 +452,7 @@ describe('native client endpoints', () => {
       expect((await app.inject({ method: 'GET', url: '/api/movies/1', headers: authorized })).statusCode).toBe(200);
 
       const source = playbackSourceSchema.parse((await app.inject({ method: 'GET', url: '/api/movies/1/playback', headers: authorized })).json());
-      expect(source.streamUrl).toMatch(/^\/api\/stream\/1\?key=[\w-]+$/);
+      expect(source.streamUrl).toMatch(/^\/api\/stream\/1\?key=v1\.\d+\.[\w-]{43}$/);
       expect(source.framePreviewUrl).toBe(source.streamUrl.replace('/api/stream/1', '/api/movies/1/frame'));
       expect((await app.inject({ method: 'HEAD', url: source.streamUrl })).statusCode).toBe(200);
       expect((await app.inject({ method: 'GET', url: source.subtitles[0].url })).statusCode).toBe(200);

@@ -1,5 +1,7 @@
 import type Database from 'better-sqlite3';
 import { formatResolution, type MatchCandidate, type MovieFilterOptions, type MediaInfo, type Movie, type MovieListItem, type MovieListPage } from '@ottlib/shared';
+import { maxMediaProbeAttempts } from '../config/defaults.js';
+import { displayMovieTitle } from '../library/filenameEpisode.js';
 import { extrasOf, freshOf, libraryFirstAddedSql } from './movieExtrasMapping.js';
 
 interface MovieRow {
@@ -26,11 +28,11 @@ const profileScopedJoins = `(SELECT ? AS profile_id) viewer CROSS JOIN movies m
       LEFT JOIN playback_progress pp ON pp.movie_id = m.id AND pp.profile_id = viewer.profile_id`;
 
 /** SELECT + FROM for list cards; its first `?` is the profile id. Callers append their own WHERE. */
-export const movieSummarySelect = `SELECT m.id, m.parsed_title, m.parsed_year, m.metadata_title, m.metadata_year, m.title_override, m.poster_file, m.metadata_status, m.added_at,
+export const movieSummarySelect = `SELECT m.id, m.raw_filename, m.parsed_title, m.parsed_year, m.metadata_title, m.metadata_year, m.title_override, m.poster_file, m.metadata_status, m.added_at,
       m.missing, m.metadata_media_type, m.imdb_id, m.metadata_source, m.provider_id, m.video_height, m.hdr_format, m.duration_ms, ${libraryFirstAddedSql}, COALESCE(ws.watched, 0) AS watched, pp.position_ms AS resume_position_ms FROM ${profileScopedJoins}`;
 
 export interface MovieListItemRow {
-  id: number; parsed_title: string; parsed_year: number | null; metadata_title: string | null; metadata_year: number | null; title_override: string | null; poster_file: string | null;
+  id: number; raw_filename: string; parsed_title: string; parsed_year: number | null; metadata_title: string | null; metadata_year: number | null; title_override: string | null; poster_file: string | null;
   metadata_status: Movie['metadataStatus']; watched: number; missing: number; added_at: string; video_height: number | null; hdr_format: string | null;
   resume_position_ms: number | null; duration_ms: number | null; metadata_media_type: string | null;
   imdb_id: string | null; metadata_source: string | null; provider_id: string | null; library_first_added_at: string | null;
@@ -59,9 +61,19 @@ export interface RecommendationPoolRow {
   showKey: string | null; imdbId: string | null; provider: string | null; providerId: string | null; season: number | null; episode: number | null;
 }
 
-export interface ScannedMovie { folderId: number; path: string; filename: string; title: string; year: number | null; size: number; mtimeMs: number; seenAt: string }
+export interface ScannedMovie { folderId: number; path: string; filename: string; title: string; year: number | null; size: number; mtimeMs: number; seenAt: string; fileIdentity?: string | null }
 export type ProbedMediaInfo = Omit<MediaInfo, 'tracks'>;
 export interface PlaybackMovie { id: number; path: string; folderPath: string; filename: string; missing: boolean }
+export interface LibraryFileRow {
+  id: number; canonical_path: string; folder_path: string; enabled: number; missing: number;
+  raw_filename: string; size: number; mtime_ms: number; file_identity: string | null;
+  metadata_status: Movie['metadataStatus']; imdb_id: string | null; metadata_media_type: 'movie' | 'tv' | null;
+  season: number | null; episode: number | null; metadata_source: string | null; provider_id: string | null;
+}
+export interface RelinkRow extends LibraryFileRow { relink_path: string; relink_folder_id: number; relink_folder_path: string }
+const libraryFileSelect = `SELECT m.id, m.canonical_path, f.path AS folder_path, f.enabled, m.missing,
+  m.raw_filename, m.size, m.mtime_ms, m.file_identity, m.metadata_status, m.imdb_id, m.metadata_media_type,
+  m.season, m.episode, m.metadata_source, m.provider_id`;
 export interface TorrentMovieMatch { id: number; missing: boolean }
 export interface MetadataTarget { id: number; title: string; year: number | null; rawFilename: string; metadataSource: string | null; providerId: string | null; mediaType: 'movie' | 'tv' | null; imdbId: string | null }
 export interface MovieListQuery { search?: string; watched?: boolean; availability?: 'available' | 'unavailable'; mediaType?: 'movie' | 'tv'; sort?: string; genre?: string; actor?: string; quality?: string; audioLanguage?: string; minRating?: number; needsReview?: boolean; collection?: number; cursor?: string; limit?: number }
@@ -200,19 +212,60 @@ export class MovieRepository {
       FROM movies WHERE id = ?`).get(id) as { imdb_id: string | null; metadata_media_type: 'movie' | 'tv' | null; season: number | null; episode: number | null; title: string; year: number | null } | undefined;
     if (!anchor) return [];
 
-    if (anchor.imdb_id?.trim()) {
-      const episodeClause = anchor.metadata_media_type === 'tv' && anchor.season !== null && anchor.episode !== null
-        ? ' AND season = ? AND episode = ?' : '';
-      const rows = this.db.prepare(`SELECT id FROM movies WHERE imdb_id = ? AND missing = 0 AND id != ?${episodeClause} ORDER BY id`).all(
-        anchor.imdb_id, id, ...(episodeClause ? [anchor.season, anchor.episode] : [])
-      ) as Array<{ id: number }>;
-      return rows.map((row) => row.id);
-    }
-
     const yearClause = anchor.year === null ? ' AND COALESCE(metadata_year, parsed_year) IS NULL' : ' AND COALESCE(metadata_year, parsed_year) = ?';
-    const rows = this.db.prepare(`SELECT id FROM movies WHERE LOWER(TRIM(COALESCE(title_override, metadata_title, parsed_title))) = LOWER(TRIM(?))${yearClause}
-      AND missing = 0 AND id != ? ORDER BY id`).all(anchor.title, ...(anchor.year === null ? [] : [anchor.year]), id) as Array<{ id: number }>;
+    const rows = this.db.prepare(`SELECT id FROM movies WHERE missing = 0 AND id != ? AND (
+      (imdb_id IS NOT NULL AND imdb_id <> '' AND imdb_id = ?)
+      OR (metadata_source = (SELECT metadata_source FROM movies WHERE id = ?) AND provider_id = (SELECT provider_id FROM movies WHERE id = ?))
+      OR (LOWER(TRIM(COALESCE(title_override, metadata_title, parsed_title))) = LOWER(TRIM(?))${yearClause})
+    ) AND NOT (metadata_media_type IS 'tv' AND ? IS 'tv' AND season IS NOT NULL AND episode IS NOT NULL
+      AND ? IS NOT NULL AND ? IS NOT NULL AND (season <> ? OR episode <> ?))
+    ORDER BY id`).all(id, anchor.imdb_id, id, id, anchor.title, ...(anchor.year === null ? [] : [anchor.year]),
+      anchor.metadata_media_type, anchor.season, anchor.episode, anchor.season, anchor.episode) as Array<{ id: number }>;
     return rows.map((row) => row.id);
+  }
+
+  public libraryFile(id: number): LibraryFileRow | undefined {
+    return this.db.prepare(`${libraryFileSelect} FROM movies m JOIN folders f ON f.id = m.folder_id WHERE m.id = ?`).get(id) as LibraryFileRow | undefined;
+  }
+
+  public filesByIdentity(identity: string): LibraryFileRow[] {
+    return this.db.prepare(`${libraryFileSelect} FROM movies m JOIN folders f ON f.id = m.folder_id WHERE m.file_identity = ? LIMIT 2`).all(identity) as LibraryFileRow[];
+  }
+
+  public hasPath(path: string): boolean {
+    return Boolean(this.db.prepare('SELECT 1 FROM movies WHERE canonical_path = ?').get(path));
+  }
+
+  public proposeRelink(original: LibraryFileRow, folderId: number, path: string): boolean {
+    return this.db.prepare(`UPDATE movies SET relink_path = ?, relink_folder_id = ?
+      WHERE id = ? AND canonical_path = ? AND file_identity = ? AND size = ? AND mtime_ms = ?
+      AND NOT EXISTS (SELECT 1 FROM movies WHERE canonical_path = ?)
+      AND EXISTS (SELECT 1 FROM folders WHERE id = ? AND enabled = 1)`)
+      .run(path, folderId, original.id, original.canonical_path, original.file_identity, original.size, original.mtime_ms, path, folderId).changes > 0;
+  }
+
+  public pendingRelink(id: number): RelinkRow | undefined {
+    return this.db.prepare(`${libraryFileSelect}, m.relink_path, m.relink_folder_id, dest.path AS relink_folder_path
+      FROM movies m JOIN folders f ON f.id = m.folder_id JOIN folders dest ON dest.id = m.relink_folder_id
+      WHERE m.id = ? AND m.missing = 1 AND dest.enabled = 1`).get(id) as RelinkRow | undefined;
+  }
+
+  public confirmRelink(original: RelinkRow, name: string, title: string, year: number | null): boolean {
+    return this.db.prepare(`UPDATE movies SET canonical_path = relink_path, folder_id = relink_folder_id,
+      raw_filename = ?, parsed_title = ?, parsed_year = ?, missing = 0, last_seen_at = ?,
+      media_probe_status = CASE WHEN media_probe_status = 'completed' THEN 'pending' ELSE media_probe_status END,
+      relink_path = NULL, relink_folder_id = NULL
+      WHERE id = ? AND missing = 1 AND relink_path = ? AND relink_folder_id = ?
+        AND canonical_path = ? AND file_identity = ? AND size = ? AND mtime_ms = ?
+        AND NOT EXISTS (SELECT 1 FROM movies WHERE canonical_path = ?)
+        AND EXISTS (SELECT 1 FROM folders WHERE id = ? AND enabled = 1)`)
+      .run(name, title, year, new Date().toISOString(), original.id, original.relink_path, original.relink_folder_id,
+        original.canonical_path, original.file_identity, original.size, original.mtime_ms, original.relink_path, original.relink_folder_id).changes > 0;
+  }
+
+  public unresolvedProbeCount(): number {
+    const row = this.db.prepare(`SELECT COUNT(*) AS count FROM movies WHERE missing = 0 AND media_probe_status = 'failed'`).get() as { count: number };
+    return row.count;
   }
 
   public metadataTarget(id: number): MetadataTarget | undefined {
@@ -248,26 +301,38 @@ export class MovieRepository {
 
   public upsertScanned(movie: ScannedMovie): { id: number; inserted: boolean; needsMatch: boolean; needsProbe: boolean } {
     return this.db.transaction(() => {
-      const existing = this.db.prepare('SELECT id, size, mtime_ms, metadata_status, media_probe_status FROM movies WHERE canonical_path = ?').get(movie.path) as any;
-      const changed = !existing || existing.size !== movie.size || existing.mtime_ms !== movie.mtimeMs;
-      this.db.prepare(`INSERT INTO movies (folder_id, canonical_path, raw_filename, parsed_title, parsed_year, size, mtime_ms, last_seen_at, metadata_status, missing)
-        VALUES (@folderId, @path, @filename, @title, @year, @size, @mtimeMs, @seenAt, 'pending', 0)
+      const existing = this.db.prepare('SELECT id, size, mtime_ms, file_identity, metadata_status, media_probe_status, media_probe_failures FROM movies WHERE canonical_path = ?').get(movie.path) as any;
+      const identity = movie.fileIdentity ?? null;
+      const changed = !existing || existing.size !== movie.size || Math.abs(existing.mtime_ms - movie.mtimeMs) > 0.001
+        || (Boolean(existing.file_identity) && existing.file_identity !== identity);
+      this.db.prepare(`INSERT INTO movies (folder_id, canonical_path, raw_filename, parsed_title, parsed_year, size, mtime_ms, last_seen_at, metadata_status, missing, file_identity)
+        VALUES (@folderId, @path, @filename, @title, @year, @size, @mtimeMs, @seenAt, 'pending', 0, @identity)
         ON CONFLICT(canonical_path) DO UPDATE SET folder_id = excluded.folder_id, raw_filename = excluded.raw_filename,
         parsed_title = excluded.parsed_title, parsed_year = excluded.parsed_year,
-        size = excluded.size, mtime_ms = excluded.mtime_ms,
-        last_seen_at = excluded.last_seen_at, missing = 0,
-        media_probe_status = CASE WHEN movies.size <> excluded.size OR movies.mtime_ms <> excluded.mtime_ms THEN 'pending' ELSE movies.media_probe_status END,
-        picture_status = CASE WHEN movies.size <> excluded.size OR movies.mtime_ms <> excluded.mtime_ms THEN 'pending' ELSE movies.picture_status END,
-        picture_x = CASE WHEN movies.size <> excluded.size OR movies.mtime_ms <> excluded.mtime_ms THEN NULL ELSE movies.picture_x END,
-        picture_y = CASE WHEN movies.size <> excluded.size OR movies.mtime_ms <> excluded.mtime_ms THEN NULL ELSE movies.picture_y END,
-        picture_width = CASE WHEN movies.size <> excluded.size OR movies.mtime_ms <> excluded.mtime_ms THEN NULL ELSE movies.picture_width END,
-        picture_height = CASE WHEN movies.size <> excluded.size OR movies.mtime_ms <> excluded.mtime_ms THEN NULL ELSE movies.picture_height END,
-        credits_status = CASE WHEN movies.size <> excluded.size OR movies.mtime_ms <> excluded.mtime_ms THEN 'pending' ELSE movies.credits_status END,
-        credits_chapter_ms = CASE WHEN movies.size <> excluded.size OR movies.mtime_ms <> excluded.mtime_ms THEN NULL ELSE movies.credits_chapter_ms END`).run(movie);
+        size = excluded.size, mtime_ms = excluded.mtime_ms, file_identity = excluded.file_identity,
+        last_seen_at = excluded.last_seen_at, missing = 0, relink_path = NULL, relink_folder_id = NULL,
+        media_probe_status = CASE WHEN @changed THEN 'pending' ELSE movies.media_probe_status END,
+        media_probe_failures = CASE WHEN @changed THEN 0 ELSE movies.media_probe_failures END,
+        picture_status = CASE WHEN @changed THEN 'pending' ELSE movies.picture_status END,
+        picture_x = CASE WHEN @changed THEN NULL ELSE movies.picture_x END,
+        picture_y = CASE WHEN @changed THEN NULL ELSE movies.picture_y END,
+        picture_width = CASE WHEN @changed THEN NULL ELSE movies.picture_width END,
+        picture_height = CASE WHEN @changed THEN NULL ELSE movies.picture_height END,
+        credits_status = CASE WHEN @changed THEN 'pending' ELSE movies.credits_status END,
+        credits_chapter_ms = CASE WHEN @changed THEN NULL ELSE movies.credits_chapter_ms END`).run({ ...movie, identity, changed: Number(changed) });
       const row = this.db.prepare('SELECT id FROM movies WHERE canonical_path = ?').get(movie.path) as { id: number };
       if (existing && changed) this.resetForRematch(row.id);
-      return { id: row.id, inserted: !existing, needsMatch: changed || existing?.metadata_status === 'error', needsProbe: changed || existing?.media_probe_status === 'pending' };
+      return {
+        id: row.id, inserted: !existing, needsMatch: changed || existing?.metadata_status === 'error' || existing?.metadata_status === 'pending',
+        needsProbe: changed || (existing.media_probe_status !== 'completed' && existing.media_probe_failures < maxMediaProbeAttempts)
+      };
     })();
+  }
+
+  public probeRevision(id: number, path: string): string | undefined {
+    const row = this.db.prepare(`SELECT size, mtime_ms, file_identity FROM movies
+      WHERE id = ? AND canonical_path = ? AND missing = 0 AND media_probe_failures < ?`).get(id, path, maxMediaProbeAttempts);
+    return row ? JSON.stringify(row) : undefined;
   }
 
   /** Resets the probe. duration_ms stays until the next probe writes it (or it fails), so applyMediaInfo can see whether the duration changed. */
@@ -360,7 +425,7 @@ export class MovieRepository {
   }
 
   public markMediaProbeFailed(id: number, error: string): void {
-    this.db.prepare("UPDATE movies SET media_probe_status = 'failed', media_probe_error = ?, media_probed_at = CURRENT_TIMESTAMP, duration_ms = NULL WHERE id = ?").run(error.slice(0, 500), id);
+    this.db.prepare("UPDATE movies SET media_probe_status = 'failed', media_probe_failures = media_probe_failures + 1, media_probe_error = ?, media_probed_at = CURRENT_TIMESTAMP, duration_ms = NULL WHERE id = ?").run(error.slice(0, 500), id);
   }
 
   public markMissingNotSeen(folderId: number, seenAt: string): void {
@@ -545,7 +610,7 @@ export class MovieRepository {
   }
 
   private map = (row: MovieRow): Movie => ({
-    id: row.id, title: row.title_override ?? row.metadata_title ?? row.parsed_title, year: row.metadata_year ?? row.parsed_year, rawFilename: row.raw_filename, filePath: row.canonical_path,
+    id: row.id, title: displayMovieTitle(row), year: row.metadata_year ?? row.parsed_year, rawFilename: row.raw_filename, filePath: row.canonical_path,
     titleOverride: row.title_override, overview: row.overview, posterUrl: row.poster_file ? `/media/posters/${encodeURIComponent(row.poster_file)}` : null,
     backdropUrl: row.backdrop_file ? `/media/backdrops/${encodeURIComponent(row.backdrop_file)}` : null,
     genres: JSON.parse(row.genres_json), cast: JSON.parse(row.cast_json), rating: row.rating, runtime: row.runtime,
@@ -566,7 +631,7 @@ export class MovieRepository {
 export function mapMovieListItem(row: MovieListItemRow): MovieListItem {
   return {
     nextUp: row.resume_position_ms === 0 ? (row.metadata_media_type === 'tv' ? 'episode' : 'collection') : null,
-    id: row.id, title: row.title_override ?? row.metadata_title ?? row.parsed_title, year: row.metadata_year ?? row.parsed_year,
+    id: row.id, title: displayMovieTitle(row), year: row.metadata_year ?? row.parsed_year,
     posterUrl: row.poster_file ? `/media/posters/${encodeURIComponent(row.poster_file)}` : null,
     resolution: formatResolution(row.video_height), hdrFormat: row.hdr_format, showKey: showKeyOf(row),
     watched: Boolean(row.watched), resumePositionMs: row.resume_position_ms, durationMs: row.duration_ms,

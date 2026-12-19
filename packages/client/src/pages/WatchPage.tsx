@@ -16,6 +16,8 @@ import { useCredits } from '../hooks/useCredits';
 import { useCreditsActions } from '../hooks/useCreditsActions';
 import { useFullscreen, type FullscreenControls } from '../hooks/useFullscreen';
 import { usePlaybackProgress } from '../hooks/usePlaybackProgress';
+import { useCurrentProfile } from '../hooks/useProfile';
+import type { ProgressViewer } from '../hooks/pendingPlaybackProgress';
 import { useMovie } from '../hooks/useMovies';
 import { usePlaybackSource } from '../hooks/usePlaybackSource';
 import { useHeldPosition } from '../hooks/useHeldPosition';
@@ -54,27 +56,37 @@ function useLeaveWatch(movieId: number): () => void {
 export function WatchPage() {
   const movieId = positiveInt(useParams().id) ?? 0;
   const shelfId = positiveInt(useSearchParams()[0].get('shelf'));
+  const profile = useCurrentProfile().data;
+  const profileId = profile?.profile.id;
+  const token = profile?.token ?? null;
+  const viewer = useMemo(() => profileId === undefined ? undefined : { profileId, token, origin: window.location.origin }, [profileId, token]);
+  const [replay, setReplay] = useState({ movieId: 0, count: 0 });
+  const replayCount = replay.movieId === movieId ? replay.count : 0;
+  const startReplay = () => setReplay({ movieId, count: replayCount + 1 });
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
   // The current title's <video> (null between titles): only the iOS path, which fullscreens the video itself, needs it.
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
   const screen = useFullscreen(container, video);
   return <div ref={setContainer} className="fixed inset-0 z-50 h-[100dvh] w-screen overflow-hidden bg-black text-white">
     {/* Up next replaces the URL: a fresh player per title, so no state (resume chip, tracks, countdown) carries over. */}
-    <WatchPlayer key={`${movieId}:${shelfId ?? ''}`} movieId={movieId} shelfId={shelfId} screen={screen} onVideoElement={setVideo} />
+    <WatchPlayer key={`${movieId}:${shelfId ?? ''}:${profileId ?? ''}:${token ?? ''}:${replayCount}`} movieId={movieId} viewer={viewer} fromStart={replayCount > 0} onReplay={startReplay} shelfId={shelfId} screen={screen} onVideoElement={setVideo} />
   </div>;
 }
 
 interface WatchPlayerProps {
   movieId: number;
   shelfId?: number;
+  viewer?: ProgressViewer;
+  fromStart: boolean;
+  onReplay: () => void;
   screen: FullscreenControls;
   onVideoElement: (video: HTMLVideoElement | null) => void;
 }
 
-function WatchPlayer({ movieId, shelfId, screen, onVideoElement }: WatchPlayerProps) {
+function WatchPlayer({ movieId, shelfId, viewer, fromStart, onReplay, screen, onVideoElement }: WatchPlayerProps) {
   const caps = useMemo(() => probeBrowserCaps(), []);
   const hlsEngine = chooseHlsEngine(caps);
-  const playback = usePlaybackSource(movieId, caps.request);
+  const playback = usePlaybackSource(movieId, caps.request, viewer);
   // String id: the title page's cache key (`['movie', '7']`), so the cover's backdrop and title are usually there already.
   const movie = useMovie(movieId ? String(movieId) : undefined);
   const source = playback.source;
@@ -91,18 +103,22 @@ function WatchPlayer({ movieId, shelfId, screen, onVideoElement }: WatchPlayerPr
   const endGuardMs = source?.kind === 'hls' ? source.durationMs ?? null : null;
   const endGuard = useMemo<EndGuard>(() => ({ durationMs: endGuardMs, lastFalseEnd }), [endGuardMs]);
   const scrub = useScrub(video, source);
-  const { complete } = usePlaybackProgress(video, { movieId, fallbackDurationMs: source?.durationMs ?? null, shelfId, endGuard, scrubbing: scrub.scrubbingRef });
+  const { complete, status, retry } = usePlaybackProgress(video, { movieId, viewer, generation: playback.generation, fallbackDurationMs: source?.durationMs ?? null, shelfId, endGuard, scrubbing: scrub.scrubbingRef });
+  useEffect(() => {
+    if (playback.recoveryBlocked && status === 'saved') playback.retryRecovery();
+  }, [playback.recoveryBlocked, playback.retryRecovery, status]);
   const state = useVideoState(video, source?.durationMs ?? null, endGuard);
   const commands = usePlayerCommands(video);
+  const togglePlay = state.ended ? onReplay : commands.togglePlay;
   // Credits and up next see the pre-drag position until release, so a direct-play drag can't start their countdown.
   const creditsPositionMs = useHeldPosition(state.positionMs, scrub.scrubbing);
   const finder = useSubtitleFinder(movieId);
   const controls = useAutoHide(state.paused || menu !== null || finder.open);
 
   useEffect(() => setFailure(null), [source?.streamUrl]);
-  useEffect(() => { if (source && resumeAtMs === undefined) setResumeAtMs(source.resumePositionMs ?? null); }, [source, resumeAtMs]);
+  useEffect(() => { if (source && resumeAtMs === undefined) setResumeAtMs(fromStart ? null : source.resumePositionMs ?? null); }, [source, fromStart, resumeAtMs]);
   const problem = playbackProblem(playback.error, source, failure);
-  const startMs = switchStartMs ?? source?.resumePositionMs ?? null;
+  const startMs = switchStartMs ?? (fromStart ? 0 : source?.resumePositionMs ?? null);
 
   const { switchTo } = playback;
   const reopen = useCallback((change: Omit<PlaybackSwitch, 'startMs'>) => {
@@ -140,7 +156,7 @@ function WatchPlayer({ movieId, shelfId, screen, onVideoElement }: WatchPlayerPr
   const upNext = credits.upNext;
 
   usePlayerShortcuts({
-    'toggle-play': commands.togglePlay,
+    'toggle-play': togglePlay,
     'seek-back': () => { commands.seekBy(-SEEK_STEP_SECONDS); controls.show(); },
     'seek-forward': () => { commands.seekBy(SEEK_STEP_SECONDS); controls.show(); },
     'volume-up': () => { commands.stepVolume(VOLUME_STEP); controls.show(); },
@@ -162,10 +178,11 @@ function WatchPlayer({ movieId, shelfId, screen, onVideoElement }: WatchPlayerPr
       {/* Same slot with or without a source, so the cover isn't remounted when the source arrives. */}
       <StartCover title={movie.data?.title ?? null} backdropUrl={movie.data?.backdropUrl ?? null} source={source ?? null} startMs={startMs} firstFrame={state.firstFrame && Boolean(source)} />
       {source && <>
-        <PlayerTapLayer onTogglePlay={commands.togglePlay} onToggleControls={controls.toggle} onSeekBy={commands.seekBy} />
+        <PlayerTapLayer onTogglePlay={togglePlay} onToggleControls={controls.toggle} onSeekBy={commands.seekBy} />
+        {tracks.subtitleFailed && <p role="status" className="pointer-events-none absolute left-1/2 top-16 z-20 max-w-[90%] -translate-x-1/2 rounded bg-black/80 px-3 py-2 text-center text-sm text-white">Could not load subtitles. Try again or choose another track.</p>}
         <PlayerControls
           state={state} visible={controls.visible} fullscreen={screen.fullscreen} onBack={leave}
-          onTogglePlay={commands.togglePlay} onSeekBy={commands.seekBy} onSeekTo={commands.seekTo} scrub={scrub}
+          onTogglePlay={togglePlay} onSeekBy={commands.seekBy} onSeekTo={commands.seekTo} scrub={scrub}
           onVolume={commands.setVolume} onToggleMute={commands.toggleMute} onToggleFullscreen={screen.toggle}
           audioItems={audioItems(tracks.audioTracks, source.audioOrder)} onSelectAudio={tracks.selectAudio}
           subtitleItems={subtitleItems({ text: tracks.text, burnIn: tracks.burnIn, status: tracks.status, current: tracks.current })} onSelectSubtitle={tracks.selectSubtitle} onFindSubtitles={finder.show}
@@ -178,6 +195,19 @@ function WatchPlayer({ movieId, shelfId, screen, onVideoElement }: WatchPlayerPr
         {creditsKind && <SkipCreditsButton kind={creditsKind} aboveUpNext={upNextShown} onPress={creditsKind === 'skip' ? credits.skipCredits : credits.watchCredits} />}
       </>}
     </>}
+    {playback.recoveryBlocked && <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/90 p-5">
+      <div role="alert" className="max-w-md space-y-4 text-center">
+        <p>Your previous progress is still waiting to sync.</p>
+        <div className="flex flex-wrap justify-center gap-4">
+          <button type="button" onClick={playback.retryRecovery} className={`rounded bg-white/15 px-3 py-2 ${focusRing}`}>Retry sync</button>
+          <button type="button" onClick={playback.discardRecovery} className={`rounded px-3 py-2 underline ${focusRing}`}>Discard save and play</button>
+        </div>
+      </div>
+    </div>}
+    {!playback.recoveryBlocked && status !== 'saved' && <div role="status" className="absolute left-1/2 top-4 z-20 flex -translate-x-1/2 items-center gap-2 rounded bg-black/80 px-3 py-2 text-sm">
+      {status === 'error' ? 'Progress could not sync.' : 'Progress pending'}
+      {status === 'error' && <button type="button" onClick={retry} className={`underline ${focusRing}`}>Retry</button>}
+    </div>}
     {finder.movie && <SubtitleDialog key={movieId} movie={finder.movie} onClose={finder.close} onDownloaded={tracks.showDownloaded} listFiles={false} />}
     {!problem && !source && <button type="button" onClick={leave} aria-label="Back" title="Back" className={`absolute left-3 top-3 inline-flex h-11 w-11 items-center justify-center rounded-full bg-black/50 text-white hover:bg-black/70 md:left-5 md:top-5 ${focusRing}`}><BackIcon /></button>}
   </div>;

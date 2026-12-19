@@ -58,7 +58,7 @@ fun LibraryScreen(onOpenMovie: (Long) -> Unit, onNavigate: (TopDestination) -> U
 @Composable
 fun LibraryGrid(onOpenMovie: (Long) -> Unit, preset: LibraryPreset?, header: @Composable () -> Unit) {
     val container = appContainer()
-    val viewModel = viewModel(key = preset?.let { "library-$it" }) { LibraryViewModel(container.api, container.librarySync, container.hiddenTitles.keys, preset) }
+    val viewModel = viewModel(key = preset?.let { "library-$it" }) { LibraryViewModel(container.api, container.librarySync, container.hiddenTitles.keys, preset, container.activeViewer) }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var dialog by remember { mutableStateOf<LibraryDialog?>(null) }
     val firstPoster = remember { FocusRequester() }

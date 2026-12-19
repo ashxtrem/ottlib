@@ -23,7 +23,6 @@ const table: Row[] = [
   { name: 'MP4 H.264 AAC: direct', info: info({ container: 'MP4' }), tracks: aac, request: chrome, expected: { mode: 'direct', audioOrder: 1, audioCopy: true, reasons: [] } },
   { name: 'PGS burn-in: transcode', info: info({ container: 'MP4' }), tracks: [...aac, track('subtitle', 2, 'PGS')], request: { ...chrome, burnSubtitleOrder: 2 }, expected: { mode: 'transcode', burnSubtitleOrder: 2, toneMap: false, reasons: ['burn-in'] } },
   { name: 'no Cues: transcode', info: info(), tracks: aac, request: chrome, hasKeyframes: false, expected: { mode: 'transcode', reasons: ['container', 'no-keyframes'] } },
-  { name: 'no ffmpeg: direct with ffmpeg-missing', info: info(), tracks: ac3, request: chrome, ffmpegAvailable: false, expected: { mode: 'direct', toneMap: false, reasons: ['container', 'audio-codec', 'ffmpeg-missing'] } },
   { name: 'no ffmpeg but already playable: plain direct', info: info({ container: 'MP4' }), tracks: aac, request: chrome, ffmpegAvailable: false, expected: { mode: 'direct', reasons: [] } },
   { name: 'Safari with AC-3 in MKV: remux, audio copied', info: info({ videoCodec: 'HEVC', hdrFormat: 'HDR10' }), tracks: ac3, request: safari, expected: { mode: 'remux', audioCopy: true, toneMap: false, reasons: ['container'] } },
   { name: 'Safari with AC-3 in MP4: direct', info: info({ container: 'MP4' }), tracks: ac3, request: safari, expected: { mode: 'direct', audioCopy: true, reasons: [] } },
@@ -40,6 +39,20 @@ const table: Row[] = [
 describe('decidePlayback', () => {
   it.each(table)('$name', ({ info: probe, tracks, request, hasKeyframes = true, ffmpegAvailable = true, filename = 'movie.mkv', expected }) => {
     expect(decidePlayback({ info: probe, tracks, request, hasKeyframes, ffmpegAvailable, filename })).toMatchObject(expected);
+  });
+
+  it.each(['MKV', 'MP4'])('applies the height limit before copying %s video', (container) => {
+    const input = { info: info({ container, height: 2160 }), tracks: aac, request: chrome, hasKeyframes: true, ffmpegAvailable: true, filename: 'movie' };
+    expect(decidePlayback({ ...input, request: { ...chrome, maxHeight: 1080 } })).toMatchObject({ mode: 'transcode', reasons: expect.arrayContaining(['max-height']) });
+    expect(decidePlayback({ ...input, request: { ...chrome, maxHeight: 2160 } }).mode).toBe(container === 'MKV' ? 'remux' : 'direct');
+    expect(decidePlayback({ ...input, request: { ...chrome, maxHeight: 0 } }).mode).toBe(container === 'MKV' ? 'remux' : 'direct');
+    expect(() => decidePlayback({ ...input, request: { ...chrome, maxHeight: 1080 }, ffmpegAvailable: false })).toThrow(/needs ffmpeg/);
+  });
+
+  it('forces an encode after decoder failure even for otherwise compatible video', () => {
+    const input = { info: info({ container: 'MP4', height: 720 }), tracks: aac, request: { ...chrome, forceVideoTranscode: true }, hasKeyframes: true, ffmpegAvailable: true, filename: 'movie.mp4' };
+    expect(decidePlayback(input)).toMatchObject({ mode: 'transcode', reasons: ['force-video-transcode'] });
+    expect(() => decidePlayback({ ...input, ffmpegAvailable: false })).toThrow(/needs ffmpeg/);
   });
 
   it('plays a non-first requested audio track via remux or transcode, never direct', () => {

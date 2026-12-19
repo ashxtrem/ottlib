@@ -26,6 +26,7 @@ data class PlaybackSource(
     val autoSkipCredits: Boolean = false,
     // Server-relative and always with a query string: append `&t=<ms>`, then resolve it like any other URL.
     val framePreviewUrl: String? = null,
+    val progressGeneration: String? = null,
 )
 
 /** Mirrors `pictureAreaSchema`: the real picture inside the frame as fractions (0..1) of frame width and height. */
@@ -50,6 +51,7 @@ data class PlaybackRequest(
     val audioOrder: Int? = null,
     val burnSubtitleOrder: Int? = null,
     val startMs: Long? = null,
+    val forceVideoTranscode: Boolean? = null,
 )
 
 /** Mirrors `audioTrackSourceSchema`; `order` is the ffprobe stream index. */
@@ -84,10 +86,21 @@ data class SubtitleSource(
 )
 
 @Serializable
-data class PlaybackProgressUpdate(val positionMs: Long, val durationMs: Long, val shelfId: Long? = null)
+data class PlaybackOrder(val generation: String, val sequence: Long)
 
 @Serializable
-data class PlaybackProgressResult(val resumePositionMs: Long?, val watched: Boolean)
+data class PlaybackCompletion(val order: PlaybackOrder)
+
+@Serializable
+data class PlaybackProgressUpdate(
+    val positionMs: Long,
+    val durationMs: Long,
+    val shelfId: Long? = null,
+    val order: PlaybackOrder? = null,
+)
+
+@Serializable
+data class PlaybackProgressResult(val resumePositionMs: Long?, val watched: Boolean, val applied: Boolean = true)
 
 @Serializable
 data class WatchStateUpdate(val watched: Boolean)

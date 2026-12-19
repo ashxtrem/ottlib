@@ -21,12 +21,14 @@ import dev.ottlib.core.network.AuthTokenInterceptor
 import dev.ottlib.core.network.DeviceIdInterceptor
 import dev.ottlib.core.network.OttlibApi
 import dev.ottlib.core.network.ProfileSessionInterceptor
+import dev.ottlib.core.network.WatchViewer
 import dev.ottlib.core.player.OttlibPlayerFactory
 import dev.ottlib.core.presentation.sync.LibrarySync
 import dev.ottlib.core.presentation.find.FindLauncher
 import dev.ottlib.core.presentation.metadata.MetadataRefresh
 import dev.ottlib.core.presentation.player.AutoPlayStreak
 import dev.ottlib.core.presentation.player.PlaybackSequence
+import dev.ottlib.core.presentation.player.PlaybackProgressPublisher
 import dev.ottlib.core.presentation.update.AppUpdates
 import dev.ottlib.core.presentation.update.InstalledApp
 import kotlinx.coroutines.CoroutineScope
@@ -35,7 +37,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -64,7 +66,8 @@ class AppContainer(context: Context, val continueWatching: ContinueWatchingPubli
         .addInterceptor(ProfileSessionInterceptor({ profileTokens.tokenBlocking(it) }, { url, sent -> profileSession.onRequired(url, sent) }))
         .build()
 
-    val api: OttlibApi = OttlibApi(httpClient) { connection.activeServer.value }
+    val api: OttlibApi = OttlibApi(httpClient, profileTokens::tokenBlocking) { connection.activeServer.value }
+    val progressPublisher = PlaybackProgressPublisher(api, continueWatching)
     val connection = ConnectionManager(ServerStore(context), authTokens, ServerAccess(api::serverInfo, api::authStatus, api::login))
 
     /**
@@ -75,8 +78,11 @@ class AppContainer(context: Context, val continueWatching: ContinueWatchingPubli
         profileTokens,
         ProfileAccess(api::profiles, api::selectProfile, api::deselectProfile, api::profileMe),
         { connection.activeServer.value },
-        { appScope.launch { continueWatching.clear() } },
+        { withContext(Dispatchers.IO) { progressPublisher.clear() } },
     )
+
+    val activeViewer: Flow<WatchViewer?> = combine(connection.activeServer, profileSession.state) { _, _ -> api.watchViewer() }
+        .distinctUntilChanged()
 
     /** Recent searches are kept per server address and profile; follows both. Null while no server is active. */
     val recentSearchScope: Flow<String?> = combine(connection.activeServer, profileSession.state) { server, profile -> RecentSearchScope.of(server, profile) }

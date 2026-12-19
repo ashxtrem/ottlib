@@ -59,7 +59,7 @@ interface CreditsOptions {
   paused: boolean;
   /** The credits start this player marked, if any (see `CreditsRule.markedHereMs`). */
   markedHereMs: number | null;
-  /** Posts complete (and stops the later progress PUTs); rejects, with the PUTs resumed, if the POST fails. */
+  /** Reports completion before moving to the next title. A failed save remains pending for retry. */
   complete: () => Promise<void>;
 }
 

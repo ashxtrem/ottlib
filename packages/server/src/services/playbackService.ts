@@ -12,6 +12,8 @@ import { SubtitleLibraryService, downloadedSubtitleOrder } from './subtitles/sub
 import type { PlaybackPlanner } from './playbackPlanner.js';
 import type { EmbeddedSubtitleService } from './embeddedSubtitleService.js';
 import type { CreditsResolver } from './credits/creditsResolver.js';
+import { PlaybackUnavailableError } from './playbackUnavailable.js';
+import { readSubripAsWebVtt, SubtitleFormatError } from './subtitles/subripWebVtt.js';
 
 export interface SubtitleFile { path: string; mimeType: string }
 
@@ -35,14 +37,18 @@ export class PlaybackService {
   public hasVlc(): boolean { return this.local.hasVlc(); }
   public async playLocal(id: number, startSec = 0): Promise<void> { this.local.open(await this.movieFile(id), startSec); }
   public async reveal(id: number): Promise<void> { this.local.reveal(await this.movieFile(id)); }
-  public async playlistFor(id: number, origin: string, startSec = 0): Promise<string> { return this.playlist.playlist(origin, await this.movieFile(id), this.streamQuery(id), startSec); }
+  public async playlistFor(id: number, origin: string, startSec = 0, grantQuery = this.streamQuery(id)): Promise<string> {
+    return this.playlist.playlist(origin, await this.movieFile(id), grantQuery, startSec);
+  }
 
   /** What an embedded player should load. URLs are server-relative; the client resolves them against its server origin. */
   public async source(id: number, profileId: number | undefined, request?: PlaybackRequest, deviceId?: string): Promise<PlaybackSource> {
     const file = await this.movieFile(id); const query = this.streamQuery(id);
     // Planned first: it may probe the file, and the duration below comes from that probe.
-    // Without a planner nothing can be transcoded, so the file plays as it is.
-    const plan = !request ? undefined : this.planner ? await this.planner.plan(file, profileId, request, deviceId) : { mode: 'direct' as const, reasons: ['ffmpeg-missing'], audioTracks: [], burnInSubtitles: [] };
+    if (request && !this.planner) {
+      throw new PlaybackUnavailableError('Server video conversion is unavailable.');
+    }
+    const plan = request ? await this.planner?.plan(file, profileId, request, deviceId) : undefined;
     const movie = this.movies.get(id, profileId);
     const downloaded = await this.subtitleLibrary?.list(id) ?? [];
     const subtitles = (await this.sideloadableSubtitles(file)).filter(subtitle => !downloaded.some(record => record.sidecar_path === subtitle.path)).map(({ track }) => ({
@@ -78,6 +84,12 @@ export class PlaybackService {
     const file = (await this.sideloadableSubtitles(await this.movieFile(id))).find(({ track }) => track.order === order);
     if (!file) throw new Error('Subtitle file is unavailable');
     return { path: file.path, mimeType: subtitleMimeType(file.path)! };
+  }
+
+  public async subtitleWebVtt(id: number, order: number): Promise<string> {
+    const file = await this.subtitleFile(id, order);
+    if (file.mimeType !== subtitleMimeTypes.srt) throw new SubtitleFormatError('Expected a SubRip subtitle');
+    return readSubripAsWebVtt(file.path);
   }
 
   private async sideloadableSubtitles(movie: PlaybackMovie): Promise<ExternalSubtitleFile[]> {

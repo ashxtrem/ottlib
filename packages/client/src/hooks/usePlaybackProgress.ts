@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useRef, type RefObject } from 'react';
-import { api } from './apiClient';
+import { useCallback, useEffect, useRef, useSyncExternalStore, type RefObject } from 'react';
+import type { PlaybackOrder } from '@ottlib/shared';
+import { progressStatus, queueProgress, retryProgress, subscribeProgress, type ProgressViewer, type ProgressStatus } from './pendingPlaybackProgress';
 import { isRealVideoEnd, type EndGuard } from '../utils/playbackEnd';
 import { progressAction, progressBody, type ProgressTrigger } from '../utils/progressSchedule';
 
 interface ProgressOptions {
   movieId: number;
+  viewer?: ProgressViewer;
+  generation: string | null;
   /** Used while the element doesn't know its duration yet (or reports Infinity for a growing HLS playlist). */
   fallbackDurationMs: number | null;
   shelfId?: number;
@@ -14,37 +17,41 @@ interface ProgressOptions {
   scrubbing?: RefObject<boolean>;
 }
 
-/**
- * Reports playback progress for the given `<video>`: PUT every 10 s while playing and on pause, seek end, `pagehide` and
- * leaving the page; POST complete on `ended`. Requests go through `api` with `keepalive`, so the profile headers go along
- * and the last one survives the page closing. `complete()` posts complete now (skipping the credits) and stops the
- * later PUTs, so the leave on the way out doesn't save a resume position in the credits. If the POST fails it rejects
- * and the PUTs resume.
- */
-export function usePlaybackProgress(video: HTMLVideoElement | null, { movieId, fallbackDurationMs, shelfId, endGuard, scrubbing }: ProgressOptions): { complete: () => Promise<void> } {
+/** Reports player events in capture order and persists the newest unsent event for this viewer. */
+export function usePlaybackProgress(video: HTMLVideoElement | null, { movieId, viewer, generation, fallbackDurationMs, shelfId, endGuard, scrubbing }: ProgressOptions): { complete: () => Promise<void>; status: ProgressStatus; retry: () => void } {
   const guardRef = useRef(endGuard); guardRef.current = endGuard;
-  const completed = useRef(false);
+  const sequence = useRef(0);
+  const completion = useRef<{ order?: PlaybackOrder } | null>(null);
+  const order = useCallback(() => generation ? { generation, sequence: ++sequence.current } : undefined, [generation]);
+  const retry = useCallback(() => { if (viewer) void retryProgress(viewer, movieId); }, [viewer, movieId]);
+  const status = useSyncExternalStore(subscribeProgress, () => viewer ? progressStatus(viewer, movieId) : 'saved', () => 'saved' as const);
+
+  const complete = useCallback(async () => {
+    if (!viewer) throw new Error('Playback progress requires a current profile.');
+    completion.current ??= { order: order() };
+    return queueProgress(viewer, movieId, { complete: true, shelfId, order: completion.current.order });
+  }, [movieId, viewer, shelfId, order]);
   // Keeps the last known duration of this movie: a track switch renders the page without a source (null) while the
   // emptied element reports NaN, and the switch-time leave still needs a duration.
   const fallback = useRef<{ movieId: number; ms: number | null }>({ movieId, ms: fallbackDurationMs });
   if (fallback.current.movieId !== movieId) fallback.current = { movieId, ms: fallbackDurationMs };
   else if (fallbackDurationMs !== null && Number.isFinite(fallbackDurationMs) && fallbackDurationMs > 0) fallback.current.ms = fallbackDurationMs;
   useEffect(() => {
-    if (!video) return;
+    if (!video || !viewer) return;
     let lastSentAt: number | null = null;
     // The last position seen on timeupdate/seeked: VideoSurface may unmount first and reset currentTime to 0.
     const lastPosition = { ms: video.currentTime * 1000 };
     const durationMs = () => (Number.isFinite(video.duration) && video.duration > 0 ? video.duration * 1000 : fallback.current.ms ?? Number.NaN);
-    const shelfQuery = shelfId === undefined ? '' : `?shelfId=${shelfId}`;
     const send = (trigger: ProgressTrigger, positionMs = video.currentTime * 1000) => {
-      if (completed.current) return;
+      if (completion.current) return;
       const duration = durationMs(); const now = Date.now();
       const action = progressAction(trigger, { now, lastSentAt, positionMs, durationMs: duration, ended: video.ended && isRealVideoEnd(video, guardRef.current) });
       if (action === 'put') {
         lastSentAt = now;
-        void api(`/api/movies/${movieId}/progress`, { method: 'PUT', body: JSON.stringify(progressBody(positionMs, duration, shelfId)), keepalive: true }).catch(() => undefined);
+        const update = { ...progressBody(positionMs, duration, shelfId), order: order() };
+        void queueProgress(viewer, movieId, { update }).catch(() => undefined);
       } else if (action === 'complete') {
-        void api(`/api/movies/${movieId}/complete${shelfQuery}`, { method: 'POST', keepalive: true }).catch(() => undefined);
+        void complete().catch(() => undefined);
       }
     };
     // An emptied element (after `load()` without a src) reports 0: keep the last real position.
@@ -69,18 +76,7 @@ export function usePlaybackProgress(video: HTMLVideoElement | null, { movieId, f
       remember();
       if (lastPosition.ms > 0) send('leave', lastPosition.ms);
     };
-  }, [video, movieId, shelfId, scrubbing]);
+  }, [video, movieId, viewer, shelfId, scrubbing, order, complete]);
 
-  const complete = useCallback(async () => {
-    completed.current = true;
-    const shelfQuery = shelfId === undefined ? '' : `?shelfId=${shelfId}`;
-    try {
-      await api(`/api/movies/${movieId}/complete${shelfQuery}`, { method: 'POST', keepalive: true });
-    } catch (error) {
-      // Not completed after all: progress reports resume, so the title stays resumable. The caller shows the error.
-      completed.current = false;
-      throw error;
-    }
-  }, [movieId, shelfId]);
-  return { complete };
+  return { complete, status, retry };
 }
