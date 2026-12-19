@@ -158,7 +158,7 @@ function WatchPlayer({ movieId, shelfId, screen, onVideoElement }: WatchPlayerPr
   const cueClearance = { upNext: upNextShown, creditsButton: creditsKind ? (isSkipCreditsRaised(creditsKind, upNextShown) ? 'raised' as const : 'low' as const) : null };
   return <div onPointerMove={controls.show} className={`relative h-full w-full ${controls.visible ? '' : 'cursor-none'}`}>
     {problem ? <PlaybackProblem movieId={movieId} message={problem} onBack={leave} /> : <>
-      {source && <VideoSurface source={source} hlsEngine={hlsEngine} startMs={startMs} textTracks={tracks.readyTracks} onSubtitleError={tracks.onSubtitleError} onVideoElement={handleVideo} onPlaybackError={onPlaybackError} endGuard={endGuard} pictureMode={picture.mode} cueClearance={cueClearance} />}
+      {source && <VideoSurface source={source} hlsEngine={hlsEngine} startMs={startMs} textTracks={tracks.readyTracks} onVideoElement={handleVideo} onPlaybackError={onPlaybackError} endGuard={endGuard} pictureMode={picture.mode} cueClearance={cueClearance} />}
       {/* Same slot with or without a source, so the cover isn't remounted when the source arrives. */}
       <StartCover title={movie.data?.title ?? null} backdropUrl={movie.data?.backdropUrl ?? null} source={source ?? null} startMs={startMs} firstFrame={state.firstFrame && Boolean(source)} />
       {source && <>

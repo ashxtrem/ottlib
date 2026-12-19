@@ -1,5 +1,14 @@
 import type { SubtitleSource } from '@ottlib/shared';
 
+/** The playback route identifies the track across server answers that rotate its stream key. */
+export function subtitleRoute(url: string): string {
+  return url.split('?', 1)[0];
+}
+
+export function findSubtitleByRoute(subtitles: SubtitleSource[], route: string): SubtitleSource | undefined {
+  return subtitles.find((subtitle) => subtitleRoute(subtitle.url) === route);
+}
+
 /** Keep the native subtitle URL intact, including its stream key, while requesting browser-ready SRT cues. */
 export function browserSubtitleUrl(subtitle: SubtitleSource): string {
   if (subtitle.codec?.toLowerCase() !== 'srt') return subtitle.url;

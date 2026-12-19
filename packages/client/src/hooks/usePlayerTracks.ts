@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PlaybackSource, SubtitleSource } from '@ottlib/shared';
 import type { PlaybackSwitch } from '../utils/browserCaps';
-import { browserSubtitleUrl, waitForSubtitle } from '../utils/subtitleReadiness';
+import { browserSubtitleUrl, findSubtitleByRoute, subtitleRoute, waitForSubtitle } from '../utils/subtitleReadiness';
+import { enableSubtitleTrack } from '../utils/subtitleTrack';
 import { pickSubtitle, rememberedStart, type TrackLanguages } from '../utils/trackMemory';
 import type { SubtitleChoice, SubtitleStatus } from '../utils/trackMenuItems';
 import { useNativeFullscreen } from './useNativeFullscreen';
@@ -19,6 +20,9 @@ interface TracksOptions {
   onPick: (pick: TrackLanguages) => void;
 }
 
+type TextSelection = { kind: 'text'; route: string };
+type ShownSubtitle = TextSelection | { kind: 'burn'; order: number };
+
 /**
  * Audio and subtitle selection. A text subtitle is a `<track>` the browser shows (instant); it is only rendered once its
  * URL answers 200, since an embedded track answers 202 while the server extracts it ("Preparing…"). An audio track or an
@@ -26,10 +30,9 @@ interface TracksOptions {
  * languages once.
  */
 export function usePlayerTracks({ video, source, reopen, restart, remembered, onPick }: TracksOptions) {
-  const [textUrl, setTextUrl] = useState<string | null>(null);
-  const [status, setStatus] = useState<Record<string, SubtitleStatus | undefined>>({});
-  const lastShown = useRef<SubtitleChoice | null>(null);
-  const checks = useRef(new Map<string, AbortController>());
+  const [selection, setSelection] = useState<TextSelection | null>(null);
+  const [load, setLoad] = useState<{ selection: TextSelection; url: string; status: SubtitleStatus } | null>(null);
+  const lastShown = useRef<ShownSubtitle | null>(null);
   const startApplied = useRef(false);
   const nativeFullscreen = useNativeFullscreen(video);
 
@@ -37,55 +40,52 @@ export function usePlayerTracks({ video, source, reopen, restart, remembered, on
   const burnIn = useMemo(() => source?.burnInSubtitles ?? [], [source]);
   const audioTracks = useMemo(() => source?.audioTracks ?? [], [source]);
   const burning = source?.burnSubtitleOrder;
-  const current: SubtitleChoice = burning !== undefined ? { kind: 'burn', order: burning } : textUrl ? { kind: 'text', url: textUrl } : { kind: 'off' };
-  const readyTracks = useMemo<SubtitleSource[]>(() => text.filter((subtitle) => status[subtitle.url] === 'ready'), [text, status]);
+  const selected = burning === undefined && selection ? findSubtitleByRoute(text, selection.route) : undefined;
+  const trackUrl = selected ? browserSubtitleUrl(selected) : null;
+  const loadStatus = load && load.selection === selection && load.url === trackUrl ? load.status : undefined;
+  const ready = loadStatus === 'ready';
+  const current: SubtitleChoice = burning !== undefined ? { kind: 'burn', order: burning } : selected ? { kind: 'text', url: selected.url } : { kind: 'off' };
+  const readyTracks = useMemo(() => ready && selected ? [selected] : [], [ready, selected]);
+  const status = selected ? { [selected.url]: loadStatus } : {};
 
-  useEffect(() => () => { checks.current.forEach((controller) => controller.abort()); checks.current.clear(); }, []);
-
-  // Show only the chosen text track; runs again when a track element appears or the video element is replaced.
-  // 'hidden': cues load and fire but the page draws them (CueOverlay) inside the visible box. In iOS native fullscreen the
-  // page isn't on screen, so the browser draws the chosen track itself ('showing') until fullscreen ends.
+  // The route stays selected through a reopen. Check the URL supplied with the latest playback answer.
   useEffect(() => {
-    if (!video) return;
-    video.querySelectorAll('track').forEach((element) => {
-      const chosen = textUrl !== null && element.dataset.subtitleUrl === textUrl;
-      element.track.mode = chosen ? (nativeFullscreen ? 'showing' : 'hidden') : 'disabled';
-    });
-  }, [video, textUrl, readyTracks, nativeFullscreen]);
-
-  const setOne = useCallback((url: string, value: SubtitleStatus) => setStatus((previous) => ({ ...previous, [url]: value })), []);
-
-  const onSubtitleError = useCallback((url: string) => setOne(url, 'failed'), [setOne]);
-  const showText = useCallback((subtitle: SubtitleSource) => {
-    const { url } = subtitle;
-    setTextUrl(url);
-    if (status[url] === 'ready' || checks.current.has(url)) return;
+    if (!selection || !trackUrl) return;
     const controller = new AbortController();
-    checks.current.set(url, controller);
-    setOne(url, 'checking');
-    waitForSubtitle(browserSubtitleUrl(subtitle), { signal: controller.signal, onPreparing: () => setOne(url, 'preparing') })
-      .then((ready) => {
-        if (controller.signal.aborted) return;
-        setOne(url, ready ? 'ready' : 'failed');
-      })
-      .catch(() => {
-        if (controller.signal.aborted) return;
-        setOne(url, 'failed');
-      })
-      .finally(() => {
-        if (checks.current.get(url) === controller) checks.current.delete(url);
-      });
-  }, [status, setOne]);
+    const update = (status: SubtitleStatus) => {
+      if (!controller.signal.aborted) setLoad({ selection, url: trackUrl, status });
+    };
+    update('checking');
+    waitForSubtitle(trackUrl, { signal: controller.signal, onPreparing: () => update('preparing') })
+      .then((available) => update(available ? 'ready' : 'failed'))
+      .catch(() => update('failed'));
+    return () => controller.abort();
+  }, [selection, trackUrl]);
+
+  // Hidden cues feed CueOverlay. In native fullscreen the browser draws the cues itself.
+  useEffect(() => {
+    if (!video || !ready || !selection || !trackUrl) return;
+    const element = video.querySelector('track');
+    if (!element || element.getAttribute('src') !== trackUrl) return;
+    return enableSubtitleTrack(element, nativeFullscreen ? 'showing' : 'hidden', () => {
+      setLoad((previous) => previous?.selection === selection && previous.url === trackUrl ? { ...previous, status: 'failed' } : previous);
+    });
+  }, [video, ready, selection, trackUrl, nativeFullscreen]);
+
+  const showText = useCallback((url: string) => {
+    const choice: TextSelection = { kind: 'text', route: subtitleRoute(url) };
+    lastShown.current = choice;
+    setSelection(choice);
+  }, []);
 
   // The first answer: show the remembered text subtitle, or ask again for the remembered audio / burned-in subtitle.
   useEffect(() => {
     if (!source || startApplied.current) return;
     startApplied.current = true;
     const start = rememberedStart(source, remembered);
-    const rememberedText = text.find((subtitle) => subtitle.url === start.text);
-    if (rememberedText) { lastShown.current = { kind: 'text', url: rememberedText.url }; showText(rememberedText); }
+    if (start.text) showText(start.text);
     if (start.change) restart(start.change);
-  }, [source, remembered, restart, showText, text]);
+  }, [source, remembered, restart, showText]);
 
   const subtitleLanguage = useCallback((choice: SubtitleChoice): string | null | undefined => {
     if (choice.kind === 'off') return null;
@@ -94,25 +94,23 @@ export function usePlayerTracks({ video, source, reopen, restart, remembered, on
   }, [text, burnIn]);
 
   const selectSubtitle = useCallback((choice: SubtitleChoice) => {
-    if (choice.kind !== 'off') lastShown.current = choice;
     // "Off" is remembered only when it turned a showing subtitle off (as TrackMemory.kt's turnedOff).
     if (choice.kind !== 'off' || current.kind !== 'off') onPick({ subtitle: subtitleLanguage(choice) });
     const audioOrder = source?.audioOrder;
     if (choice.kind === 'burn') {
-      setTextUrl(null);
+      lastShown.current = choice;
+      setSelection(null);
       if (burning !== choice.order) reopen({ audioOrder, burnSubtitleOrder: choice.order });
       return;
     }
-    const selectedText = choice.kind === 'text' ? text.find((subtitle) => subtitle.url === choice.url) : undefined;
-    if (selectedText) showText(selectedText); else setTextUrl(null);
+    if (choice.kind === 'text') showText(choice.url); else setSelection(null);
     if (burning !== undefined) reopen({ audioOrder });
-  }, [source?.audioOrder, burning, current.kind, reopen, showText, onPick, subtitleLanguage, text]);
+  }, [source?.audioOrder, burning, current.kind, reopen, showText, onPick, subtitleLanguage]);
 
   /** A subtitle the finder just downloaded: show it, and reopen at the position so the new answer lists it. */
   const showDownloaded = useCallback((subtitle: SubtitleSource) => {
-    lastShown.current = { kind: 'text', url: subtitle.url };
     onPick({ subtitle: subtitle.language ?? undefined });
-    showText(subtitle);
+    showText(subtitle.url);
     reopen({ audioOrder: source?.audioOrder });
   }, [source?.audioOrder, reopen, showText, onPick]);
 
@@ -126,10 +124,12 @@ export function usePlayerTracks({ video, source, reopen, restart, remembered, on
     if (current.kind !== 'off') { selectSubtitle({ kind: 'off' }); return; }
     const fallback: SubtitleChoice | null = pickSubtitle(text, burnIn, remembered.subtitle)
       ?? (text[0] ? { kind: 'text', url: text[0].url } : burnIn[0] ? { kind: 'burn', order: burnIn[0].order } : null);
-    const next = lastShown.current ?? fallback;
+    const last = lastShown.current;
+    const lastText = last?.kind === 'text' ? findSubtitleByRoute(text, last.route) : undefined;
+    const next = last?.kind === 'burn' ? last : lastText ? { kind: 'text' as const, url: lastText.url } : fallback;
     if (next) selectSubtitle(next);
   }, [current.kind, text, burnIn, remembered.subtitle, selectSubtitle]);
 
-  const subtitleFailed = textUrl !== null && status[textUrl] === 'failed';
-  return { text, burnIn, audioTracks, status, current, readyTracks, selectSubtitle, selectAudio, toggleSubtitles, showDownloaded, subtitleFailed, onSubtitleError };
+  const subtitleFailed = loadStatus === 'failed';
+  return { text, burnIn, audioTracks, status, current, readyTracks, selectSubtitle, selectAudio, toggleSubtitles, showDownloaded, subtitleFailed };
 }
