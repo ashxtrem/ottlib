@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS playback_generations (
   generation TEXT NOT NULL,
   sequence INTEGER NOT NULL DEFAULT 0,
   completed INTEGER NOT NULL DEFAULT 0,
+  watched_recorded INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (movie_id, profile_id)
 );
 `;
