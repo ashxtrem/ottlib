@@ -1,6 +1,7 @@
 import { extname } from 'node:path';
 import type { MediaTrack, PlaybackMode, PlaybackRequest } from '@ottlib/shared';
 import type { ProbedMediaInfo } from '../repositories/movieRepository.js';
+import { PlaybackUnavailableError } from './playbackUnavailable.js';
 
 /** ffprobe codec labels (as stored by `mediaProbeService`, lower-cased) to the names clients list in `video=` and `audio=`. Unknown labels never match. */
 const videoVocabulary: Record<string, string> = { 'h.264': 'h264', h264: 'h264', 'h.265': 'hevc', hevc: 'hevc', av1: 'av1', vp9: 'vp9' };
@@ -69,10 +70,13 @@ export function decidePlayback({ info, tracks, hasKeyframes, ffmpegAvailable, re
   const isHdr = Boolean(info.hdrFormat); const hdrOk = !isHdr || request.hdr === true;
   const containerOk = (directContainers[containerKey(info.container, filename)] ?? []).some((name) => (request.containers ?? []).includes(name));
   const videoOk = inList(request.video, videoVocabulary, info.videoCodec);
+  const heightOk = !request.maxHeight || (info.height != null && info.height > 0 && info.height <= request.maxHeight);
   const audioCopy = chosen ? inList(request.audio, audioVocabulary, chosen.codec) : true;
   const reasons: string[] = [];
   if (!containerOk) reasons.push('container');
   if (!videoOk) reasons.push('video-codec');
+  if (!heightOk) reasons.push('max-height');
+  if (request.forceVideoTranscode) reasons.push('force-video-transcode');
   if (chosen && chosen !== audio[0]) reasons.push('audio-track');
   else if (!audioCopy) reasons.push('audio-codec');
   if (burn) reasons.push('burn-in');
@@ -81,9 +85,10 @@ export function decidePlayback({ info, tracks, hasKeyframes, ffmpegAvailable, re
     mode, audioOrder: chosen?.order ?? null, audioCopy, burnSubtitleOrder: burn?.order ?? null, toneMap: false, reasons, ...extra
   });
   if (!reasons.length) return result('direct');
-  if (!ffmpegAvailable) return result('direct', { burnSubtitleOrder: null, reasons: [...reasons, 'ffmpeg-missing'] });
-  const copyable = videoOk && hdrOk && !burn;
+  if (!ffmpegAvailable) throw new PlaybackUnavailableError('This file needs ffmpeg on the server for compatible playback.');
+  const copyable = videoOk && hdrOk && heightOk && !request.forceVideoTranscode && !burn;
   if (copyable && hasKeyframes) return result('remux');
+  if (request.maxHeight === 1) throw new PlaybackUnavailableError('A video encode requires a height limit of at least two pixels.');
   if (copyable) reasons.push('no-keyframes');
   return result('transcode', { toneMap: isHdr && request.hdr !== true });
 }

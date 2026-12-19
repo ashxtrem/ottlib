@@ -23,10 +23,11 @@ describe('subtitleItems', () => {
     ]);
   });
 
-  it('selects Off when nothing is shown and disables a track that failed to load', () => {
+  it('marks a failed track unavailable and allows retrying it', () => {
     const items = subtitleItems({ text: [text('/a.vtt', 'en')], burnIn: [], status: { '/a.vtt': 'failed' }, current: { kind: 'off' } });
     expect(items[0].selected).toBe(true);
-    expect(items[1]).toMatchObject({ disabled: true, detail: 'Unavailable' });
+    expect(items[1].detail).toBe('Unavailable');
+    expect(items[1].disabled).toBeFalsy();
   });
 });
 

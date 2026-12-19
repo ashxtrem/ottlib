@@ -7,7 +7,7 @@ import { timelineOffsetSeconds } from '../../config/transcode.js';
 import { readKeyframes } from '../../providers/keyframes/keyframeRegistry.js';
 import { EncoderRegistry } from '../../providers/transcode/encoderRegistry.js';
 import { FfmpegLocator } from '../../providers/transcode/ffmpegLocator.js';
-import type { PlaybackDecision } from '../playbackDecider.js';
+import { decidePlayback, type PlaybackDecision } from '../playbackDecider.js';
 import { planSegments } from './segmentPlan.js';
 import type { HlsSessionInput } from './sessionOpener.js';
 import { TranscodeSessionService } from './transcodeSessionService.js';
@@ -125,5 +125,30 @@ describe.skipIf(!available)('HLS sessions with the real ffmpeg', () => {
       if (index > 4) expect(Math.abs(times.audio! - before.audio!), `audio drift ${index}`).toBeLessThanOrEqual(50);
     }
     expect(logs.some((line) => /transcode session .* first segment/.test(line))).toBe(true);
+  }, timeout);
+
+  it('encodes capped 4K H.264 recovery to 1080p even though the video could be copied', async () => {
+    const filename = 'recovery.mkv';
+    const sourcePath = join(dir, filename);
+    const made = spawnSync('ffmpeg', [
+      '-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=s=3840x2160:r=8:d=5',
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-threads', '2', sourcePath
+    ], { windowsHide: true, encoding: 'utf8' });
+    if (made.status !== 0) throw new Error(`could not make the recovery clip: ${made.stderr}`);
+    const base = input('transcode');
+    const mediaInfo = { ...base.mediaInfo, width: 3840, height: 2160, durationMs: 5_000 };
+    const request = { video: ['h264'], audio: ['aac'], hdr: false, maxHeight: 1080, forceVideoTranscode: true };
+    const chosen = decidePlayback({ info: mediaInfo, tracks: [], request, filename, hasKeyframes: true, ffmpegAvailable: true });
+    expect(chosen.mode).toBe('transcode');
+    const session = idOf((await service.open({
+      ...base, movie: { ...base.movie, path: sourcePath, filename }, mediaInfo, decision: chosen, maxHeight: request.maxHeight,
+    })).playlistUrl);
+    try {
+      const fragment = join(dir, 'recovery-fragment.mp4');
+      writeFileSync(fragment, Buffer.concat([readFileSync(await service.init(1, session)), readFileSync(await service.segment(1, session, 0))]));
+      const probe = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name,width,height', '-of', 'json', fragment], { encoding: 'utf8', windowsHide: true });
+      expect(probe.status, probe.stderr).toBe(0);
+      expect(JSON.parse(probe.stdout).streams).toEqual([{ codec_name: 'h264', width: 1920, height: 1080 }]);
+    } finally { await service.close(1, session); }
   }, timeout);
 });

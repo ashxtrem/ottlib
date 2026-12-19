@@ -168,6 +168,10 @@ describe('native client endpoints', () => {
       const login = (await app.inject({ method: 'POST', url: '/api/auth/login', payload: { pin: '2468' } })).json();
       const keyed = playbackSourceSchema.parse((await app.inject({ method: 'GET', url: '/api/movies/1/playback', headers: { ...headers, authorization: `Bearer ${login.token}` } })).json()).subtitles.find(subtitle => subtitle.url.includes('/1000001'))!;
       expect((await app.inject({ method: 'GET', url: keyed.url })).statusCode).toBe(200);
+      const browser = await app.inject({ method: 'GET', url: `${keyed.url}&format=vtt` });
+      expect(browser.statusCode).toBe(200);
+      expect(browser.headers['content-type']).toMatch(/^text\/vtt/);
+      expect(browser.body).toBe('WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nDownloaded subtitle\n');
       expect((await app.inject({ method: 'GET', url: keyed.url.replace('/movies/1/', '/movies/2/') })).statusCode).toBe(401);
     } finally { await app.close(); db.close(); }
   });
@@ -218,6 +222,28 @@ describe('native client endpoints', () => {
     } finally { await app.close(); db.close(); }
   });
 
+  it('serves browser-ready SRT and VTT sidecars while keeping native SRT bytes', async () => {
+    const { app, db, media } = fixture();
+    const subrip = '\uFEFF1\r\n00:00:01,000 --> 00:00:35,000\r\nこんにちは नमस्ते 👋\r\n';
+    const webvtt = 'WEBVTT\n\n00:00:01.000 --> 00:00:35.000\nBonjour\n';
+    writeFileSync(join(media, 'Arrival.2016.eng.srt'), subrip);
+    writeFileSync(join(media, 'Arrival.2016.fra.vtt'), webvtt);
+    writeFileSync(join(media, 'Arrival.2016.jpn.srt'), 'Invalid subtitle');
+    try {
+      const source = playbackSourceSchema.parse((await app.inject({ method: 'GET', url: '/api/movies/1/playback', headers })).json());
+      const english = source.subtitles.find((subtitle) => subtitle.language === 'eng')!;
+      const french = source.subtitles.find((subtitle) => subtitle.language === 'fra')!;
+      const japanese = source.subtitles.find((subtitle) => subtitle.language === 'jpn')!;
+      expect((await app.inject({ method: 'GET', url: english.url })).body).toBe(subrip);
+      const converted = await app.inject({ method: 'GET', url: `${english.url}?format=vtt` });
+      expect(converted.statusCode).toBe(200);
+      expect(converted.headers['content-type']).toMatch(/^text\/vtt/);
+      expect(converted.body).toBe('WEBVTT\n\n00:00:01.000 --> 00:00:35.000\nこんにちは नमस्ते 👋\n');
+      expect((await app.inject({ method: 'GET', url: french.url })).body).toBe(webvtt);
+      expect((await app.inject({ method: 'HEAD', url: `${japanese.url}?format=vtt` })).statusCode).toBe(422);
+    } finally { await app.close(); db.close(); }
+  });
+
   it('answers a capability request with an HLS session, and a bare request as before', async () => {
     const open = vi.fn<HlsSessionOpener['open']>().mockResolvedValue({ playlistUrl: '/api/hls/1/session-1/main.m3u8', sessionUrl: '/api/hls/1/session-1' });
     const { app, db, media } = fixture({ sessions: { open }, ffmpegAvailable: async () => true });
@@ -244,7 +270,7 @@ describe('native client endpoints', () => {
     } finally { await app.close(); db.close(); }
   });
 
-  it('answers 503 TRANSCODE_BUSY when the session limit is hit, and plays directly without ffmpeg', async () => {
+  it('reports a busy server and missing conversion support with distinct errors', async () => {
     const busy: HlsSessionOpener = { open: vi.fn().mockRejectedValue(new SessionBusyError()) };
     const { app, db } = fixture({ sessions: busy, ffmpegAvailable: async () => true });
     const { app: bare, db: bareDb } = fixture({ ffmpegAvailable: async () => false });
@@ -252,9 +278,9 @@ describe('native client endpoints', () => {
       const response = await app.inject({ method: 'GET', url: '/api/movies/1/playback?video=h264', headers });
       expect(response.statusCode).toBe(503);
       expect(response.json()).toMatchObject({ error: 'TRANSCODE_BUSY' });
-      const noFfmpeg = playbackSourceSchema.parse((await bare.inject({ method: 'GET', url: '/api/movies/1/playback?video=h264', headers })).json());
-      expect(noFfmpeg).toMatchObject({ kind: 'direct', mode: 'direct', streamUrl: '/api/stream/1' });
-      expect(noFfmpeg.reasons).toContain('ffmpeg-missing');
+      const noFfmpeg = await bare.inject({ method: 'GET', url: '/api/movies/1/playback?video=h264&maxHeight=1080&forceVideoTranscode=true', headers });
+      expect(noFfmpeg.statusCode).toBe(503);
+      expect(noFfmpeg.json()).toMatchObject({ error: 'PLAYBACK_UNAVAILABLE', message: expect.stringContaining('ffmpeg') });
     } finally { await app.close(); db.close(); await bare.close(); bareDb.close(); }
   });
 

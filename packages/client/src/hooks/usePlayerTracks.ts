@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PlaybackSource, SubtitleSource } from '@ottlib/shared';
 import type { PlaybackSwitch } from '../utils/browserCaps';
-import { waitForSubtitle } from '../utils/subtitleReadiness';
+import { browserSubtitleUrl, waitForSubtitle } from '../utils/subtitleReadiness';
 import { pickSubtitle, rememberedStart, type TrackLanguages } from '../utils/trackMemory';
 import type { SubtitleChoice, SubtitleStatus } from '../utils/trackMenuItems';
 import { useNativeFullscreen } from './useNativeFullscreen';
@@ -48,30 +48,33 @@ export function usePlayerTracks({ video, source, reopen, restart, remembered, on
   useEffect(() => {
     if (!video) return;
     video.querySelectorAll('track').forEach((element) => {
-      const chosen = textUrl !== null && element.getAttribute('src') === textUrl;
+      const chosen = textUrl !== null && element.dataset.subtitleUrl === textUrl;
       element.track.mode = chosen ? (nativeFullscreen ? 'showing' : 'hidden') : 'disabled';
     });
   }, [video, textUrl, readyTracks, nativeFullscreen]);
 
   const setOne = useCallback((url: string, value: SubtitleStatus) => setStatus((previous) => ({ ...previous, [url]: value })), []);
 
-  const showText = useCallback((url: string) => {
+  const onSubtitleError = useCallback((url: string) => setOne(url, 'failed'), [setOne]);
+  const showText = useCallback((subtitle: SubtitleSource) => {
+    const { url } = subtitle;
     setTextUrl(url);
     if (status[url] === 'ready' || checks.current.has(url)) return;
     const controller = new AbortController();
     checks.current.set(url, controller);
     setOne(url, 'checking');
-    waitForSubtitle(url, { signal: controller.signal, onPreparing: () => setOne(url, 'preparing') })
+    waitForSubtitle(browserSubtitleUrl(subtitle), { signal: controller.signal, onPreparing: () => setOne(url, 'preparing') })
       .then((ready) => {
+        if (controller.signal.aborted) return;
         setOne(url, ready ? 'ready' : 'failed');
-        if (!ready) setTextUrl((wanted) => (wanted === url ? null : wanted));
       })
       .catch(() => {
         if (controller.signal.aborted) return;
         setOne(url, 'failed');
-        setTextUrl((wanted) => (wanted === url ? null : wanted));
       })
-      .finally(() => checks.current.delete(url));
+      .finally(() => {
+        if (checks.current.get(url) === controller) checks.current.delete(url);
+      });
   }, [status, setOne]);
 
   // The first answer: show the remembered text subtitle, or ask again for the remembered audio / burned-in subtitle.
@@ -79,9 +82,10 @@ export function usePlayerTracks({ video, source, reopen, restart, remembered, on
     if (!source || startApplied.current) return;
     startApplied.current = true;
     const start = rememberedStart(source, remembered);
-    if (start.text) { lastShown.current = { kind: 'text', url: start.text }; showText(start.text); }
+    const rememberedText = text.find((subtitle) => subtitle.url === start.text);
+    if (rememberedText) { lastShown.current = { kind: 'text', url: rememberedText.url }; showText(rememberedText); }
     if (start.change) restart(start.change);
-  }, [source, remembered, restart, showText]);
+  }, [source, remembered, restart, showText, text]);
 
   const subtitleLanguage = useCallback((choice: SubtitleChoice): string | null | undefined => {
     if (choice.kind === 'off') return null;
@@ -99,15 +103,16 @@ export function usePlayerTracks({ video, source, reopen, restart, remembered, on
       if (burning !== choice.order) reopen({ audioOrder, burnSubtitleOrder: choice.order });
       return;
     }
-    if (choice.kind === 'text') showText(choice.url); else setTextUrl(null);
+    const selectedText = choice.kind === 'text' ? text.find((subtitle) => subtitle.url === choice.url) : undefined;
+    if (selectedText) showText(selectedText); else setTextUrl(null);
     if (burning !== undefined) reopen({ audioOrder });
-  }, [source?.audioOrder, burning, current.kind, reopen, showText, onPick, subtitleLanguage]);
+  }, [source?.audioOrder, burning, current.kind, reopen, showText, onPick, subtitleLanguage, text]);
 
   /** A subtitle the finder just downloaded: show it, and reopen at the position so the new answer lists it. */
   const showDownloaded = useCallback((subtitle: SubtitleSource) => {
     lastShown.current = { kind: 'text', url: subtitle.url };
     onPick({ subtitle: subtitle.language ?? undefined });
-    showText(subtitle.url);
+    showText(subtitle);
     reopen({ audioOrder: source?.audioOrder });
   }, [source?.audioOrder, reopen, showText, onPick]);
 
@@ -125,5 +130,6 @@ export function usePlayerTracks({ video, source, reopen, restart, remembered, on
     if (next) selectSubtitle(next);
   }, [current.kind, text, burnIn, remembered.subtitle, selectSubtitle]);
 
-  return { text, burnIn, audioTracks, status, current, readyTracks, selectSubtitle, selectAudio, toggleSubtitles, showDownloaded };
+  const subtitleFailed = textUrl !== null && status[textUrl] === 'failed';
+  return { text, burnIn, audioTracks, status, current, readyTracks, selectSubtitle, selectAudio, toggleSubtitles, showDownloaded, subtitleFailed, onSubtitleError };
 }

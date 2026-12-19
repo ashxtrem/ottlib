@@ -109,7 +109,10 @@ export const playbackRequestSchema = z.object({
   video: commaList.optional(),
   audio: commaList.optional(),
   hdr: queryBool.optional(),
+  /** Positive values cap the decoded frame height. Zero leaves it unrestricted. */
   maxHeight: z.coerce.number().int().nonnegative().optional(),
+  /** Re-encode video even when its reported codec and resolution are supported. */
+  forceVideoTranscode: queryBool.optional(),
   audioOrder: z.coerce.number().int().nonnegative().optional(),
   burnSubtitleOrder: z.coerce.number().int().nonnegative().optional(),
   startMs: z.coerce.number().int().nonnegative().optional()

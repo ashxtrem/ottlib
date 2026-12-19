@@ -1,7 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
-import { retryAfterMs, waitForSubtitle } from './subtitleReadiness';
+import { browserSubtitleUrl, retryAfterMs, waitForSubtitle } from './subtitleReadiness';
 
 const answer = (status: number, retryAfter?: string) => ({ status, ok: status >= 200 && status < 300, headers: new Headers(retryAfter ? { 'retry-after': retryAfter } : {}) });
+
+describe('browserSubtitleUrl', () => {
+  it('requests WebVTT for SRT sidecars and downloads and keeps their stream keys', () => {
+    const defaults = { language: null, title: null, isForced: false, isHearingImpaired: false };
+    expect(browserSubtitleUrl({ ...defaults, codec: 'SRT', url: '/api/movies/1/subtitles/10000' }))
+      .toBe('/api/movies/1/subtitles/10000?format=vtt');
+    expect(browserSubtitleUrl({ ...defaults, codec: 'SRT', url: '/api/movies/1/subtitles/1000001?key=abc' }))
+      .toBe('/api/movies/1/subtitles/1000001?key=abc&format=vtt');
+    expect(browserSubtitleUrl({ ...defaults, codec: 'WebVTT', url: '/api/movies/1/subtitles/10001' }))
+      .toBe('/api/movies/1/subtitles/10001');
+  });
+});
 
 describe('retryAfterMs', () => {
   it('reads seconds, clamps to 1–30 s and defaults to 2 s', () => {

@@ -1,3 +1,11 @@
+import type { SubtitleSource } from '@ottlib/shared';
+
+/** Keep the native subtitle URL intact, including its stream key, while requesting browser-ready SRT cues. */
+export function browserSubtitleUrl(subtitle: SubtitleSource): string {
+  if (subtitle.codec?.toLowerCase() !== 'srt') return subtitle.url;
+  return `${subtitle.url}${subtitle.url.includes('?') ? '&' : '?'}format=vtt`;
+}
+
 /** Wait between polls when the server sends 202 without a usable Retry-After. */
 const DEFAULT_RETRY_MS = 2_000;
 /** Give up after this long (a slow disk can take minutes to extract a track). */
