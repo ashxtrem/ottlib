@@ -30,6 +30,10 @@ it('limits a grant to its movie and 24 hours while preserving seeks and playlist
     const seek = await app.inject({ url: streamUrl, headers: range });
     expect(seek.statusCode).toBe(206);
     expect(seek.headers['content-range']).toBe('bytes 3-5/10');
+    expect(seek.headers['cache-control']).toBe('no-store');
+    const fullStream = await app.inject({ url: streamUrl });
+    expect(fullStream.statusCode).toBe(200);
+    expect(fullStream.headers['cache-control']).toBe('no-store');
     expect(seek.body).toBe('345');
     expect((await app.inject({ method: 'HEAD', url: streamUrl, headers: range })).statusCode).toBe(206);
     expect((await app.inject({ url: '/api/stream/2' + grant })).statusCode).toBe(401);

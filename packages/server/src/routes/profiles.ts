@@ -35,13 +35,13 @@ export function registerProfileRoutes(app: FastifyInstance, profiles: ProfileSer
     return reply.code(204).send();
   });
   app.get('/api/profiles/me', async (request) => ({ profile: profiles.get(requireProfile(request)) }));
-  app.patch('/api/profiles/:id', async (request) => {
+  app.patch('/api/profiles/:id', async (request, reply) => {
     const actor = requireProfile(request);
     const target = targetId(request);
     if (target !== actor && !canMaintain(request, localMaintenanceOnly)) return reply.code(403).send(maintenanceDenied);
     return profiles.update(actor, target, profilePatchSchema.parse(request.body ?? {}));
   });
-  app.put('/api/profiles/:id/pin', async (request) => {
+  app.put('/api/profiles/:id/pin', async (request, reply) => {
     const actor = requireProfile(request);
     const target = targetId(request);
     if (target !== actor && !canMaintain(request, localMaintenanceOnly)) return reply.code(403).send(maintenanceDenied);

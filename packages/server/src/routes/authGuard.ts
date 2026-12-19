@@ -32,8 +32,10 @@ export function registerAuthGuard(app: FastifyInstance, pins: AccessPinService):
   app.addHook('onRequest', async (request, reply) => {
     const route = request.routeOptions.url;
     if (route === undefined || route === '/*' || publicRoutes.has(route)) return;
+    const acceptsGrant = streamKeyRoutes.has(route);
+    if ((acceptsGrant || route === '/api/movies/:id/playback') && pins.enabled()) reply.header('cache-control', 'no-store');
     if (pins.isAuthenticated(sessionToken(request))) return;
-    if (streamKeyRoutes.has(route)) {
+    if (acceptsGrant) {
       const id = Number((request.params as { id?: string }).id); const key = (request.query as { key?: unknown }).key;
       if (typeof key === 'string' && pins.verifyStreamKey(id, key)) {
         request.streamGrantQuery = `?key=${key}`;

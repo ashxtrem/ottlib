@@ -3,6 +3,7 @@ import type { MaintenanceStatus } from '@ottlib/shared';
 import { isTrustedLoopback } from './loopback.js';
 
 const readMethods = new Set(['GET', 'HEAD', 'OPTIONS']);
+const maintenanceReadRoutes = new Set(['/api/movies/:id/relink']);
 const viewerWrites = new Set([
   'POST /api/auth/login',
   'POST /api/auth/logout',
@@ -44,7 +45,8 @@ export function registerMaintenanceGuard(app: FastifyInstance, localOnly: boolea
 
   app.addHook('onRequest', async (request, reply) => {
     const route = request.routeOptions.url;
-    if (!route?.startsWith('/api/') || readMethods.has(request.method)) return;
+    if (!route?.startsWith('/api/')) return;
+    if (readMethods.has(request.method) && !maintenanceReadRoutes.has(route)) return;
     if (viewerWrites.has(request.method + ' ' + route) || canMaintain(request, localOnly)) return;
     return reply.code(403).send(maintenanceDenied);
   });

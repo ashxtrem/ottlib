@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import type { FindProvider, MaintenanceStatus, ScanRun, ServerInfo } from '@ottlib/shared';
+import type { FindProvider, ScanRun, ServerInfo } from '@ottlib/shared';
 import { useAutoAcceptBackfill, useFolders, useSettings, useSettingsActions } from '../hooks/useSettings';
 import { useTheme } from '../hooks/useTheme';
 import { api } from '../hooks/apiClient';
@@ -8,6 +8,7 @@ import { useScanHistory, useScanStatus, useStartScan } from '../hooks/useScanSta
 import { ScanHistoryList } from '../components/ScanHistoryList';
 import { ApiKeyField } from '../components/ApiKeyField';
 import { useIsLocalClient } from '../hooks/useIsLocalClient';
+import { useMaintenanceStatus } from '../hooks/useMaintenanceStatus';
 import { useToast } from '../hooks/useToast';
 import { ScheduleSettings } from '../components/ScheduleSettings';
 import { schedulePresetFor, schedulePresets, type SchedulePresetId, useScheduleValidation } from '../hooks/useScheduleValidation';
@@ -40,7 +41,7 @@ export function SettingsPage() {
   const { show } = useToast();
   const authStatus = useAuthStatus();
   const serverInfo = useQuery({ queryKey: ['server-info'], queryFn: () => api<ServerInfo>('/api/server-info') });
-  const maintenance = useQuery({ queryKey: ['maintenance-status'], queryFn: () => api<MaintenanceStatus>('/api/maintenance/status') });
+  const maintenance = useMaintenanceStatus();
   const maintenanceRestricted = maintenance.data?.canMaintain === false;
   const movieCount = useQuery({ queryKey: ['available-movie-count'], queryFn: () => api<{ total: number }>('/api/movies?availability=available&limit=1') });
   const scanFolderInput = useRef<HTMLInputElement>(null);
@@ -112,7 +113,7 @@ export function SettingsPage() {
     </section>
 
     <PlayerSettingsSection />
-    <fieldset disabled={maintenanceRestricted}><AccessPinSettingsSection /></fieldset>
+    <AccessPinSettingsSection maintenanceRestricted={maintenanceRestricted} />
     <ProfilesSettingsSection maintenanceRestricted={maintenanceRestricted} />
     <fieldset disabled={maintenanceRestricted} className="space-y-8">
       <SubtitleSettingsSection />
