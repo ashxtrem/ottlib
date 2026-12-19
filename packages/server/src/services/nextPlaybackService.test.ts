@@ -82,7 +82,7 @@ describe('next playback', () => {
       const { generation: replay } = await service.start(1, owner, async () => null);
       expect(service.record(1, viewer, update(replay, 1, 150_000))).toEqual({ applied: true, resumePositionMs: 150_000, watched: true });
       expect(service.record(1, viewer, update(replay, 2, 950_000))).toMatchObject({ applied: true, watched: true, resumePositionMs: null });
-      expect(progress.get(2, owner)).toBeUndefined();
+      expect(progress.get(2, owner)?.positionMs).toBe(0);
       expect(service.record(1, viewer, update(replay, 3, 250_000))).toMatchObject({ applied: true, watched: true, resumePositionMs: 250_000 });
 
       service.record(1, viewer, { positionMs: 950_000, durationMs: 1_000_000 });
@@ -92,6 +92,35 @@ describe('next playback', () => {
       const following = await service.start(1, owner, async () => null);
       expect(service.complete(1, viewer)).toBe(true);
       expect(service.record(1, viewer, update(following.generation, 1, 300_000)).applied).toBe(false);
+    } finally { db.close(); }
+  });
+
+  it('queues next-up when leaving during credits and preserves later episode progress through EOF', async () => {
+    const { db, service, progress, viewer, owner, episode } = fixture();
+    try {
+      episode(1, 1, 1); episode(2, 1, 2); episode(3, 1, 3);
+      const { generation } = await service.start(1, owner, async () => null);
+      const save = (sequence: number, positionMs: number) => service.record(1, viewer,
+        { positionMs, durationMs: 1_000_000, order: { generation, sequence } });
+
+      expect(save(2, 920_000)).toMatchObject({ applied: true, watched: true, resumePositionMs: null });
+      expect(progress.get(2, owner)?.positionMs).toBe(0);
+      expect(save(1, 450_000)).toMatchObject({ applied: false, resumePositionMs: null });
+      expect(save(3, 450_000)).toMatchObject({ applied: true, watched: true, resumePositionMs: 450_000 });
+
+      const next = await service.start(2, owner, async () => null);
+      service.record(2, viewer, { positionMs: 350_000, durationMs: 1_000_000, order: { generation: next.generation, sequence: 1 } });
+      expect(save(4, 960_000)).toMatchObject({ applied: true, resumePositionMs: null });
+      expect(progress.get(2, owner)?.positionMs).toBe(350_000);
+
+      service.clear(2, owner);
+      progress.set(3, owner, device, 280_000, 1_000_000);
+      expect(save(5, 980_000).applied).toBe(true);
+      expect(progress.get(2, owner)).toBeUndefined();
+      expect(service.complete(1, viewer, undefined, { generation, sequence: 6 })).toBe(true);
+      expect(save(7, 450_000).applied).toBe(false);
+      expect(progress.get(2, owner)).toBeUndefined();
+      expect(progress.get(3, owner)?.positionMs).toBe(280_000);
     } finally { db.close(); }
   });
 
