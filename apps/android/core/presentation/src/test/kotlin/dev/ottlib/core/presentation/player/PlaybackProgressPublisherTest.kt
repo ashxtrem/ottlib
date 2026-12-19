@@ -8,6 +8,8 @@ import dev.ottlib.core.network.ProfileSessionInterceptor
 import dev.ottlib.core.presentation.ContinueWatchingEntry
 import dev.ottlib.core.presentation.ContinueWatchingPublisher
 import dev.ottlib.core.presentation.TestJson
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
@@ -16,6 +18,8 @@ import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class PlaybackProgressPublisherTest {
     private class Publisher : ContinueWatchingPublisher {
@@ -59,6 +63,37 @@ class PlaybackProgressPublisherTest {
             scoped.completion(older, 8)
             assertEquals(listOf(160_000L), publisher.upserts.map { it.positionMs })
             assertTrue(publisher.removals.isEmpty())
+        }
+    }
+
+    @Test fun pendingNextUpFetchCannotOverwriteProgressPublishedByTheSameUpcomingSession() = runTest {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody("[${TestJson.listItem(8, resumePositionMs = 0)}]"))
+            val responseReceived = CompletableDeferred<Unit>()
+            val releaseResponse = CountDownLatch(1)
+            val client = OkHttpClient.Builder().addInterceptor { chain ->
+                chain.proceed(chain.request()).also {
+                    responseReceived.complete(Unit)
+                    check(releaseResponse.await(10, TimeUnit.SECONDS))
+                }
+            }.build()
+            val api = OttlibApi(client) { server.url("/") }
+            val viewer = checkNotNull(api.watchViewer())
+            val movie = Json { ignoreUnknownKeys = true }.decodeFromString(Movie.serializer(), TestJson.movie(8))
+            val publisher = Publisher()
+            val scoped = PlaybackProgressPublisher(api, publisher)
+            val completed = scoped.start(viewer, 7)
+            val upcoming = scoped.start(viewer, 8)
+            val refresh = async { scoped.completion(completed, 8) }
+            try {
+                responseReceived.await()
+                scoped.progress(upcoming, movie, 1_000_000, PlaybackProgressResult(240_000, false))
+            } finally {
+                releaseResponse.countDown()
+            }
+            refresh.await()
+            assertEquals(listOf(7L), publisher.removals)
+            assertEquals(listOf(240_000L), publisher.upserts.map { it.positionMs })
         }
     }
 

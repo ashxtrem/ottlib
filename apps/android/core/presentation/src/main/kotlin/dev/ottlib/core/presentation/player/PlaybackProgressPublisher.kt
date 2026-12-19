@@ -13,40 +13,56 @@ class PlaybackProgressPublisher(
     private val publisher: ContinueWatchingPublisher,
 ) {
     internal class Session(val viewer: WatchViewer, val movieId: Long)
+    private class TitleState(var session: Session? = null, var revision: Long = 0)
     private val lock = Any()
-    private val sessions = mutableMapOf<Long, Session>()
+    private val titles = mutableMapOf<Long, TitleState>()
+
+    private fun title(movieId: Long): TitleState = titles.getOrPut(movieId) { TitleState() }
 
     internal fun start(viewer: WatchViewer, movieId: Long): Session = synchronized(lock) {
-        Session(viewer, movieId).also { if (viewer == api.watchViewer()) sessions[movieId] = it }
+        val session = Session(viewer, movieId)
+        if (viewer == api.watchViewer()) {
+            val state = title(movieId)
+            state.session = session
+            state.revision++
+        }
+        session
     }
 
     fun clear() = synchronized(lock) {
-        sessions.clear()
+        titles.clear()
         publisher.clear()
     }
 
     private fun isCurrent(session: Session): Boolean =
-        sessions[session.movieId] === session && session.viewer == api.watchViewer()
+        titles[session.movieId]?.session === session && session.viewer == api.watchViewer()
 
-    internal fun progress(session: Session, movie: Movie, durationMs: Long, result: PlaybackProgressResult) = synchronized(lock) {
-        if (!result.applied || !isCurrent(session)) return@synchronized
-        val resume = result.resumePositionMs
-        if (resume == null) publisher.remove(movie.id)
-        else publisher.upsert(ContinueWatchingEntry(movie.id, movie.title, api.resolve(movie.posterUrl, session.viewer), resume, durationMs))
+    internal fun progress(session: Session, movie: Movie, durationMs: Long, result: PlaybackProgressResult) {
+        synchronized(lock) {
+            if (!result.applied || !isCurrent(session)) return
+            val resume = result.resumePositionMs
+            if (resume == null) publisher.remove(movie.id)
+            else publisher.upsert(ContinueWatchingEntry(movie.id, movie.title, api.resolve(movie.posterUrl, session.viewer), resume, durationMs))
+            title(movie.id).revision++
+        }
     }
 
     internal suspend fun completion(session: Session, nextMovieId: Long?) {
-        val nextSession = synchronized(lock) {
+        val nextRevision = synchronized(lock) {
             if (!isCurrent(session)) return
             publisher.remove(session.movieId)
-            nextMovieId?.let(sessions::get)
+            title(session.movieId).revision++
+            nextMovieId?.let { title(it).revision }
         }
         if (nextMovieId == null) return
         val queued = api.continueWatching(viewer = session.viewer).find { it.id == nextMovieId } ?: return
         synchronized(lock) {
-            if (!isCurrent(session) || sessions[nextMovieId] !== nextSession) return
+            if (!isCurrent(session)) return
+            val state = title(nextMovieId)
+            if (state.revision != nextRevision) return
             publisher.upsert(ContinueWatchingEntry(queued.id, queued.title, api.resolve(queued.posterUrl, session.viewer),
                 queued.resumePositionMs ?: 0, queued.durationMs ?: 0, nextUp = queued.nextUp != null))
+            state.revision++
         }
     }
 }
