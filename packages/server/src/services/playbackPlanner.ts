@@ -5,6 +5,7 @@ import { readKeyframes } from '../providers/keyframes/keyframeRegistry.js';
 import { MediaInfoService } from './mediaInfoService.js';
 import { audioTracksOf, decidePlayback, isImageSubtitle, type PlaybackDecision } from './playbackDecider.js';
 import type { HlsSessionOpener } from './hls/sessionOpener.js';
+import { PlaybackUnavailableError } from './playbackUnavailable.js';
 
 /** What a capability request adds to the plain direct answer. */
 export interface PlaybackPlan {
@@ -23,7 +24,7 @@ export interface PlaybackPlannerOptions {
   tracks: MediaTrackRepository;
   /** Probes a file that has not been probed yet. */
   mediaInfo: MediaInfoService;
-  /** Opens remux/transcode sessions; without it (or without ffmpeg) every file plays directly. */
+  /** Opens remux/transcode sessions when conversion is available. */
   sessions?: HlsSessionOpener;
   ffmpegAvailable?: () => Promise<boolean>;
   /** Reads keyframe times from the container index; defaults to the registered readers. */
@@ -41,7 +42,12 @@ export class PlaybackPlanner {
   public async plan(file: PlaybackMovie, profileId: number | undefined, request: PlaybackRequest, deviceId?: string): Promise<PlaybackPlan> {
     const known = await this.knownMovie(file, profileId);
     const info = known?.mediaInfo ?? null;
-    if (!info) return this.describe('direct', ['probe-failed'], []);
+    if (!info) {
+      if (request.forceVideoTranscode || request.maxHeight || !request.containers?.length) {
+        throw new PlaybackUnavailableError('The server could not read the video information required for compatible playback.');
+      }
+      return this.describe('direct', ['probe-failed'], []);
+    }
     const tracks = this.options.tracks.listByMovieIds([file.id]).get(file.id) ?? [];
     const ffmpegAvailable = Boolean(this.options.sessions) && await (this.options.ffmpegAvailable?.() ?? Promise.resolve(false));
     // Assume a keyframe index exists first; it is only read (a file scan) when the answer could be remux.

@@ -163,6 +163,7 @@ function WatchPlayer({ movieId, shelfId, screen, onVideoElement }: WatchPlayerPr
       <StartCover title={movie.data?.title ?? null} backdropUrl={movie.data?.backdropUrl ?? null} source={source ?? null} startMs={startMs} firstFrame={state.firstFrame && Boolean(source)} />
       {source && <>
         <PlayerTapLayer onTogglePlay={commands.togglePlay} onToggleControls={controls.toggle} onSeekBy={commands.seekBy} />
+        {tracks.subtitleFailed && <p role="status" className="pointer-events-none absolute left-1/2 top-16 z-20 max-w-[90%] -translate-x-1/2 rounded bg-black/80 px-3 py-2 text-center text-sm text-white">Could not load subtitles. Try again or choose another track.</p>}
         <PlayerControls
           state={state} visible={controls.visible} fullscreen={screen.fullscreen} onBack={leave}
           onTogglePlay={commands.togglePlay} onSeekBy={commands.seekBy} onSeekTo={commands.seekTo} scrub={scrub}

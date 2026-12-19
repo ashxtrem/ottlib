@@ -50,6 +50,7 @@ data class PlaybackRequest(
     val audioOrder: Int? = null,
     val burnSubtitleOrder: Int? = null,
     val startMs: Long? = null,
+    val forceVideoTranscode: Boolean? = null,
 )
 
 /** Mirrors `audioTrackSourceSchema`; `order` is the ffprobe stream index. */

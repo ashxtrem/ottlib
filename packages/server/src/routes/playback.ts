@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { playLocalRequestSchema, playbackRequestSchema } from '@ottlib/shared';
 import { MovieUnavailableError, PlaybackService } from '../services/playbackService.js';
 import { SessionBusyError } from '../services/hls/sessionOpener.js';
+import { PlaybackUnavailableError } from '../services/playbackUnavailable.js';
 import { isLoopback } from './loopback.js';
 import { requireProfile } from './profileContext.js';
 
@@ -27,6 +28,7 @@ export function registerPlaybackRoutes(app: FastifyInstance, playback: PlaybackS
     const device = request.headers['x-device-id'];
     try { return await playback.source(Number((request.params as any).id), profileId, parsed?.data, typeof device === 'string' ? device : undefined); } catch (error) {
       if (error instanceof SessionBusyError) return reply.code(503).send({ error: error.code, message: error.message });
+      if (error instanceof PlaybackUnavailableError) return reply.code(503).send({ error: error.code, message: error.message });
       if (error instanceof MovieUnavailableError) return reply.code(404).send({ error: error.message });
       throw error;
     }

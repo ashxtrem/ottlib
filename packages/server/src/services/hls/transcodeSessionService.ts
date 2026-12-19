@@ -15,6 +15,7 @@ import { HlsSession } from './hlsSession.js';
 import { planSegments, type SegmentPlan } from './segmentPlan.js';
 import { SessionBusyError, type HlsSessionHandle, type HlsSessionInput, type HlsSessionOpener } from './sessionOpener.js';
 import { needsSoftwareDecode, targetBitrateKbps, targetHeight } from './transcodeTarget.js';
+import { PlaybackUnavailableError } from '../playbackUnavailable.js';
 
 export interface TranscodeSessionServiceOptions {
   locate: () => Promise<FfmpegBinary | null>;
@@ -88,9 +89,9 @@ export class TranscodeSessionService implements HlsSessionOpener {
     const mode = input.decision.mode;
     if (mode === 'direct') throw new Error('A direct decision needs no session');
     const ffmpeg = await this.options.locate();
-    if (!ffmpeg) throw new Error('ffmpeg is not available');
+    if (!ffmpeg) throw new PlaybackUnavailableError('This file needs ffmpeg on the server for compatible playback.');
     const durationMs = input.mediaInfo.durationMs;
-    if (!durationMs || durationMs <= 0) throw new Error('The file has no known duration');
+    if (!durationMs || durationMs <= 0) throw new PlaybackUnavailableError('The server could not determine the duration needed for playback.');
     if (input.deviceId) {
       const previous = [...this.sessions.values()].filter((session) => session.options.deviceId === input.deviceId);
       await Promise.all(previous.map((session) => this.closeSession(session.id)));
@@ -176,7 +177,7 @@ export class TranscodeSessionService implements HlsSessionOpener {
     if (input.decision.mode === 'remux') return { kind: 'copy', hevc: hevcLabels.has(input.mediaInfo.videoCodec?.toLowerCase() ?? '') };
     if (this.registry?.ffmpeg !== ffmpeg) this.registry = { ffmpeg, encoders: this.options.encoders(ffmpeg) };
     const encoder = await this.registry.encoders.pick(this.options.encoderSetting());
-    if (!encoder) throw new Error('No working video encoder was found in ffmpeg');
+    if (!encoder) throw new PlaybackUnavailableError('No working video encoder was found in ffmpeg.');
     const toneMap = input.decision.toneMap ? pickToneMapChain(ffmpeg.filters) : null;
     if (input.decision.toneMap && !toneMap) this.log('This ffmpeg build cannot tone-map HDR; transcoding without it');
     const height = targetHeight(input.mediaInfo.height, input.maxHeight);

@@ -8,7 +8,7 @@ import dev.ottlib.core.model.PlaybackSource
  * No container is listed, so the answer is never the same direct file again.
  * - Unsupported audio or a failed audio output: the video already decodes here (every codec the server names, HDR as
  *   it is) with AAC audio, so the server only repackages the video (a cheap remux).
- * - Unsupported video or any other playback error: H.264 up to 1080p with AAC, which every Android device decodes (a transcode).
+ * - Unsupported video or any other playback error: re-encode as H.264 up to 1080p with AAC.
  */
 fun serverFallbackRequest(problem: PlaybackProblem, startMs: Long): PlaybackRequest? = when (problem) {
     is PlaybackProblem.UnsupportedAudio -> remux(startMs)
@@ -19,7 +19,8 @@ fun serverFallbackRequest(problem: PlaybackProblem, startMs: Long): PlaybackRequ
 
 private fun remux(startMs: Long) = PlaybackRequest(video = REMUX_VIDEO, audio = SAFE_AUDIO, hdr = true, startMs = startMs)
 private fun transcode(startMs: Long) =
-    PlaybackRequest(video = SAFE_VIDEO, audio = SAFE_AUDIO, hdr = false, maxHeight = TRANSCODE_MAX_HEIGHT, startMs = startMs)
+    // Leaving the video copy allowlist empty also requests an encode from servers that predate the explicit flag.
+    PlaybackRequest(audio = SAFE_AUDIO, hdr = false, maxHeight = TRANSCODE_MAX_HEIGHT, startMs = startMs, forceVideoTranscode = true)
 
 /** Whether the problem dialog offers "Play via server". */
 val PlaybackProblem.offersServerFallback: Boolean get() = serverFallbackRequest(this, 0) != null
@@ -35,6 +36,5 @@ fun serverFallbackRefusal(source: PlaybackSource): String? = when {
 }
 
 private val REMUX_VIDEO = listOf("h264", "hevc", "av1", "vp9")
-private val SAFE_VIDEO = listOf("h264")
 private val SAFE_AUDIO = listOf("aac")
 private const val TRANSCODE_MAX_HEIGHT = 1080

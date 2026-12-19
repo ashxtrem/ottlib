@@ -77,12 +77,11 @@ describe('PlaybackPlanner', () => {
     } finally { close(); }
   });
 
-  it('plays directly, opening nothing, without a session service', async () => {
+  it('reports incompatible playback without a session service', async () => {
     const { planner, open, file, close } = setup({ sessions: false });
     try {
-      const plan = await planner.plan(file, undefined, chrome);
-      expect(plan).toMatchObject({ mode: 'direct', reasons: ['container', 'audio-codec', 'ffmpeg-missing'] });
-      expect(plan.hls).toBeUndefined(); expect(open).not.toHaveBeenCalled();
+      await expect(planner.plan(file, undefined, chrome)).rejects.toMatchObject({ code: 'PLAYBACK_UNAVAILABLE' });
+      expect(open).not.toHaveBeenCalled();
     } finally { close(); }
   });
 
@@ -90,6 +89,8 @@ describe('PlaybackPlanner', () => {
     const { planner, open, file, close } = setup({ probe: false });
     try {
       expect(await planner.plan(file, undefined, chrome)).toMatchObject({ mode: 'direct', reasons: ['probe-failed'], audioTracks: [] });
+      await expect(planner.plan(file, undefined, { ...chrome, maxHeight: 1080 })).rejects.toMatchObject({ code: 'PLAYBACK_UNAVAILABLE' });
+      await expect(planner.plan(file, undefined, { ...chrome, forceVideoTranscode: true })).rejects.toMatchObject({ code: 'PLAYBACK_UNAVAILABLE' });
       expect(open).not.toHaveBeenCalled();
     } finally { close(); }
   });

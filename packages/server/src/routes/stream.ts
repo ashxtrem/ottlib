@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { playlistQuerySchema } from '@ottlib/shared';
 import { PlaybackService } from '../services/playbackService.js';
 import { RangeError, StreamService } from '../services/streamService.js';
+import { SubtitleFormatError } from '../services/subtitles/subripWebVtt.js';
 
 export function registerStreamRoutes(app: FastifyInstance, stream: StreamService, playback: PlaybackService): void {
   const serve = async (request: any, reply: any, includeBody: boolean) => {
@@ -24,9 +25,18 @@ export function registerStreamRoutes(app: FastifyInstance, stream: StreamService
     } catch (error) { return reply.code(404).send({ error: error instanceof Error ? error.message : 'Movie file is unavailable' }); }
   });
   app.get('/api/movies/:id/subtitles/:order', async (request: any, reply) => {
+    const id = Number(request.params.id);
+    const order = Number(request.params.order);
     try {
-      const file = await playback.subtitleFile(Number(request.params.id), Number(request.params.order));
+      if (request.query?.format === 'vtt') {
+        const body = await playback.subtitleWebVtt(id, order);
+        return reply.type('text/vtt; charset=utf-8').send(body);
+      }
+      const file = await playback.subtitleFile(id, order);
       return reply.header('content-type', file.mimeType).send(createReadStream(file.path));
-    } catch (error) { return reply.code(404).send({ error: error instanceof Error ? error.message : 'Subtitle file is unavailable' }); }
+    } catch (error) {
+      if (error instanceof SubtitleFormatError) return reply.code(422).send({ error: error.message });
+      return reply.code(404).send({ error: error instanceof Error ? error.message : 'Subtitle file is unavailable' });
+    }
   });
 }

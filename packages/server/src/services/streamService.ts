@@ -1,6 +1,6 @@
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
-import { basename, extname } from 'node:path';
+import { extname } from 'node:path';
 import { mimeTypes } from '../config/defaults.js';
 import { PlaybackService } from './playbackService.js';
 
@@ -13,7 +13,7 @@ export class StreamService {
     const movie = await this.playback.movieFile(id); const details = await stat(movie.path); const size = details.size;
     const extension = extname(movie.filename).slice(1).toLowerCase(); const headers: Record<string, string> = {
       'accept-ranges': 'bytes', 'content-type': mimeTypes[extension] ?? 'application/octet-stream',
-      'content-disposition': `inline; filename="${basename(movie.filename).replace(/["\\]/g, '_')}"`,
+      'content-disposition': 'inline',
       'last-modified': details.mtime.toUTCString(), etag: `W/"${size}-${Math.floor(details.mtimeMs)}"`
     };
     if (!range) return { statusCode: 200, headers: { ...headers, 'content-length': String(size) }, stream: includeBody ? createReadStream(movie.path) : undefined };

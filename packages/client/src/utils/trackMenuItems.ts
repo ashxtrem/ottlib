@@ -68,7 +68,7 @@ export function subtitleItems({ text, burnIn, status, current }: SubtitleMenuInp
       const state = status[subtitle.url];
       const flags = [subtitle.isForced && 'Forced', subtitle.isHearingImpaired && 'SDH'];
       const detail = state === 'preparing' ? 'Preparing…' : state === 'failed' ? 'Unavailable' : joinDetail(flags);
-      return item({ kind: 'text', url: subtitle.url }, subtitle.title ?? languageName(subtitle.language) ?? `Subtitles ${index + 1}`, detail, state === 'failed');
+      return item({ kind: 'text', url: subtitle.url }, subtitle.title ?? languageName(subtitle.language) ?? `Subtitles ${index + 1}`, detail);
     }),
     ...burnIn.map((subtitle, index) =>
       item({ kind: 'burn', order: subtitle.order }, subtitle.title ?? languageName(subtitle.language) ?? `Subtitles ${text.length + index + 1}`, joinDetail([subtitle.isForced && 'Forced', 'burned in'])))

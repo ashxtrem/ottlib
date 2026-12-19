@@ -6,6 +6,7 @@ import { useActiveCues } from '../../hooks/useActiveCues';
 import { usePictureLayout } from '../../hooks/usePictureLayout';
 import { isRealVideoEnd, type EndGuard } from '../../utils/playbackEnd';
 import type { PictureModeId } from '../../utils/pictureModes';
+import { browserSubtitleUrl } from '../../utils/subtitleReadiness';
 
 interface VideoSurfaceProps {
   source: PlaybackSource;
@@ -123,7 +124,7 @@ export function VideoSurface({ source, hlsEngine, startMs, onVideoElement, onPla
     onError={(event) => {
       // With hls.js the element's error is the same MSE failure hls.js reports: its fatal callback (after the retries) is the reporter.
       if (source.kind !== 'direct' && hlsEngine === 'hlsjs') return;
-      if (event.currentTarget.error && event.currentTarget.getAttribute('src')) onPlaybackError('media');
+      if (event.target === event.currentTarget && event.currentTarget.error && event.currentTarget.getAttribute('src')) onPlaybackError('media');
     }}
     className={layout ? 'absolute max-w-none bg-black object-fill' : 'h-full w-full bg-black object-contain'}
     style={layout ? { left: layout.left, top: layout.top, width: layout.width, height: layout.height } : undefined}
@@ -131,7 +132,7 @@ export function VideoSurface({ source, hlsEngine, startMs, onVideoElement, onPla
     {textTracks.map((subtitle, index) => <track
       key={subtitle.url}
       kind="subtitles"
-      src={subtitle.url}
+      src={browserSubtitleUrl(subtitle)}
       srcLang={subtitle.language ?? undefined}
       label={subtitle.title ?? subtitle.language ?? `Subtitles ${index + 1}`}
     />)}
