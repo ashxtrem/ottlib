@@ -11,6 +11,8 @@ export class AccessPinError extends Error {
 
 const tokenHash = (token: string) => createHash('sha256').update(token).digest('hex');
 const newSecret = () => randomBytes(32).toString('hex');
+const streamGrantLifetimeMs = 24 * 60 * 60 * 1_000;
+const streamGrantPattern = /^v1\.(\d{1,16})\.([A-Za-z0-9_-]{43})$/;
 
 /**
  * The optional access PIN. With no PIN set the server stays in trusted-LAN mode and everything is open.
@@ -66,18 +68,27 @@ export class AccessPinService {
   /** Query string that lets a stream or subtitle URL for this movie play without a session, or '' when no PIN is set. */
   public streamQuery(movieId: number): string {
     const record = this.pins.get();
-    return record ? `?key=${this.streamKey(record.streamSecret, movieId)}` : '';
+    if (!record) return '';
+    const expiresAt = Date.now() + streamGrantLifetimeMs;
+    const signature = this.streamSignature(record.streamSecret, movieId, expiresAt);
+    return `?key=v1.${expiresAt}.${signature}`;
   }
 
   public verifyStreamKey(movieId: number, key: string | undefined): boolean {
     const record = this.pins.get();
     if (!record) return true;
-    if (!key) return false;
-    const expected = Buffer.from(this.streamKey(record.streamSecret, movieId)); const actual = Buffer.from(key);
-    return expected.length === actual.length && timingSafeEqual(expected, actual);
+    const grant = key && streamGrantPattern.exec(key);
+    if (!grant || grant[0] !== key || !Number.isSafeInteger(movieId) || movieId <= 0) return false;
+    const expiresAt = Number(grant[1]);
+    const now = Date.now();
+    if (!Number.isSafeInteger(expiresAt) || expiresAt <= now || expiresAt > now + streamGrantLifetimeMs) return false;
+    const expected = Buffer.from(this.streamSignature(record.streamSecret, movieId, expiresAt));
+    return timingSafeEqual(expected, Buffer.from(grant[2]));
   }
 
-  private streamKey(secret: string, movieId: number): string { return createHmac('sha256', secret).update(`stream:${movieId}`).digest('base64url').slice(0, 32); }
+  private streamSignature(secret: string, movieId: number, expiresAt: number): string {
+    return createHmac('sha256', secret).update(`stream:v1:${movieId}:${expiresAt}`).digest('base64url');
+  }
 
   private checkPin(pin: string, pinHash: string, client: string): void {
     const waitMs = this.throttle.waitMs(client);

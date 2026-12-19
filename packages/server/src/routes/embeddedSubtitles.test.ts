@@ -106,7 +106,9 @@ describe('embedded subtitle route', () => {
       expect(embedded.url).toMatch(/^\/api\/movies\/1\/subtitles\/embedded\/2\.vtt\?key=/);
       expect((await app.inject({ method: 'GET', url: embedded.url })).statusCode).toBe(202);
       await settle();
-      expect((await app.inject({ method: 'GET', url: embedded.url })).statusCode).toBe(200);
+      const protectedSubtitle = await app.inject({ method: 'GET', url: embedded.url });
+      expect(protectedSubtitle.statusCode).toBe(200);
+      expect(protectedSubtitle.headers['cache-control']).toBe('no-store');
       expect((await app.inject({ method: 'HEAD', url: embedded.url })).statusCode).toBe(200);
     } finally { await app.close(); db.close(); }
   });

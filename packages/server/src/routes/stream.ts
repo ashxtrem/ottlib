@@ -20,7 +20,7 @@ export function registerStreamRoutes(app: FastifyInstance, stream: StreamService
   app.get('/api/stream/:id/playlist.m3u', async (request: any, reply) => {
     try {
       const origin = `http://${request.headers.host}`; const { start } = playlistQuerySchema.parse(request.query);
-      const body = await playback.playlistFor(Number(request.params.id), origin, start);
+      const body = await playback.playlistFor(Number(request.params.id), origin, start, request.streamGrantQuery);
       return reply.header('content-type', 'audio/x-mpegurl').header('content-disposition', 'attachment; filename="movie.m3u"').send(body);
     } catch (error) { return reply.code(404).send({ error: error instanceof Error ? error.message : 'Movie file is unavailable' }); }
   });

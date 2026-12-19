@@ -13,6 +13,11 @@ export const pinLoginResultSchema = z.object({ token: z.string() });
 export const setAccessPinSchema = z.object({ currentPin: z.string().max(32).optional(), newPin: accessPinSchema });
 export const removeAccessPinSchema = z.object({ currentPin: z.string().min(1).max(32) });
 
+export interface MaintenanceStatus {
+  localOnly: boolean;
+  canMaintain: boolean;
+}
+
 export type AuthStatus = z.infer<typeof authStatusSchema>;
 export type PinLoginResult = z.infer<typeof pinLoginResultSchema>;
 export type SetAccessPin = z.infer<typeof setAccessPinSchema>;

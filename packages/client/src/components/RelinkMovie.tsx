@@ -1,13 +1,15 @@
 import { useState } from 'react';
 import type { Movie } from '@ottlib/shared';
 import { useConfirmRelink, useRelinkCandidate } from '../hooks/useMovies';
+import { useMaintenanceStatus } from '../hooks/useMaintenanceStatus';
 import { Modal } from './Modal';
 
 export function RelinkMovie({ movie }: { movie: Movie }) {
-  const candidate = useRelinkCandidate(movie.id, movie.missing);
+  const canMaintain = useMaintenanceStatus().data?.canMaintain === true;
+  const candidate = useRelinkCandidate(movie.id, movie.missing && canMaintain);
   const confirm = useConfirmRelink(movie.id);
   const [path, setPath] = useState<string>();
-  if (!candidate.data) return null;
+  if (!canMaintain || !candidate.data) return null;
 
   const close = () => { if (!confirm.isPending) setPath(undefined); };
   return <>

@@ -93,7 +93,9 @@ describe('frame route', () => {
       pins.setPin({ newPin: '1357' }, 'test');
       const keyed = (await playback.source(1, undefined)).framePreviewUrl;
       expect(keyed).toMatch(/^\/api\/movies\/1\/frame\?key=/);
-      expect((await app.inject({ method: 'GET', url: `${keyed}&t=4000` })).statusCode).toBe(200);
+      const protectedFrame = await app.inject({ method: 'GET', url: `${keyed}&t=4000` });
+      expect(protectedFrame.statusCode).toBe(200);
+      expect(protectedFrame.headers['cache-control']).toBe('no-store');
       expect((await app.inject({ method: 'GET', url: '/api/movies/1/frame?&t=4000' })).statusCode).toBe(401);
       expect((await app.inject({ method: 'GET', url: '/api/movies/1/frame?key=wrong&t=4000' })).statusCode).toBe(401);
       expect((await app.inject({ method: 'GET', url: keyed.replace('/movies/1/', '/movies/2/') + '&t=4000' })).statusCode).toBe(401);
