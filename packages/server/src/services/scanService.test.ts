@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync, renameSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, renameSync, readFileSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -181,6 +181,23 @@ describe('ScanService library recovery', () => {
       expect(probe).toHaveBeenCalledTimes(4);
       expect(movies.get(1)?.mediaInfo?.height).toBe(720);
       expect(service.probeStatus()).toEqual({ unresolved: 0 });
+    } finally { db.close(); }
+  });
+
+  it('prefers the requested stored root and enables only one equivalent alias', async () => {
+    const { db, library, folders, movies } = setup(async () => {});
+    const aliasPath = join(library, '..', 'alias');
+    symlinkSync(library, aliasPath, 'junction');
+    const alias = folders.create(aliasPath);
+    const service = new FolderService(folders, movies);
+    service.remove(1);
+    service.remove(alias.id);
+    try {
+      expect(await service.add(aliasPath)).toMatchObject({ id: alias.id, path: aliasPath, enabled: true });
+      expect(folders.list().map(({ id }) => id)).toEqual([alias.id]);
+      expect(await service.add(library)).toMatchObject({ id: 1, path: library, enabled: true });
+      expect(folders.list().map(({ id }) => id)).toEqual([1]);
+      expect(folders.get(alias.id)?.enabled).toBe(false);
     } finally { db.close(); }
   });
 

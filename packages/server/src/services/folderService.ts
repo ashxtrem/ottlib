@@ -7,14 +7,23 @@ export class FolderService {
   public constructor(private readonly folders: FolderRepository, private readonly movies: MovieRepository) {}
   public list() { return this.folders.list(); }
   public async add(path: string) {
-    const canonicalPath = await realpath(resolve(path));
+    const requestedPath = resolve(path);
+    const canonicalPath = await realpath(requestedPath);
     const details = await stat(canonicalPath);
     if (!details.isDirectory()) throw new Error('Scan root must be an existing directory');
-    const aliases = await Promise.all(this.folders.paths().map(async (storedPath) => {
+    const paths = this.folders.paths();
+    const equivalent = await Promise.all(paths.map(async (storedPath) => {
       const resolved = await realpath(storedPath).catch(() => undefined);
-      return resolved && relative(canonicalPath, resolved) === '' ? storedPath : undefined;
+      return resolved !== undefined && relative(canonicalPath, resolved) === '';
     }));
-    return this.folders.create(aliases.find((alias) => alias !== undefined) ?? canonicalPath);
+    const aliases = paths.filter((_, index) => equivalent[index]);
+    const selected = aliases.find((alias) => resolve(alias) === requestedPath)
+      ?? aliases.find((alias) => resolve(alias) === canonicalPath)
+      ?? aliases[0] ?? canonicalPath;
+    for (const folder of this.folders.list()) {
+      if (folder.path !== selected && aliases.includes(folder.path)) this.remove(folder.id);
+    }
+    return this.folders.create(selected);
   }
   public remove(id: number): void { this.movies.markFolderMissing(id); this.folders.remove(id); }
 }
