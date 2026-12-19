@@ -4,15 +4,23 @@ import { creditsSchema } from './credits.js';
 /** Bumped when a change to the endpoints native clients use is not backwards compatible. */
 export const apiVersion = 1;
 
+export const playbackOrderSchema = z.object({
+  generation: z.string().uuid(),
+  sequence: z.number().int().positive().max(Number.MAX_SAFE_INTEGER)
+});
+export type PlaybackOrder = z.infer<typeof playbackOrderSchema>;
+
 export const playbackProgressUpdateSchema = z.object({
   positionMs: z.number().int().nonnegative(),
   shelfId: z.number().int().positive().optional(),
-  durationMs: z.number().int().positive()
+  durationMs: z.number().int().positive(),
+  order: playbackOrderSchema.optional()
 });
 
 export const playbackProgressResultSchema = z.object({
   resumePositionMs: z.number().int().nonnegative().nullable(),
-  watched: z.boolean()
+  watched: z.boolean(),
+  applied: z.boolean().optional()
 });
 
 export const subtitleSourceSchema = z.object({
@@ -61,6 +69,8 @@ export const playbackSourceSchema = z.object({
   durationMs: z.number().int().nullable(),
   resumePositionMs: z.number().int().nonnegative().nullable(),
   subtitles: z.array(subtitleSourceSchema),
+  /** Issued only when an embedded player explicitly starts playback. */
+  progressGeneration: playbackOrderSchema.shape.generation.optional(),
   mode: playbackModeSchema.optional(),
   /** Why the file is not played directly (e.g. `video-codec`, `audio-codec`, `container`). */
   reasons: z.array(z.string()).optional(),

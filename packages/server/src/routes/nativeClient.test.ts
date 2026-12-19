@@ -56,6 +56,7 @@ function stable(value: unknown, media: string): unknown {
   return JSON.parse(JSON.stringify(value, (key, field) => {
     if (['addedAt', 'createdAt', 'updatedAt'].includes(key)) return '2026-01-01T00:00:00.000Z';
     if (key === 'token' && typeof field === 'string') return 'session-token';
+    if (key === 'progressGeneration' && typeof field === 'string') return 'f4531855-5e2f-4272-92e9-45a3160c0425';
     if (['startedAt', 'finishedAt'].includes(key) && typeof field === 'string') return '2026-01-01 00:00:00';
     if (key === 'filePath' && typeof field === 'string') return field.replace(media, 'D:\\Movies').replaceAll('/', '\\');
     return field;
@@ -204,14 +205,31 @@ describe('native client endpoints', () => {
   it('describe the playback source, including side-loadable subtitles', async () => {
     const { app, db, media } = fixture();
     try {
-      const response = await app.inject({ method: 'GET', url: '/api/movies/1/playback', headers });
+      const response = await app.inject({ method: 'GET', url: '/api/movies/1/playback?startProgress=1', headers });
       expect(response.statusCode).toBe(200);
+      expect(response.headers['cache-control']).toBe('no-store');
       const source = playbackSourceSchema.parse(response.json());
+      expect(source.progressGeneration).toBeDefined();
       expect(source).toMatchObject({ kind: 'direct', streamUrl: '/api/stream/1', mimeType: 'video/x-matroska', durationMs: 6_960_000, resumePositionMs: null, autoSkipCredits: false, framePreviewUrl: '/api/movies/1/frame?' });
       expect(source.subtitles).toHaveLength(1);
       expect(source.subtitles[0]).toMatchObject({ language: 'eng', codec: 'SRT' });
       await snapshot('playback-source', source, media);
       expect(source.credits).toBeNull();
+      const refreshed = await app.inject({ method: 'GET', url: '/api/movies/1/playback', headers });
+      expect(refreshed.json().progressGeneration).toBeUndefined();
+      const order = { generation: source.progressGeneration, sequence: 1 };
+      const saved = await app.inject({ method: 'PUT', url: '/api/movies/1/progress', headers,
+        payload: { positionMs: 400_000, durationMs: 6_960_000, order } });
+      expect(saved.json()).toMatchObject({ applied: true, resumePositionMs: 400_000 });
+      const completed = await app.inject({ method: 'POST', url: '/api/movies/1/complete', headers,
+        payload: { order: { ...order, sequence: 2 } } });
+      expect(completed.json()).toMatchObject({ watched: true, resumePositionMs: null });
+      const replay = await app.inject({ method: 'GET', url: '/api/movies/1/playback?startProgress=1', headers });
+      expect(replay.json().progressGeneration).not.toBe(source.progressGeneration);
+      const staleCompletion = await app.inject({ method: 'POST', url: '/api/movies/1/complete', headers,
+        payload: { order: { ...order, sequence: 3 } } });
+      expect(staleCompletion.statusCode).toBe(409);
+      expect(staleCompletion.json().error).toBe('PLAYBACK_SUPERSEDED');
 
       const subtitle = await app.inject({ method: 'GET', url: source.subtitles[0].url });
       expect(subtitle.statusCode).toBe(200);

@@ -32,7 +32,7 @@ class PlaybackSessionTest {
     }
 
     private fun session(fake: DecoderPlayer, scope: CoroutineScope, save: suspend (Long, Long) -> Unit = { _, _ -> }): PlaybackSession =
-        PlaybackSession(fake.player, object : Player.Listener {}, ProgressReporter(fake.player, scope, scope, null, save = save), TrackMemory(fake.player, null) {})
+        PlaybackSession(fake.player, object : Player.Listener {}, ProgressReporter(fake.player, scope, scope, null) { position, duration, _ -> save(position, duration) }, TrackMemory(fake.player, null) {})
 
     @Test fun decoderAndAllListenersAreReleasedBeforeTheNextTitleStarts() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)

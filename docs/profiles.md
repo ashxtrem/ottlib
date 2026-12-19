@@ -58,6 +58,14 @@ A profile PIN is **not security**. It only keeps the lists apart. Anyone on your
 
 Both methods clear Home's PIN and the access PIN together. Neither one clears only one of them.
 
+## Playback across devices
+
+Starting a title in the current web or Android player takes over progress for that title and profile. Later saves from the session account for intentional backward seeks. A completed session cannot add its resume point back or queue the next title again. Starting the title again begins a fresh session.
+
+The web player stores the latest pending save locally for the current library and profile. It retries after reconnecting or returning to the library and shows a retry button if a save fails. The server drops saves from superseded sessions.
+
+Older players can still send progress without a generation. Those saves follow the previous arrival-order behavior and can overwrite newer progress or completion when used alongside updated players.
+
 ## Playing on a desktop
 
 Playing a movie on a desktop computer opens it in **VLC** and starts where the profile left off.
