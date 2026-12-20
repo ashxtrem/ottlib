@@ -24,18 +24,18 @@ function fixture(localMaintenanceOnly=false) {
   const app=buildApp(db,root,8081,{localMaintenanceOnly});
   cleanup.push(async()=>{await app.close();db.close();rmSync(root,{recursive:true,force:true});});
   let count=0;
-  function add(provider:string,episode?:number,filename='item'+count+'.mp4') {
+  function add(provider:string,episode?:number,filename='item'+count+'.mp4',posterFile:string|null=null) {
     const id=++count;
     const path=join(root,filename);
     writeFileSync(path,'sample');
     movies.upsertScanned({folderId:folder.id,path,filename,title:'Atlas',year:2025,size:6,mtimeMs:1,seenAt:'2026-01-01T00:00:00.000Z'});
     movies.applyMetadata(id,{source:'tmdb',providerId:provider,mediaType:episode?'tv':'movie',season:episode?1:null,
-      episode:episode ?? null,title:episode?'Atlas · S1E'+episode:'Atlas',year:2025,overview:null,posterFile:null,
+      episode:episode ?? null,title:episode?'Atlas · S1E'+episode:'Atlas',year:2025,overview:null,posterFile,
       backdropFile:null,genres:['Drama'],cast:['Amélie Test'],rating:8,runtime:60,imdbId:null});
     return id;
   }
   const get=async(url:string)=>(await app.inject({url:'/api/'+url})).json();
-  return {app,db,movies,add,get,root};
+  return {app,db,movies,add,get,root,folder};
 }
 
 describe('catalogue projection',()=>{
@@ -94,6 +94,26 @@ describe('catalogue projection',()=>{
       SELECT 1,'path'||n,n||'.mkv','Example '||n,1,1,CURRENT_TIMESTAMP FROM ids`);
     const page=await get('search?q=sunrize');
     expect(page.items).toMatchObject([{title:'Sunrise',reason:'Similar spelling'}]);
+  });
+
+  it('uses the next available episode for series art without changing the missing premiere decision',async()=>{
+    const {app,add,get,movies,folder}=fixture();
+    add('series',1,undefined,'premiere.jpg');
+    const show=async()=>(await get('catalog?kind=series')).items[0];
+    const original=(await show()).artwork.poster240;
+    expect(original).toContain('/api/artwork/1/poster/240/');
+    movies.markFolderMissing(folder.id);
+    add('series',2,undefined,'second.jpg');
+    const item=await show();
+    expect(item).toMatchObject({available:true,canPlay:false,selectedEpisode:1,posterUrl:'/media/posters/second.jpg'});
+    expect(item.artwork.poster240).toContain('/api/artwork/2/poster/240/');
+    expect(item.artwork.fallback480).toContain('/api/artwork/2/fallback/480/');
+    expect((await app.inject({url:original})).statusCode).toBe(404);
+    movies.markFolderMissing(folder.id);
+    const unavailable=await show();
+    expect(unavailable.available).toBe(false);
+    expect(unavailable.artwork).toEqual({});
+    expect((await get('catalog?kind=episode')).items.map((episode:{artwork:unknown})=>episode.artwork)).toEqual([{},{}]);
   });
 
   it('offers revisioned stills only while watched, with a local fallback',async()=>{
