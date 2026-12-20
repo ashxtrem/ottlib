@@ -43,7 +43,7 @@ export function catalog() {
     shelves: sequence(20, id => ({ id, delayMs: id === 2 ? 5000 : 0, fail: id === 3, profile: id === 4 ? 'adult' : null })),
     profiles: [{ id: 'owner', role: 'owner', protected: true }, { id: 'adult', role: 'viewer' }, { id: 'child', role: 'restricted' }],
     installations: [{ name: 'alpha', firstMovieId: 1, epoch: 1 }, { name: 'beta', firstMovieId: 1, epoch: 2 }],
-    playback: { file: '音声.mp4', introMs: [1000, 3000], creditsMs: [14000, 16000], capHeight: 1080,
+    playback: { file: '音声版.mp4', introMs: [1000, 3000], creditsMs: [14000, 16000], capHeight: 1080,
       mockedCases: ['missing-probe', 'image-subtitles', '4K-HDR', 'forced', 'SDH'] }
   };
 }

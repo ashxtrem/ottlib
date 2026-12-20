@@ -36,7 +36,7 @@ function playback() {
   const folder = join(root, 'playback');
   mkdirSync(folder);
   const source = join(folder, manifest.playback.file);
-  const subtitle = join(folder, '音声.en.srt');
+  const subtitle = join(folder, '音声版.en.srt');
   writeFileSync(subtitle, '1\n00:00:02,000 --> 00:00:04,000\nAtlas 星\n');
   run('-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=25:d=16',
     '-f', 'lavfi', '-i', 'sine=f=440:d=16:sample_rate=48000',
