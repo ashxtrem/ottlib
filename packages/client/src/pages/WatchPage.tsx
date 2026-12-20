@@ -8,6 +8,7 @@ import { usePrivate } from '../household/useHousehold';
 import type { QueueIntent, Preferences, CatalogFile } from '@ottlib/shared/catalog';
 import { useCapabilities, usePreferences } from '../catalog/useCatalog';
 import { defaults, PlayerOptions } from '../components/player/PlayerOptions';
+import { playbackDefaults } from '../utils/playbackDefaults';
 import { entry } from '../utils/queue';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { RecommendationsRow } from '../components/RecommendationsRow';
@@ -68,7 +69,6 @@ export function WatchPage() {
   const movieId = positiveInt(useParams().id) ?? 0;
   const [params] = useSearchParams();
   const {caps,scope,isPending,isError,error,refetch}=useCapabilities(true);
-  const prefs=usePreferences();
   const requested=entry(params,useLocation().state);
   const intent=caps?.features.queue===1?requested.intent:undefined;
   const shelfId=intent?requested.shelfId:positiveInt(params.get('shelf'));
@@ -90,11 +90,11 @@ export function WatchPage() {
   if(error instanceof ApiError && error.status===403)return <BlockedProfile selectedId={profileId}/>;
   if(profile && (isPending || (isError && (!caps || caps.features.protectedMedia)))) return <button className="p-6" onClick={()=>refetch()}>{isError?'Retry connection':'Connecting…'}</button>;
 
-  if(caps?.features.preferences===1 && prefs.isLoading) return <p>Loading playback preferences…</p>;
   return <div ref={setContainer} className="fixed inset-0 z-50 h-[100dvh] w-screen overflow-hidden bg-black text-white">
     {/* Up next replaces the URL: a fresh player per title, so no state (resume chip, tracks, countdown) carries over. */}
     {lookup && !file.data?<div className="p-6"><a href="/">Back home</a> · <button onClick={()=>file.refetch()}>{file.isPending?'Finding title…':'Title unavailable · Retry'}</button></div>:
-    <WatchPlayer file={file.data} intent={intent} series={series} run={run} preferences={prefs.data} key={`${scope}:${intent}:${movieId}:${shelfId ?? ''}:${profileId ?? ''}:${token ?? ''}:${replayCount}`} movieId={movieId} viewer={viewer} fromStart={replayCount > 0 || params.get('start') === '0'} onReplay={startReplay} shelfId={shelfId} screen={screen} onVideoElement={setVideo} />}
+    <PlaybackRun file={file.data} intent={intent} series={series} run={run} needsPreferences={caps?.features.preferences===1}
+      key={JSON.stringify([scope,intent,movieId,shelfId,profileId,token,replayCount,run])} movieId={movieId} viewer={viewer} fromStart={replayCount > 0 || params.get('start') === '0'} onReplay={startReplay} shelfId={shelfId} screen={screen} onVideoElement={setVideo} />}
   </div>;
 }
 
@@ -111,6 +111,19 @@ interface WatchPlayerProps {
   onReplay: () => void;
   screen: FullscreenControls;
   onVideoElement: (video: HTMLVideoElement | null) => void;
+}
+
+// The key belongs to the playback run. Refreshes must never unmount its video or start another generation.
+function PlaybackRun({needsPreferences,...props}:Omit<WatchPlayerProps,'preferences'> & {needsPreferences:boolean}) {
+  const prefs=usePreferences();
+  const [initial,setInitial]=useState<ReturnType<typeof playbackDefaults>>(null);
+  const defaults=playbackDefaults(initial,needsPreferences,prefs);
+  useEffect(()=>{
+    if(!initial && defaults)setInitial(defaults);
+  },[initial,defaults]);
+  if(!defaults)return prefs.isLoading?<p>Loading playback preferences...</p>:
+    <button className="p-6" onClick={()=>prefs.refetch()}>Reconnect to load playback preferences</button>;
+  return <WatchPlayer {...props} preferences={defaults.preferences}/>;
 }
 
 function WatchPlayer({ file,intent, series, run, preferences, movieId, shelfId, viewer, fromStart, onReplay, screen, onVideoElement }: WatchPlayerProps) {
