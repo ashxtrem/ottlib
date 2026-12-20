@@ -27,6 +27,19 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); });
 
 describe('pending playback progress', () => {
+  it('gates a new generation on every timeline peer and refreshes only after accepted retry',async ()=>{
+    const playback=await import('./pendingPlaybackProgress');
+    vi.mocked(api).mockRejectedValue(new Error('offline'));
+    for(const id of [7,11])await expect(playback.queueProgress(viewer,id,update(1,5000))).rejects.toThrow();
+    const accepted=vi.fn();
+    expect(await playback.recoverTimeline(viewer,[4,7],accepted)).toEqual([7]);
+    expect(accepted).not.toHaveBeenCalled();
+    vi.mocked(api).mockResolvedValue({applied:true});
+    expect(await playback.recoverTimeline(viewer,[4,7,7],accepted)).toEqual([]);
+    expect(accepted).toHaveBeenCalledTimes(1);
+    expect(playback.progressStatus(viewer,11)).toBe('error');
+  });
+
   it('isolates queued shelf completion across restores and rejects a superseded advancement', async () => {
     const playback = await import('./pendingPlaybackProgress');
     const original = {...viewer,scope:'installation/epoch/one'};

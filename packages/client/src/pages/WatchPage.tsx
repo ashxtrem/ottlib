@@ -4,6 +4,7 @@ import { useCapabilities, usePreferences } from '../catalog/useCatalog';
 import { defaults, PlayerOptions } from '../components/player/PlayerOptions';
 import { entry } from '../utils/queue';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { RecommendationsRow } from '../components/RecommendationsRow';
 import { BackIcon } from '../components/icons';
 import { focusRing } from '../components/interactionStyles';
 import { SubtitleDialog } from '../components/SubtitleDialog';
@@ -82,11 +83,12 @@ export function WatchPage() {
   if(caps?.features.preferences===1 && prefs.isLoading) return <p>Loading playback preferences…</p>;
   return <div ref={setContainer} className="fixed inset-0 z-50 h-[100dvh] w-screen overflow-hidden bg-black text-white">
     {/* Up next replaces the URL: a fresh player per title, so no state (resume chip, tracks, countdown) carries over. */}
-    <WatchPlayer intent={intent} series={series} run={run} preferences={prefs.data} key={`${scope}:${intent}:${movieId}:${shelfId ?? ''}:${profileId ?? ''}:${token ?? ''}:${replayCount}`} movieId={movieId} viewer={viewer} fromStart={replayCount > 0 || params.get('start') === '0'} onReplay={startReplay} shelfId={shelfId} screen={screen} onVideoElement={setVideo} />
+    <WatchPlayer fileLookup={caps?.features.fileLookup===1} intent={intent} series={series} run={run} preferences={prefs.data} key={`${scope}:${intent}:${movieId}:${shelfId ?? ''}:${profileId ?? ''}:${token ?? ''}:${replayCount}`} movieId={movieId} viewer={viewer} fromStart={replayCount > 0 || params.get('start') === '0'} onReplay={startReplay} shelfId={shelfId} screen={screen} onVideoElement={setVideo} />
   </div>;
 }
 
 interface WatchPlayerProps {
+  fileLookup:boolean;
   intent?:QueueIntent;
   series?:string;
   run:number;
@@ -100,10 +102,10 @@ interface WatchPlayerProps {
   onVideoElement: (video: HTMLVideoElement | null) => void;
 }
 
-function WatchPlayer({ intent, series, run, preferences, movieId, shelfId, viewer, fromStart, onReplay, screen, onVideoElement }: WatchPlayerProps) {
+function WatchPlayer({ fileLookup,intent, series, run, preferences, movieId, shelfId, viewer, fromStart, onReplay, screen, onVideoElement }: WatchPlayerProps) {
   const caps = useMemo(() => probeBrowserCaps(), []);
   const hlsEngine = chooseHlsEngine(caps);
-  const playback = usePlaybackSource(movieId, caps.request, viewer,intent,shelfId);
+  const playback = usePlaybackSource(movieId, caps.request, viewer,intent,shelfId,fileLookup);
   // String id: the title page's cache key (`['movie', '7']`), so the cover's backdrop and title are usually there already.
   const movie = useMovie(movieId ? String(movieId) : undefined);
   const source = playback.source;
@@ -121,9 +123,6 @@ function WatchPlayer({ intent, series, run, preferences, movieId, shelfId, viewe
   const endGuard = useMemo<EndGuard>(() => ({ durationMs: endGuardMs, lastFalseEnd }), [endGuardMs]);
   const scrub = useScrub(video, source);
   const { complete, status, retry, temporary } = usePlaybackProgress(video, { movieId, viewer, generation: playback.generation, fallbackDurationMs: source?.durationMs ?? null, shelfId, endGuard, scrubbing: scrub.scrubbingRef });
-  useEffect(() => {
-    if (playback.recoveryBlocked && status === 'saved') playback.retryRecovery();
-  }, [playback.recoveryBlocked, playback.retryRecovery, status]);
   const state = useVideoState(video, source?.durationMs ?? null, endGuard);
   const commands = usePlayerCommands(video);
   const togglePlay = state.ended ? onReplay : commands.togglePlay;
@@ -174,7 +173,7 @@ function WatchPlayer({ intent, series, run, preferences, movieId, shelfId, viewe
 
   const creditsActions = useCreditsActions(movieId, playback.patchSource);
   const credits = useCredits({
-    movieId, shelfId, intent,series,run,generation:playback.generation,blocked:options || !!problem || finder.open || menu!==null || !source,
+    movieId, shelfId, intent,series,run,generation:playback.generation,blocked:scrub.scrubbing || options || !!problem || finder.open || menu!==null || !source,
     credits: source?.credits ?? null, autoSkip: source?.autoSkipCredits ?? false,
     positionMs: creditsPositionMs, durationMs: state.durationMs, ended: state.ended, paused: state.paused,
     markedHereMs: creditsActions.markedHereMs, complete
@@ -219,6 +218,10 @@ function WatchPlayer({ intent, series, run, preferences, movieId, shelfId, viewe
             {series?'Episodes & options':'Playback options'}</button>
         </div>}
         {options && <PlayerOptions video={video} source={source} movie={movie.data} series={series} style={captions} change={setCaptions} close={()=>setOptions(false)}/>}
+        {state.ended && intent==='single' && movie.data?.mediaType==='movie' && upNext.nextKnown && !upNext.next &&
+          <div className="absolute inset-x-4 bottom-32 z-10 mx-auto max-h-[55dvh] max-w-4xl overflow-y-auto text-foreground">
+            <RecommendationsRow movieId={String(movieId)}/>
+          </div>}
         {upNext.notice && !upNext.next && <p className="absolute bottom-32 left-6 z-20 bg-black/80 p-3">{upNext.notice}</p>}
         <PlayerControls
           state={state} visible={controls.visible} fullscreen={screen.fullscreen} onBack={leave}
@@ -237,10 +240,10 @@ function WatchPlayer({ intent, series, run, preferences, movieId, shelfId, viewe
     </>}
     {playback.recoveryBlocked && <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/90 p-5">
       <div role="alert" className="max-w-md space-y-4 text-center">
-        <p>Your previous progress is still waiting to sync.</p>
+        <p>Progress for this file or another copy on the same timeline is waiting to sync.</p>
         <div className="flex flex-wrap justify-center gap-4">
           <button type="button" onClick={playback.retryRecovery} className={`rounded bg-white/15 px-3 py-2 ${focusRing}`}>Retry sync</button>
-          <button type="button" onClick={playback.discardRecovery} className={`rounded px-3 py-2 underline ${focusRing}`}>Discard save and play</button>
+          <button type="button" onClick={playback.discardRecovery} className={`rounded px-3 py-2 underline ${focusRing}`}>Discard pending timeline saves and play</button>
         </div>
       </div>
     </div>}

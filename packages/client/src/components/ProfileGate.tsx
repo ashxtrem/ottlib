@@ -1,4 +1,6 @@
-import { useEffect, type ReactNode } from 'react';
+import { QueryClientContext } from '@tanstack/react-query';
+import { refreshProgress } from '../hooks/progressRefresh';
+import { useContext,useEffect, type ReactNode } from 'react';
 import { useCurrentProfile } from '../hooks/useProfile';
 import { ProfilePicker } from './ProfilePicker';
 import { capabilitiesSchema } from '@ottlib/shared/catalog';
@@ -11,18 +13,20 @@ import { retryProgress } from '../hooks/pendingPlaybackProgress';
  * A library with one PIN-less profile answers /me with it, so the picker never shows there.
  */
 export function ProfileGate({ children }: { children: ReactNode }) {
+  const client=useContext(QueryClientContext);
   const current = useCurrentProfile();
   const profileId = current.data?.profile.id;
   const token = current.data?.token ?? null;
   useEffect(() => {
     if (profileId === undefined) return;
     const viewer = { origin: window.location.origin, profileId, token };
+    const accepted=()=>{if(client)refreshProgress(client);};
     const retry = async () => {
       try {
         const caps=capabilitiesSchema.parse(await api('/api/capabilities',{},token));
-        if(caps.profileId===profileId) await retryProgress({...viewer,scope:scopeOf(caps)});
+        if(caps.profileId===profileId) await retryProgress({...viewer,scope:scopeOf(caps)},undefined,accepted);
       } catch(e) {
-        if(e instanceof ApiError && e.status===404) await retryProgress(viewer);
+        if(e instanceof ApiError && e.status===404) await retryProgress(viewer,undefined,accepted);
       }
     };
     retry();
@@ -32,7 +36,7 @@ export function ProfileGate({ children }: { children: ReactNode }) {
       window.removeEventListener('online', retry);
       window.removeEventListener('focus', retry);
     };
-  }, [profileId, token]);
+  }, [profileId, token,client]);
   // A server without profiles (or a failed check) keeps the app usable rather than blocking it.
   if (current.data === undefined) return current.isError ? <>{children}</> : null;
   if (current.data === null) return <ProfilePicker />;

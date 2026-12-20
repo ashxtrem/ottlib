@@ -118,7 +118,10 @@ export function MovieDetailPage() {
             {canMaintain && <a href="#match-tools" className="mt-3 inline-block text-sm text-accent underline">Fix match or refresh metadata</a>}
           </MovieActionButtons>
           <Displaced id={item.id}/>
-          {next.data && <NextTitlePanel current={item} next={next.data} shelfId={shelfId} />}
+          {next.data?.target && <NextTitlePanel current={item} next={next.data.target} shelfId={shelfId}
+            decision={next.data} intent={detailed?intent:undefined}
+            recheck={async ()=>{const result=await next.refetch();return result.isError?undefined:result.data;}}/>}
+          {!next.data?.target && next.data?.gap && <p>The next episode or file is missing.</p>}
           {item.overview && <p className="max-w-3xl leading-7 text-foreground/90">{item.overview}</p>}
           <BrowseFilterChips label="Genres" values={item.genres} parameter="genre" />
         </div>

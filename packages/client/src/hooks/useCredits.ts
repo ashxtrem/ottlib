@@ -76,7 +76,7 @@ export function useCredits({ movieId, shelfId, credits, autoSkip, positionMs, du
   const buttons = creditsButtons({ ...rule, hasNext: upNext.automatic, nextKnown: upNext.nextKnown, positionMs, ended, upNextCancelled: upNext.cancelled });
 
   const skipCredits = upNext.playNow;
-  const watchCredits = useCallback(() => setWatching(true), []);
+  const watchCredits = useCallback(() => {upNext.stopCountdown();setWatching(true);}, [upNext.stopCountdown]);
 
   return { upNext, showSkip: buttons.skip, showWatch: buttons.watch, skipCredits, watchCredits };
 }

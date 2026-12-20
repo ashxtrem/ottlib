@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore, type RefObject } from 'react';
 import type { PlaybackOrder } from '@ottlib/shared';
+import { refreshProgress } from './progressRefresh';
 import { useQueryClient } from '@tanstack/react-query';
 import { temporarySave, progressStatus, queueProgress, retryProgress, subscribeProgress, type ProgressViewer, type ProgressStatus } from './pendingPlaybackProgress';
 import { isRealVideoEnd, type EndGuard } from '../utils/playbackEnd';
@@ -23,13 +24,13 @@ export function usePlaybackProgress(video: HTMLVideoElement | null, { movieId, v
   const client=useQueryClient();
   const temporary=useSyncExternalStore(subscribeProgress,()=>!!viewer && temporarySave(viewer,movieId),()=>false);
   const accepted=useCallback(()=>{
-    for(const key of ['catalog','home-rows','movies','movie','movie-next']) void client.invalidateQueries({queryKey:[key],refetchType:'none'});
+    refreshProgress(client,'none');
   },[client]);
   const guardRef = useRef(endGuard); guardRef.current = endGuard;
   const sequence = useRef(0);
   const completion = useRef<{ order?: PlaybackOrder } | null>(null);
   const order = useCallback(() => generation ? { generation, sequence: ++sequence.current } : undefined, [generation]);
-  const retry = useCallback(() => { if (viewer) void retryProgress(viewer, movieId); }, [viewer, movieId]);
+  const retry = useCallback(() => { if (viewer) void retryProgress(viewer, movieId,()=>refreshProgress(client)); }, [viewer, movieId,client]);
   const status = useSyncExternalStore(subscribeProgress, () => viewer ? progressStatus(viewer, movieId) : 'saved', () => 'saved' as const);
 
   const complete = useCallback(async () => {

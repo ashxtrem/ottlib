@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { refreshProgress } from './progressRefresh';
 import type { QueueIntent } from '@ottlib/shared/catalog';
 import { startQuery } from '../utils/queue';
 import type { PlaybackSource } from '@ottlib/shared';
 import { api } from './apiClient';
-import { discardPendingProgress, recoverProgressBeforePlayback, type ProgressViewer } from './pendingPlaybackProgress';
+import { discardPendingProgress, recoverTimeline, type ProgressViewer } from './pendingPlaybackProgress';
 import { getProfileToken } from './profileSession';
 import { startSessionKeepAlive } from '../utils/sessionKeepAlive';
 import { playbackQuery, type PlaybackCapabilities, type PlaybackSwitch } from '../utils/browserCaps';
@@ -36,7 +38,9 @@ function pingSession(url: string): Promise<unknown> {
  * GET /api/movies/:id/playback with the browser's capabilities as the query. The server may open a transcode session
  * (`sessionUrl`); it is deleted on unmount, `pagehide` and when switching to another source.
  */
-export function usePlaybackSource(movieId: number, capabilities: PlaybackCapabilities | null, viewer?: ProgressViewer, intent?: QueueIntent, shelfId?: number): PlaybackSourceState {
+export function usePlaybackSource(movieId: number, capabilities: PlaybackCapabilities | null, viewer?: ProgressViewer, intent?: QueueIntent, shelfId?: number, fileLookup=false): PlaybackSourceState {
+  const client=useQueryClient();
+  const blockedFiles=useRef<number[]>([]);
   const [change, setChange] = useState<PlaybackSwitch>({});
   const [state, setState] = useState<Omit<PlaybackSourceState, 'switchTo' | 'patchSource' | 'retryRecovery' | 'discardRecovery'>>({ source: null, error: null, loading: true, recoveryBlocked: false, generation: null });
   const generation = useRef<string | null | undefined>(undefined);
@@ -51,9 +55,18 @@ export function usePlaybackSource(movieId: number, capabilities: PlaybackCapabil
     setState({ source: null, error: null, loading: true, recoveryBlocked: false, generation: generation.current ?? null });
     const load = async () => {
       const starting = generation.current === undefined;
-      if (starting && viewer && !await recoverProgressBeforePlayback(viewer, movieId)) {
-        if (active) setState({ source: null, error: null, loading: false, recoveryBlocked: true, generation: null });
-        return;
+      if (starting && viewer) {
+        const ids=fileLookup
+          ? (await api<{peerMovieIds:number[]}>('/api/catalog/file/'+movieId,{cache:'no-store'},viewer.token)).peerMovieIds
+          : [movieId];
+        if(!active)return;
+        const blocked=await recoverTimeline(viewer,[movieId,...ids],()=>refreshProgress(client));
+        if(!active)return;
+        blockedFiles.current=blocked;
+        if(blockedFiles.current.length) {
+          setState({ source: null, error: null, loading: false, recoveryBlocked: true, generation: null });
+          return;
+        }
       }
       if (!active || (viewer && viewer.token !== getProfileToken())) return;
       const query = playbackQuery(capabilities, change);
@@ -75,7 +88,7 @@ export function usePlaybackSource(movieId: number, capabilities: PlaybackCapabil
       stopSession(session.current);
       session.current = undefined;
     };
-  }, [movieId, capabilities, change, viewer, intent, shelfId]);
+  }, [movieId, capabilities, change, viewer, intent, shelfId, fileLookup, client]);
 
   useEffect(() => {
     const onPageHide = () => { endKeepAlive(); stopSession(session.current); session.current = undefined; };
@@ -99,7 +112,9 @@ export function usePlaybackSource(movieId: number, capabilities: PlaybackCapabil
   }, []);
   const retryRecovery = useCallback(() => setChange((previous) => ({ ...previous })), []);
   const discardRecovery = useCallback(() => {
-    if (viewer && viewer.token === getProfileToken()) discardPendingProgress(viewer, movieId);
+    if (viewer && viewer.token === getProfileToken()) {
+      for(const id of blockedFiles.current)discardPendingProgress(viewer,id);
+    }
     retryRecovery();
   }, [viewer, movieId, retryRecovery]);
   return { ...state, switchTo, patchSource, retryRecovery, discardRecovery };

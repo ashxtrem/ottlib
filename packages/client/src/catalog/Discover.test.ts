@@ -1,6 +1,6 @@
 import { describe,expect,it } from 'vitest';
 import type { Capabilities, BrowseItem } from '@ottlib/shared/catalog';
-import { scopeOf,summaries } from './useCatalog';
+import { mayCache,scopeOf,summaries } from './useCatalog';
 import { rulesOf } from './Discover';
 import { playerPath,seriesPath } from './Title';
 
@@ -12,6 +12,16 @@ describe('grouped browsing',()=>{
     for(const change of [{installationId:'new'},{dataEpoch:'next'},{profileId:5},{policyRevision:'other'}])
       expect(summaries(raw,scopeOf({...caps,...change}))).toEqual([]);
     expect(summaries('{',scopeOf(caps))).toEqual([]);
+  });
+
+  it('allows offline summaries only after both PIN checks and an unrestricted media policy',()=>{
+    const open:Capabilities={installationId:'i',dataEpoch:'d',profileId:1,policyRevision:'p',
+      catalogueRevision:'c',permissions:{localOnly:true,canMaintain:false},features:{catalog:1}};
+    expect(mayCache(open,false)).toBe(true);
+    expect(mayCache(open,true)).toBe(false);
+    expect(mayCache(undefined,false)).toBe(false);
+    for(const key of ['restricted','protectedMedia','accessPin'])
+      expect(mayCache({...open,features:{[key]:1}},false)).toBe(false);
   });
 
   it('saves only validated rules, excluding temporary paging and sorting',()=>{

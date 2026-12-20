@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Movie } from '@ottlib/shared';
 import type { NextDecision } from '@ottlib/shared/catalog';
-import { entry, canAdvance, sameDecision, startQuery } from './queue';
+import { continuation, entry, canAdvance, sameDecision, startQuery } from './queue';
 import { playbackQuery } from './browserCaps';
 
 describe('intentional starts',()=>{
@@ -28,6 +28,14 @@ describe('intentional starts',()=>{
       expect(sameDecision(a,b)).toBe(false);
       expect(canAdvance(b)).toBe(false);
     }
+  });
+
+  it('preserves the resolved shelf across resume and rejects a changed context',()=>{
+    const resumed={target:{id:7} as Movie,reason:'orderedShelf',intent:'orderedShelf' as const,shelfId:6,
+      requiresConfirmation:false,gap:false,autoplay:true};
+    expect(continuation(resumed,'resume')).toEqual({intent:'orderedShelf',shelfId:6});
+    const changed={...resumed,shelfId:8};
+    expect(sameDecision(resumed,changed)).toBe(false);
   });
 
   it('forces a different source without initiating another generation',()=>{

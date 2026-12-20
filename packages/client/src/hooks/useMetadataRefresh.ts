@@ -11,6 +11,8 @@ export function useMetadataRefresh() {
   const previousStatus = useRef<MetadataRefreshStatus['status'] | undefined>(undefined);
   useEffect(() => {
     if (previousStatus.current === 'running' && status.data?.status !== 'running') {
+      void client.invalidateQueries({ queryKey: ['catalog'] });
+      void client.invalidateQueries({ queryKey: ['movie-next'] });
       void client.invalidateQueries({ queryKey: ['movies'] });
       void client.invalidateQueries({ queryKey: ['movie'] });
       void client.invalidateQueries({ queryKey: ['movie-duplicates'] });

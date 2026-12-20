@@ -12,6 +12,10 @@ export function scopeOf(c: Capabilities) {
   return JSON.stringify([c.installationId,c.dataEpoch,c.profileId,c.policyRevision]);
 }
 
+export function mayCache(c:Capabilities | null | undefined,profilePin?:boolean) {
+  return !!c && profilePin===false && !c.features.accessPin && !c.features.restricted && !c.features.protectedMedia;
+}
+
 export function useCapabilities() {
   const profile = useCurrentProfile().data;
   const query = useQuery({
@@ -22,6 +26,16 @@ export function useCapabilities() {
       try {
         const result = capabilitiesSchema.parse(await api('/api/capabilities',{signal},profile?.token));
         if(result.profileId!==profile?.profile.id) throw Error('Profile changed. Reload to continue.');
+        // Older capability responses omit accessPin. Unknown access policy
+        // permits live reads only, even on a PIN-less profile.
+        if(!result.features.accessPin) {
+          const info=await api<{authRequired:boolean}>('/api/server-info',{signal,cache:'no-store'},profile?.token)
+            .catch(()=>null);
+          if(info?.authRequired!==false)result.features.accessPin=1;
+        }
+        if(!signal.aborted && !mayCache(result,profile?.profile.hasPin)) {
+          try {localStorage.removeItem(cacheKey);} catch { /* Storage unavailable. */ }
+        }
         return result;
       } catch(e) {
         if(e instanceof ApiError && e.status===404) return null;
@@ -34,7 +48,7 @@ export function useCapabilities() {
   const caps = denied ? null : query.data;
   const scope = caps && scopeOf(caps);
   return { ...query, caps, scope, owner:profile?.profile.isOwner && caps?.permissions.canMaintain,
-    cacheable: profile?.profile.hasPin===false && !caps?.features.restricted && !caps?.features.protectedMedia, catalog:caps?.features.catalog===1 && (import.meta as ImportMeta & {env?:Record<string,string>}).env?.VITE_CATALOG !== 'off' };
+    cacheable:mayCache(caps,profile?.profile.hasPin), catalog:caps?.features.catalog===1 && (import.meta as ImportMeta & {env?:Record<string,string>}).env?.VITE_CATALOG !== 'off' };
 }
 
 type Snapshot = { path:string; time:number; data:unknown };
@@ -60,7 +74,7 @@ export function useCatalog<T>(path:string,enabled=true,persist=false) {
   const active=!!scope && catalog && enabled && caps?.features[feature]===1;
   const durable=active && persist && cacheable && !path.includes('?q=') && !path.includes('&q=');
   const query=useQuery<T>({
-    queryKey:['catalog',scope,path],enabled:active && !isError,staleTime:10_000,retry:false,
+    queryKey:['catalog',scope,path,cacheable],enabled:active && !isError,staleTime:10_000,retry:false,
     queryFn:async ({signal})=>{
       const data=await api<T>(path,{signal},profile?.token);
       if(durable && scope && !signal.aborted && profile?.token===getProfileToken()) {
@@ -73,12 +87,12 @@ export function useCatalog<T>(path:string,enabled=true,persist=false) {
       return data;
     }
   });
-  const blocked=query.error instanceof ApiError && query.error.status<500;
   const online=useSyncExternalStore(subscribe,connected,connected);
   const offline=!active || isError || query.isPaused || query.isError || !online;
+  const blocked=(offline && !cacheable) || (query.error instanceof ApiError && query.error.status<500);
   const cached=durable && scope && !blocked && offline && !query.data ? read(scope).find(x=>x.path===path) : undefined;
   return {...query,refetch:isError || !active?reconnect:query.refetch,data:active && !blocked ? query.data ?? cached?.data as T|undefined : undefined,
-    offline,updated:cached?.time ?? query.dataUpdatedAt};
+    offline,updated:blocked?0:cached?.time ?? query.dataUpdatedAt};
 }
 
 export const personal='/api/profiles/current';

@@ -32,7 +32,7 @@ export function PlayerOptions({movie,series,source,video,style,change,close}:{
 }) {
   const quality=video?.getVideoPlaybackQuality?.();
   return <Modal open onClose={close} title={movie?.title ?? 'Playback options'} maxWidthClassName="max-w-2xl">
-    <section className="space-y-4 text-foreground">
+    <section className="min-h-0 space-y-4 overflow-y-auto overscroll-contain p-5 text-foreground">
       <p>{source.mode ?? source.kind} · {source.reasons?.join(', ')} {video?.videoWidth?video.videoWidth+' × '+video.videoHeight:'Resolution unavailable'} ·
         {quality?' '+quality.droppedVideoFrames+' frames dropped':' Frame statistics unavailable'}</p>
       <p className="text-sm text-muted">The browser may hide decoder, bitrate and native track details. Only server-reported tracks appear in the menus.</p>

@@ -107,20 +107,26 @@ export function queueProgress(viewer: ProgressViewer, movieId: number, save: Sav
   return send(viewer, key, item);
 }
 
-export async function retryProgress(viewer: ProgressViewer, movieId?: number): Promise<void> {
+export async function retryProgress(viewer: ProgressViewer, movieId?: number, accepted?:()=>void): Promise<void> {
   const start = movieId === undefined ? prefix(viewer) : movieKey(viewer, movieId);
   await Promise.allSettled(keys(start).map(async (key) => {
     const item = read(key);
-    if (item) await send(viewer, key, item);
+    if (item) await send(viewer, key, item).then(accepted);
   }));
 }
 
-export async function recoverProgressBeforePlayback(viewer: ProgressViewer, movieId: number, waitMs = 2_000): Promise<boolean> {
+export async function recoverProgressBeforePlayback(viewer: ProgressViewer, movieId: number, waitMs = 2_000, accepted?:()=>void): Promise<boolean> {
   if (progressStatus(viewer, movieId) === 'saved') return true;
   let timeout: ReturnType<typeof setTimeout> | undefined;
-  await Promise.race([retryProgress(viewer, movieId), new Promise<void>((resolve) => { timeout = setTimeout(resolve, waitMs); })]);
+  await Promise.race([retryProgress(viewer, movieId, accepted), new Promise<void>((resolve) => { timeout = setTimeout(resolve, waitMs); })]);
   clearTimeout(timeout);
   return progressStatus(viewer, movieId) === 'saved';
+}
+
+export async function recoverTimeline(viewer:ProgressViewer, ids:number[], accepted:()=>void) {
+  const peers=[...new Set(ids)];
+  await Promise.all(peers.map(id=>recoverProgressBeforePlayback(viewer,id,2000,accepted)));
+  return peers.filter(id=>progressStatus(viewer,id)!=='saved');
 }
 
 export function discardPendingProgress(viewer: ProgressViewer, movieId: number): void {

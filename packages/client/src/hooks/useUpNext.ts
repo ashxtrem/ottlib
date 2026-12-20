@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { Movie } from '@ottlib/shared';
 import type { NextDecision, QueueIntent } from '@ottlib/shared/catalog';
-import { canAdvance, sameDecision } from '../utils/queue';
+import { canAdvance, continuation, sameDecision } from '../utils/queue';
 import { api } from './apiClient';
 import { heldCountdownStart, reachedStartAt, upNextPhase, type UpNextPhase } from '../utils/upNextTiming';
 
@@ -65,8 +65,14 @@ export function useUpNext({movieId,shelfId,generation,intent,series,run=0,blocke
   const automatic=canAdvance(decision) && run<2;
   const triggered=automatic && !cancelled && (ended || early);
   const hold=(early && paused) || blocked;
-  const held=useRef(false);
-  held.current=!!hold;
+  // A new countdown never inherits outstanding work from the previous one,
+  // even if a seek returns to credits before the old request comes back.
+  const epoch=useRef(0);
+  useLayoutEffect(()=>{
+    epoch.current++;
+    return ()=>{epoch.current++;};
+  },[triggered,hold,startAtMs,generation,ended]);
+  const stopCountdown=useCallback(()=>{epoch.current++;setStart(null);},[]);
   useEffect(()=>{
     const now=Date.now();
     setStart(triggered?now:null);
@@ -90,32 +96,36 @@ export function useUpNext({movieId,shelfId,generation,intent,series,run=0,blocke
     if(busy.current || aborted.current || !live.current || blocked) return;
     if(next && decision?.requiresConfirmation &&
       !confirm('Check the queue ('+decision.reason+'). Continue to '+next.title+'?'))return;
+    if(auto && (!triggered || hold))return;
+    const started=epoch.current;
+    const stale=()=>!live.current || aborted.current || (auto && epoch.current!==started);
     busy.current=true;
     try {
       if(next && decision) {
         const fresh=await read();
-        if(!live.current || aborted.current || (auto && held.current)) return;
+        if(stale()) return;
         if(!fresh || !sameDecision(decision,fresh) || (auto && !canAdvance(fresh))) {
           set(fresh);cancel();onEarlyNextFailed?.();return;
         }
       }
-      if(!live.current || aborted.current || (auto && held.current)) return;
+      if(stale()) return;
       await beforeEarlyNext?.();
-      if(!live.current || aborted.current || (auto && held.current)) return;
+      if(stale()) return;
       if(!next || !decision) {navigate('/movie/'+movieId,{replace:true});return;}
       const checked=await read();
-      if(!live.current || aborted.current || (auto && held.current)) return;
+      if(stale()) return;
       if(!checked || !sameDecision(decision,checked)) {set(checked);cancel();onEarlyNextFailed?.();return;}
-      const query=new URLSearchParams({intent:intent ?? 'single',run:String(auto?run+1:0)});
-      if(shelfId) query.set('shelf',String(shelfId));
+      const context=continuation(checked,intent ?? 'single',shelfId);
+      const query=new URLSearchParams({intent:context.intent,run:String(auto?run+1:0)});
+      if(context.shelfId) query.set('shelf',String(context.shelfId));
       if(series) query.set('series',series);
       navigate('/watch/'+next.id+'?'+query,{replace:true});
     } catch {
-      if(live.current){cancel();onEarlyNextFailed?.();}
+      if(!stale()){cancel();onEarlyNextFailed?.();}
     } finally {busy.current=false;}
-  },[blocked,next,decision,read,cancel,beforeEarlyNext,navigate,movieId,intent,run,shelfId,series,onEarlyNextFailed]);
-  useEffect(()=>{if(phase.kind==='advance' && automatic && !hold)void advance(true);},[phase.kind,automatic,hold,advance]);
+  },[triggered,hold,blocked,next,decision,read,cancel,beforeEarlyNext,navigate,movieId,intent,run,shelfId,series,onEarlyNextFailed]);
+  useEffect(()=>{if(phase.kind==='advance' && triggered && !hold)void advance(true);},[phase.kind,triggered,hold,advance]);
   const notice=!near || cancelled?null:(decision?.gap?'Episode or file missing':decision?.requiresConfirmation?'Confirm next · '+decision.reason:
     next && run>=2?'Still watching?':decision===null?'Next title unavailable':null);
-  return {next,nextKnown:decision!==undefined,phase,playNow:()=>void advance(false),cancel,cancelled,notice,automatic};
+  return {next,stopCountdown,nextKnown:decision!==undefined,phase,playNow:()=>void advance(false),cancel,cancelled,notice,automatic};
 }
