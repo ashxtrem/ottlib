@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./catalog": { "types": "./dist/catalog.d.ts", "default": "./dist/catalog.js" },
     "./subtitles": {
       "types": "./dist/subtitles.d.ts",
       "default": "./dist/subtitles.js"

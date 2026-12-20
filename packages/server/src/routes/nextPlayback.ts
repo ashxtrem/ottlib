@@ -1,3 +1,4 @@
+import { queueQuerySchema } from '@ottlib/shared/catalog';
 import type { FastifyInstance } from 'fastify';
 import { playbackOrderSchema } from '@ottlib/shared';
 import { z } from 'zod';
@@ -16,6 +17,15 @@ export function registerNextPlaybackRoutes(app: FastifyInstance, next: NextPlayb
     const { id } = paramsSchema.parse(request.params);
     const { shelfId } = querySchema.parse(request.query);
     if (!library.get(id)) return reply.code(404).send({ error: 'Movie not found' });
+    const query = z.object({decision:z.literal('details').optional(),generation:z.string().uuid().optional()}).parse(request.query);
+    if (query.decision) {
+      reply.header('Cache-Control','no-store');
+      const {intent} = queueQuerySchema.parse(request.query);
+      const context = query.generation || !intent ? progress.decisionContext(id,profileId,query.generation) : next.capture(id,profileId,intent,shelfId);
+      if (!context && query.generation) return reply.code(409).send({error:'PLAYBACK_SUPERSEDED'});
+      const decision = next.decide(id,profileId,context ?? {intent:'single'});
+      return {...decision,target:decision.target ? library.get(decision.target.id,profileId) ?? null : null};
+    }
     const movie = next.next(id, profileId, shelfId);
     return movie ? library.get(movie.id, profileId) : null;
   });

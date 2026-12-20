@@ -1,0 +1,88 @@
+import type Database from 'better-sqlite3';
+export interface Evidence {
+  id: number; edition: string; raw_filename: string; parsed_title: string; title_override: string|null;
+  metadata_title: string|null; metadata_status: string; metadata_media_type: string|null;
+  metadata_source: string|null; provider_id: string|null; imdb_id: string|null;
+  season: number|null; episode: number|null; genres_json: string; cast_json: string; collection_name: string|null;
+}
+export interface CatalogFile extends Evidence {
+  titleId: string; year: number|null; missing: number; height: number|null; hdr: string|null;
+  overview: string|null; rating: number|null; duration: number|null; poster: string|null; backdrop: string|null;
+  collection: number|null; added: string; position: number|null; watched: number; updated: string|null;
+  listed: number|null; languages: string|null; subtitles: string|null; size: number; runtime: number|null; completedAt: string|null;
+}
+const evidence = `m.id,COALESCE(c.timeline,c.edition) edition,m.raw_filename,m.parsed_title,m.title_override,m.metadata_title,m.metadata_status,
+ m.metadata_media_type,m.metadata_source,m.provider_id,m.imdb_id,m.genres_json,m.cast_json,m.collection_name`;
+
+export class CatalogRepository {
+  constructor(private readonly db: Database.Database) {}
+  transaction<T>(act: () => T) { return this.db.transaction(act)(); }
+  pending() {
+    return this.db.prepare(`SELECT ${evidence},m.season,m.episode FROM catalog_files c JOIN movies m ON m.id=c.movie_id
+      WHERE dirty=1 ORDER BY movie_id LIMIT 128`).all() as Evidence[];
+  }
+  project(id: number, title: string, season: number|null, episode: number|null, normalized: string) {
+    this.db.prepare('UPDATE catalog_files SET title_id=COALESCE(manual_title,?),season=?,episode=?,normalized=?,dirty=0 WHERE movie_id=?')
+      .run(title,season,episode,normalized,id);
+  }
+  files(profile: number) {
+    return this.db.prepare(`SELECT ${evidence},c.title_id titleId,c.season,c.episode,COALESCE(m.metadata_year,m.parsed_year) year,
+      m.missing,m.video_height height,m.hdr_format hdr,m.overview,m.rating,m.duration_ms duration,m.poster_file poster,
+      m.backdrop_file backdrop,m.collection_id collection,m.added_at added,p.position_ms position,w.watched,p.updated_at updated,
+      l.sequence listed,m.size,m.runtime,t.languages,t.subtitles,CASE WHEN w.watched THEN w.updated_at END completedAt
+      FROM catalog_files c JOIN movies m ON m.id=c.movie_id
+      LEFT JOIN movie_watch_state w ON w.movie_id=m.id AND w.profile_id=@profile
+      LEFT JOIN playback_progress p ON p.movie_id=m.id AND p.profile_id=@profile
+      LEFT JOIN profile_list_items l ON l.title_id=c.title_id AND l.profile_id=@profile
+      LEFT JOIN (SELECT movie_id,group_concat(DISTINCT CASE WHEN track_type='audio' THEN language END) languages, group_concat(DISTINCT CASE WHEN track_type='subtitle' THEN language END) subtitles FROM media_tracks GROUP BY movie_id) t ON t.movie_id=m.id
+      WHERE c.dirty=0 ORDER BY c.title_id,c.season,c.episode,m.id`).all({profile}) as CatalogFile[];
+  }
+  assign(id:number,title:string,timeline:string|null) {
+    this.db.prepare('UPDATE catalog_files SET manual_title=?,title_id=?,timeline=? WHERE movie_id=?').run(title,title,timeline,id);
+  }
+  verified(a:number,b:number) {
+    const left=this.timeline(a);
+    return Boolean(left && left===this.timeline(b));
+  }
+  editionsActive() {
+    return Boolean(this.db.prepare('SELECT 1 FROM identity_changes LIMIT 1').get());
+  }
+  timeline(id:number) {
+    return this.db.prepare('SELECT timeline FROM catalog_files WHERE movie_id=?').pluck().get(id) as string|null|undefined;
+  }
+  peers(id:number) {
+    return this.db.prepare('SELECT movie_id FROM catalog_files WHERE timeline=(SELECT timeline FROM catalog_files WHERE movie_id=?) AND movie_id<>?')
+      .pluck().all(id,id) as number[];
+  }
+  invalidate(ids:number[]) {
+    for (const id of ids) this.db.prepare('DELETE FROM playback_generations WHERE movie_id=?').run(id);
+  }
+  reconcile(a:number,b:number) {
+    // A conflict needs an explicit viewer choice. Never silently overwrite divergent watch states.
+    for (const [table,fields] of [['playback_progress','position_ms,duration_ms,shelf_id,queue_context'],['movie_watch_state','watched,shelf_id']]) {
+      const conflicting=this.db.prepare(`SELECT profile_id FROM (SELECT DISTINCT profile_id,${fields} FROM ${table}
+        WHERE movie_id IN (?,?)) GROUP BY profile_id HAVING count(*)>1`).get(a,b);
+      if (conflicting) return false;
+    }
+    for (const [from,to] of [[a,b],[b,a]]) {
+      this.db.prepare(`INSERT OR IGNORE INTO playback_progress(movie_id,profile_id,device_id,position_ms,duration_ms,updated_at,shelf_id,queue_context)
+        SELECT ?,profile_id,device_id,position_ms,duration_ms,updated_at,shelf_id,queue_context FROM playback_progress WHERE movie_id=?`).run(to,from);
+      this.db.prepare(`INSERT OR IGNORE INTO movie_watch_state(movie_id,profile_id,device_id,watched,updated_at,shelf_id)
+        SELECT ?,profile_id,device_id,watched,updated_at,shelf_id FROM movie_watch_state WHERE movie_id=?`).run(to,from);
+    }
+    return true;
+  }
+  mirror(id:number,profile:number) {
+    for (const peer of this.peers(id)) {
+      this.db.prepare('DELETE FROM playback_progress WHERE movie_id=? AND profile_id=?').run(peer,profile);
+      this.db.prepare(`INSERT INTO playback_progress(movie_id,profile_id,device_id,position_ms,duration_ms,updated_at,shelf_id,queue_context)
+        SELECT ?,profile_id,device_id,position_ms,duration_ms,updated_at,shelf_id,queue_context FROM playback_progress WHERE movie_id=? AND profile_id=?`).run(peer,id,profile);
+      this.db.prepare(`INSERT OR REPLACE INTO movie_watch_state(movie_id,profile_id,device_id,watched,updated_at,shelf_id)
+        SELECT ?,profile_id,device_id,watched,updated_at,shelf_id FROM movie_watch_state WHERE movie_id=? AND profile_id=?`).run(peer,id,profile);
+    }
+  }
+  artwork(id: number) {
+    return this.db.prepare('SELECT poster_file poster,backdrop_file backdrop FROM movies WHERE id=?').get(id) as
+      {poster:string|null; backdrop:string|null}|undefined;
+  }
+}

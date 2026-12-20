@@ -29,6 +29,16 @@ export class PlaybackProgressRepository {
     if (!this.get(movieId, profileId)) this.set(movieId, profileId, deviceId, 0, durationMs, shelfId);
   }
 
+  public saveContext(movieId: number, profileId: number, context: import('./playbackGenerationRepository.js').QueueContext, shelfId?:number) {
+    this.db.prepare('UPDATE playback_progress SET queue_context=?, shelf_id=? WHERE movie_id=? AND profile_id=?')
+      .run(JSON.stringify(context),shelfId ?? null,movieId,profileId);
+  }
+
+  public context(movieId: number, profileId: number): import('./playbackGenerationRepository.js').QueueContext | undefined {
+    const value = this.db.prepare('SELECT queue_context FROM playback_progress WHERE movie_id=? AND profile_id=?').pluck().get(movieId,profileId);
+    return typeof value === 'string' ? JSON.parse(value) : undefined;
+  }
+
   public transaction<T>(work: () => T): T { return this.db.transaction(work)(); }
 
   private setShelf(movieId: number, profileId: number, shelfId: number): void {

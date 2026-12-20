@@ -1,3 +1,4 @@
+import { ensureCatalog } from './migrations/027_catalog.js';
 import Database from 'better-sqlite3';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -78,6 +79,7 @@ export function createDatabase(appDataPath: string, options: CreateDatabaseOptio
   ensureTitleExtras(db);
   ensureLibraryFileState(db);
   db.exec(playbackGenerationsMigration);
+  ensureCatalog(db, appDataPath);
   // A library already on a newer schema (opened after a downgrade) keeps its version.
   if (readSchemaVersion(db) < SCHEMA_VERSION) writeSchemaVersion(db, SCHEMA_VERSION);
   return db;
