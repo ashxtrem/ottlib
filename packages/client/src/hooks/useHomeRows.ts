@@ -62,5 +62,3 @@ export function useHomeRows() {
   ];
   return { core, shelves, options, optional };
 }
-
-

@@ -171,4 +171,3 @@ private fun HomeRows(rows: List<HomeRow>, viewModel: HomeViewModel, onOpenMovie:
         }
     }
 }
-
