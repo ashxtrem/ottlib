@@ -11,7 +11,7 @@ export async function browse({ root, origin, requests, save }, mode, serial, avd
   const adb = async (...args) => (await promisify(execFile)(process.env.ADB || 'adb', ['-s', serial, ...args],
     { encoding: 'buffer', windowsHide: true, timeout: 30000, maxBuffer: 20000000 })).stdout;
   const shell = async (...args) => (await adb('shell', ...args)).toString().trim();
-  assert.equal((await adb('emu', 'avd', 'name')).toString().split(/\r?\n/)[0], avd);
+  assert.equal((await adb('emu', 'avd', 'name')).toString().split(/[\r\n]/)[0], avd);
   assert.equal(await shell('getprop', 'sys.boot_completed'), '1');
   const pkg = 'dev.ottlib.' + mode;
   assert.equal(await shell('pm', 'list', 'packages', '-u', pkg), '', 'Use a clean clone with no prior app data');
