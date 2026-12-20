@@ -39,9 +39,9 @@ export class CatalogFeed {
     };
     if (prefs.personalization) {
       const anchors = pool.filter(g=>g.item.watched).sort((a,b)=>(b.selected.completedAt ?? '').localeCompare(a.selected.completedAt ?? '')).slice(0,5).map(signal);
-      const frequencies = genreFrequencies(pool.map(signal));
       if (anchors.length) {
-        const scored = picks.map(g=>{
+        const frequencies = genreFrequencies(pool.map(signal));
+        const scored = picks.slice(0,512).map(g=>{
           const candidate=signal(g);
           const best=anchors.map((anchor,i)=>{
             const result=scoreCandidate(anchor,candidate,frequencies,pool.length,null);
@@ -56,12 +56,19 @@ export class CatalogFeed {
     discover('collections','Collections',pool.filter(g=>g.selected.collection!==null));
     discover('short','Short Movies',pool.filter(g=>g.item.kind==='movie' && (g.selected.runtime ?? Infinity)<=90));
     discover('hdr','4K HDR',pool.filter(g=>g.files.some(f=>f.hdr && (f.height ?? 0)>=2000)));
-    for (const filter of filters) add('filter-'+filter.id,filter.name,groups.filter(g=>matches(g,{...filter.rules,limit:12})));
-    const byMovie=new Map(groups.flatMap(g=>g.files.map(f=>[f.id,g] as const)));
-    for (const shelf of this.shelves.list().slice(0,30)) {
-      const entries=this.membership.listMovieIds(shelf.id).flatMap(id=>byMovie.get(id) ?? []);
-      add('shelf-'+shelf.id,shelf.name,[...new Set(entries)]);
-    }
+    // Optional custom rows are evaluated only if pinned in the initial viewport or opened.
+    const lazy=(id:string,title:string,load:()=>Group[])=>{
+      if (prefs.hiddenRows.includes(id)) return;
+      let entries:Group[]|undefined;
+      rows.push({id,title:title.slice(0,100),get groups(){return entries ??=load();}});
+    };
+    for (const filter of filters) lazy('filter-'+filter.id,filter.name,()=>groups.filter(g=>matches(g,{...filter.rules,limit:12})));
+    const shelves=this.shelves.list().slice(0,30);
+    let byMovie:Map<number,Group>|undefined;
+    for (const shelf of shelves) lazy('shelf-'+shelf.id,shelf.name,()=>{
+      const lookup=byMovie ??=new Map(groups.flatMap(g=>g.files.map(f=>[f.id,g] as const)));
+      return [...new Set(this.membership.listMovieIds(shelf.id).flatMap(id=>lookup.get(id) ?? []))];
+    });
     for (const genre of [...new Set(pool.flatMap(g=>g.item.genres))].sort().slice(0,20))
       discover('genre-'+Buffer.from(genre).toString('base64url').slice(0,80),genre,pool.filter(g=>g.item.genres.includes(genre)));
     const order=(r:FeedRow)=>prefs.rowOrder.includes(r.id)?prefs.rowOrder.indexOf(r.id):Infinity;

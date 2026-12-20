@@ -164,6 +164,23 @@ describe('LibraryDeletionService', () => {
     } finally { await app.close(); db.close(); }
   });
 
+  it('requires confirmed equivalent timelines for both comparison and legacy removal when enabled',async()=>{
+    const {db,paths,directory}=library(['One.mkv','Two.mkv']);
+    const app=buildApp(db,join(directory,'data'),8081,{verifiedEditions:true});
+    try {
+      const url='/api/movies/1/duplicates?comparison=details';
+      expect((await app.inject({url})).json().deletableIds).toEqual([]);
+      expect((await app.inject({method:'DELETE',url:'/api/movies/1/file'})).statusCode).toBe(409);
+      expect(paths.every(path=>existsSync(path))).toBe(true);
+      db.exec('UPDATE movies SET duration_ms=100000');
+      const revision=(await app.inject({url:'/api/catalog/review'})).json().revision;
+      const confirm=await app.inject({method:'POST',url:'/api/catalog/identity',
+        payload:{movieId:1,targetId:2,action:'timeline',expectedRevision:revision,confirmed:true}});
+      expect(confirm.statusCode).toBe(200);
+      expect((await app.inject({url})).json().deletableIds).toEqual([1,2]);
+    } finally {await app.close();db.close();}
+  });
+
   it('reports an unknown title', async () => {
     const { db, service } = library(['Arrival.2160p.mkv']);
     try { expect(await service.deleteCopy(99)).toMatchObject({ ok: false, status: 404 }); } finally { db.close(); }

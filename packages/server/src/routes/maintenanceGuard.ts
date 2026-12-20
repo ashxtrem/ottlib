@@ -5,6 +5,7 @@ import { isTrustedLoopback } from './loopback.js';
 const readMethods = new Set(['GET', 'HEAD', 'OPTIONS']);
 const maintenanceReadRoutes = new Set(['/api/movies/:id/relink']);
 const viewerWrites = new Set([
+  'POST /api/movies/:id/displaced-state',
   'PUT /api/seasons/:id/watch-state',
   'PUT /api/profiles/current/list/:id',
   'DELETE /api/profiles/current/list/:id',

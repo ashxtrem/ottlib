@@ -6,6 +6,8 @@ import {buildApp} from '../app.js';
 import {createDatabase} from '../db/db.js';
 import {FolderRepository} from '../repositories/folderRepository.js';
 import {MovieRepository} from '../repositories/movieRepository.js';
+import {MovieExtrasRepository} from '../repositories/movieExtrasRepository.js';
+import {DisplacedViewerStateRepository} from '../repositories/displacedViewerStateRepository.js';
 import {ShelfRepository} from '../repositories/shelfRepository.js';
 import {ShelfMovieRepository} from '../repositories/shelfMovieRepository.js';
 import {ProfileRepository} from '../repositories/profileRepository.js';
@@ -33,7 +35,7 @@ function fixture(localMaintenanceOnly=false) {
     return id;
   }
   const get=async(url:string)=>(await app.inject({url:'/api/'+url})).json();
-  return {app,db,movies,add,get};
+  return {app,db,movies,add,get,root};
 }
 
 describe('catalogue projection',()=>{
@@ -125,6 +127,94 @@ describe('catalogue projection',()=>{
     expect((await change('merge',initial.revision)).statusCode).toBe(409);
     expect((await change('merge',split.json().revision)).statusCode).toBe(200);
     expect((await get('catalog')).total).toBe(1);
+  });
+
+  it('archives displaced viewer data and refuses stale writes when another file replaces a path',async()=>{
+    const {add,app,db,get,movies,root}=fixture();
+    add('one');
+    const {profileId}=await get('capabilities');
+    const {progressGeneration:generation}=await get('movies/1/playback?startProgress=1&intent=single');
+    const save=(sequence:number)=>app.inject({method:'PUT',url:'/api/movies/1/progress',
+      payload:{order:{generation,sequence},positionMs:50000,durationMs:500000}});
+    expect((await save(1)).json().applied).toBe(true);
+    movies.upsertScanned({folderId:1,path:join(root,'item0.mp4'),filename:'item0.mp4',title:'Replacement',
+      year:null,size:999,mtimeMs:2,seenAt:'2026-01-02T00:00:00.000Z'});
+    expect((await save(2)).json().applied).toBe(false);
+    expect((await get('movies/1')).resumePositionMs).toBeNull();
+    const [archive]=new DisplacedViewerStateRepository(db).list(profileId,1);
+    expect(archive.positionMs).toBe(50000);
+    expect(archive.matchesOriginal).toBe(false);
+    const denied=await app.inject({method:'POST',url:'/api/movies/1/displaced-state',payload:{archiveId:archive.id,confirmed:true}});
+    expect(denied.statusCode).toBe(409);
+  });
+
+  it('retains title membership through partial enrichment, conflicting IDs and an explicit merge',async()=>{
+    const {app,db,add,get}=fixture();
+    add('one');add('one');
+    const key=(await get('catalog')).items[0].key;
+    await app.inject({method:'PUT',url:'/api/profiles/current/list/'+key});
+    db.exec("UPDATE movies SET imdb_id='tt001' WHERE id=1");
+    expect((await get('catalog')).items).toMatchObject([{key,inList:true,versionCount:2}]);
+    db.exec("UPDATE movies SET imdb_id='tt002' WHERE id=2");
+    expect((await get('catalog')).total).toBe(2);
+    const review=await get('catalog/review');
+    const merged=await app.inject({method:'POST',url:'/api/catalog/identity',payload:{
+      action:'merge',movieId:1,targetId:2,expectedRevision:review.revision,confirmed:true}});
+    expect(merged.statusCode).toBe(200);
+    expect((await get('profiles/current/list')).items).toMatchObject([{versionCount:2}]);
+  });
+
+  it('offers a deliberate alternative to an unavailable cut without transferring progress',async()=>{
+    const {app,db,add,get}=fixture();
+    add('one');add('one');
+    await app.inject({method:'PUT',url:'/api/movies/1/progress',payload:{positionMs:45000,durationMs:180000}});
+    const editionId=(await get('catalog')).items[0].editionId;
+    db.exec('UPDATE movies SET missing=1 WHERE id=1');
+    const item=(await get('catalog')).items[0];
+    expect(item).toMatchObject({movieId:null,editionId,resumePositionMs:45000,requiresConfirmation:true,canPlay:false});
+    expect((await get('titles/'+item.key+'/versions'))[0]).toMatchObject({movieId:2,resumePositionMs:null});
+  });
+
+  it('separates verified director credits from actors and respects private membership on a typo',async()=>{
+    const {add,get,db}=fixture();
+    add('one');
+    expect((await get('catalog')).items[0].metadataIncomplete).toBe(true);
+    new MovieExtrasRepository(db).applyExtras(1,{directors:['First Director'],castMembers:[],logoFile:null,collection:null,trailerKey:null});
+    expect((await get('search?group=director&q=First')).items[0]).toMatchObject({directors:['First Director'],metadataIncomplete:false});
+    expect((await get('search?group=actor&q=First')).total).toBe(0);
+    expect((await get('profiles/current/list?q=atlaa')).total).toBe(0);
+    expect((await get('search?q=atlaa')).total).toBe(1);
+  });
+
+  it('keeps manual episode splits out of next decisions and prompts for competing editions',async()=>{
+    const {app,add,get}=fixture();
+    add('one',1);add('one',2);add('one',2);
+    const url='movies/1/next?decision=details&intent=series';
+    expect(await get(url)).toMatchObject({requiresConfirmation:true,autoplay:false,reason:'edition'});
+    for (const movieId of [2,3]) {
+      const review=await get('catalog/review');
+      const split=await app.inject({method:'POST',url:'/api/catalog/identity',payload:{
+        action:'split',movieId,expectedRevision:review.revision,confirmed:true}});
+      expect(split.statusCode).toBe(200);
+    }
+    expect((await get(url)).target).toBeNull();
+  });
+
+  it('keeps the shelf revision on resume and clears it on explicit single',async()=>{
+    const {app,db,add,get}=fixture();
+    add('one');add('two');add('three');
+    const shelf=new ShelfRepository(db).create('Play all');
+    const items=new ShelfMovieRepository(db);
+    items.addMovies(shelf.id,[1,2,3]);
+    const start=async(intent:string)=>(await get('movies/1/playback?startProgress=1&intent='+intent)).progressGeneration;
+    const generation=await start('orderedShelf&shelfId='+shelf.id);
+    await app.inject({method:'PUT',url:'/api/movies/1/progress',payload:{
+      positionMs:50000,durationMs:150000,order:{generation,sequence:1}}});
+    items.replaceOrder(shelf.id,[1,3,2]);
+    const decision=async(intent:string)=>get('movies/1/next?decision=details&generation='+await start(intent));
+    expect(await decision('resume')).toMatchObject({reason:'changed',autoplay:false});
+    expect(await decision('single')).toMatchObject({target:null});
+    expect(await decision('resume')).toMatchObject({target:null});
   });
 
   it('does not queue a gap or inherit a series for single play',async()=>{

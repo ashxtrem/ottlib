@@ -3,7 +3,7 @@ export interface Evidence {
   id: number; edition: string; raw_filename: string; parsed_title: string; title_override: string|null;
   metadata_title: string|null; metadata_status: string; metadata_media_type: string|null;
   metadata_source: string|null; provider_id: string|null; imdb_id: string|null;
-  season: number|null; episode: number|null; genres_json: string; cast_json: string; collection_name: string|null;
+  season: number|null; episode: number|null; genres_json: string; cast_json: string; directors_json:string|null; collection_name: string|null;
 }
 export interface CatalogFile extends Evidence {
   titleId: string; year: number|null; missing: number; height: number|null; hdr: string|null;
@@ -12,7 +12,7 @@ export interface CatalogFile extends Evidence {
   listed: number|null; languages: string|null; subtitles: string|null; size: number; runtime: number|null; completedAt: string|null;
 }
 const evidence = `m.id,COALESCE(c.timeline,c.edition) edition,m.raw_filename,m.parsed_title,m.title_override,m.metadata_title,m.metadata_status,
- m.metadata_media_type,m.metadata_source,m.provider_id,m.imdb_id,m.genres_json,m.cast_json,m.collection_name`;
+ m.metadata_media_type,m.metadata_source,m.provider_id,m.imdb_id,m.genres_json,m.cast_json,m.directors_json,m.collection_name`;
 
 export class CatalogRepository {
   constructor(private readonly db: Database.Database) {}
@@ -37,6 +37,16 @@ export class CatalogRepository {
       LEFT JOIN (SELECT movie_id,group_concat(DISTINCT CASE WHEN track_type='audio' THEN language END) languages, group_concat(DISTINCT CASE WHEN track_type='subtitle' THEN language END) subtitles FROM media_tracks GROUP BY movie_id) t ON t.movie_id=m.id
       WHERE c.dirty=0 ORDER BY c.title_id,c.season,c.episode,m.id`).all({profile}) as CatalogFile[];
   }
+  personal(profile:number) {
+    const changes=this.db.prepare(`SELECT movie_id AS id,position_ms AS position,updated_at AS updated FROM playback_progress
+      WHERE profile_id=?`).all(profile) as {id:number;position:number;updated:string}[];
+    const watches=this.db.prepare(`SELECT movie_id AS id,watched,CASE WHEN watched THEN updated_at END completedAt
+      FROM movie_watch_state WHERE profile_id=?`).all(profile) as {id:number;watched:number;completedAt:string|null}[];
+    const list=this.db.prepare('SELECT title_id AS title,sequence FROM profile_list_items WHERE profile_id=?')
+      .all(profile) as {title:string;sequence:number}[];
+    return { progress:new Map(changes.map(row=>[row.id,row])), watches:new Map(watches.map(row=>[row.id,row])),
+      list:new Map(list.map(row=>[row.title,row.sequence])) };
+  }
   assign(id:number,title:string,timeline:string|null) {
     this.db.prepare('UPDATE catalog_files SET manual_title=?,title_id=?,timeline=? WHERE movie_id=?').run(title,title,timeline,id);
   }
@@ -44,8 +54,21 @@ export class CatalogRepository {
     const left=this.timeline(a);
     return Boolean(left && left===this.timeline(b));
   }
-  editionsActive() {
-    return Boolean(this.db.prepare('SELECT 1 FROM identity_changes LIMIT 1').get());
+  edition(id:number) {
+    return this.db.prepare('SELECT coalesce(timeline,edition) FROM catalog_files WHERE movie_id=?').pluck().get(id) as string|undefined;
+  }
+  successors(id:number,profile:number) {
+    return this.db.prepare(`SELECT n.movie_id id,n.season,n.episode,c.season currentSeason,c.episode currentEpisode,
+        coalesce(n.timeline,n.edition) edition,m.missing,p.position_ms position,w.watched
+      FROM catalog_files c JOIN catalog_files n ON n.title_id=c.title_id
+      JOIN movies m ON m.id=n.movie_id
+      LEFT JOIN playback_progress p ON p.movie_id=m.id AND p.profile_id=@profile
+      LEFT JOIN movie_watch_state w ON w.movie_id=m.id AND w.profile_id=@profile
+      WHERE c.movie_id=@id AND c.dirty=0 AND n.dirty=0 AND c.season>0 AND c.episode>0 AND n.episode>0
+        AND (n.season>c.season OR n.season=c.season AND n.episode>c.episode)
+      ORDER BY n.season,n.episode,p.position_ms>0 DESC,p.updated_at DESC,m.video_height DESC,m.id`).all({id,profile}) as {
+        id:number;season:number;episode:number;currentSeason:number;currentEpisode:number;edition:string;missing:number;position:number|null;watched:number
+      }[];
   }
   timeline(id:number) {
     return this.db.prepare('SELECT timeline FROM catalog_files WHERE movie_id=?').pluck().get(id) as string|null|undefined;

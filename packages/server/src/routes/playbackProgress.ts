@@ -13,7 +13,9 @@ export function registerPlaybackProgressRoutes(app: FastifyInstance, movies: Mov
   app.put('/api/movies/:id/progress', async (request, reply) => {
     const id = Number((request.params as any).id); const viewer = viewerOf(request);
     if (!movies.get(id)) return reply.code(404).send({ error: 'Movie not found' });
-    return progress.record(id, viewer, playbackProgressUpdateSchema.parse(request.body));
+    const update=playbackProgressUpdateSchema.parse(request.body);
+    if (update.order) await progress.prepareDecision(id,viewer.profileId,update);
+    return progress.record(id,viewer,update);
   });
   app.delete('/api/movies/:id/progress', async (request, reply) => {
     const id = Number((request.params as any).id);

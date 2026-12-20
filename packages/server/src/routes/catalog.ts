@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { CatalogIdentity } from '../services/catalogIdentity.js';
-import { identitySchema, browseQuerySchema, preferencesSchema, filterInputSchema, seasonWatchSchema } from '@ottlib/shared/catalog';
+import { recoverStateSchema, identitySchema, browseQuerySchema, preferencesSchema, filterInputSchema, seasonWatchSchema } from '@ottlib/shared/catalog';
 import { CatalogError, type CatalogService } from '../services/catalogService.js';
 import type { CatalogArtwork } from '../services/catalogArtwork.js';
 import { viewerOf } from './viewer.js';
@@ -25,6 +25,11 @@ export function registerCatalogRoutes(server:FastifyInstance,catalog:CatalogServ
     });
     app.get('/api/capabilities',async r=>catalog.capabilities(scope(r)));
     if (!enabled) return;
+    app.get('/api/movies/:id/displaced-state',async r=>identity.archived(scope(r),z.coerce.number().int().positive().parse(id(r))));
+    app.post('/api/movies/:id/displaced-state',async r=>{
+      const {archiveId}=recoverStateSchema.parse(r.body);
+      return identity.recover(scope(r),z.coerce.number().int().positive().parse(id(r)),archiveId);
+    });
     app.get('/api/catalog/review',async r=>identity.review(scope(r)));
     app.post('/api/catalog/identity',async r=>identity.apply(scope(r),identitySchema.parse(r.body)));
     app.get('/api/catalog',async r=>catalog.browse(scope(r),query(r)));

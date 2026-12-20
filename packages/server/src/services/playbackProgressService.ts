@@ -19,17 +19,19 @@ export class PlaybackProgressService {
   public async start<T>(movieId: number, profileId: number, load: () => Promise<T>, intent?: QueueIntent, shelfId?: number): Promise<{ source: T; generation: string }> {
     const generations = this.generations;
     if (!generations) throw new Error('Playback generations are unavailable');
-    const timeline = this.catalog?.timeline(movieId);
+    const timeline = this.catalog?.edition(movieId);
     const key = `${profileId}:${timeline ?? movieId}`;
     const starts = this.pendingStarts.get(key) ?? { pending: 0, issued: 0, activated: 0 };
     this.pendingStarts.set(key, starts);
     const order = ++starts.issued;
     const generation = randomUUID();
-    const context = intent && this.nextPlayback?.capture(movieId,profileId,intent,shelfId);
+
     starts.pending += 1;
     try {
+      if (intent==='series' || intent==='resume') await this.nextPlayback?.prepare();
+      const context = intent && this.nextPlayback?.capture(movieId,profileId,intent,shelfId);
       const source = await load();
-      if (order > starts.activated && this.catalog?.timeline(movieId) === timeline) {
+      if (order > starts.activated && this.catalog?.edition(movieId) === timeline) {
         this.progress.transaction(() => {
           for (const peer of this.catalog?.peers(movieId) ?? []) generations.invalidate(peer,profileId);
           generations.start(movieId, profileId, generation, context);
@@ -56,7 +58,9 @@ export class PlaybackProgressService {
 
   public decisionContext(movieId: number, profileId: number, generation?: string): QueueContext | undefined {
     if (generation && generation !== this.generations?.get(movieId,profileId)?.generation) return undefined;
-    return this.generations?.context(movieId,profileId) ?? (!generation ? this.progress.context(movieId,profileId) : undefined);
+    const existing=this.progress.context(movieId,profileId);
+    if (!generation && existing && this.progress.get(movieId,profileId)?.positionMs===0) return existing;
+    return this.generations?.context(movieId,profileId) ?? (!generation ? existing : undefined);
   }
 
   public record(movieId: number, viewer: Viewer, update: PlaybackProgressUpdate): PlaybackProgressResult {
@@ -80,6 +84,11 @@ export class PlaybackProgressService {
       this.catalog?.mirror(movieId,viewer.profileId);
       return { ...result, applied: true };
     });
+  }
+
+  public async prepareDecision(movieId:number,profile:number,update?:PlaybackProgressUpdate) {
+    if (update && !this.reachedWatchedThreshold(update)) return;
+    if (this.generations?.context(movieId,profile)?.intent==='series') await this.nextPlayback?.prepare();
   }
 
   private reachedWatchedThreshold(update: PlaybackProgressUpdate): boolean {
@@ -174,7 +183,7 @@ export class PlaybackProgressService {
       if (collectionId !== undefined) this.watches.setCollection(movieId, profileId, collectionId);
       if (next && !next.watched && !this.progress.get(next.id,profileId)) {
         this.progress.queue(next.id, profileId, deviceId, next.mediaInfo?.durationMs ?? 1, !context && next.mediaType === 'tv' ? undefined : collectionId);
-        if (context) this.progress.saveContext(next.id,profileId,{ ...context, targetId: undefined },collectionId);
+        if (context) this.progress.saveContext(next.id,profileId,{ ...context, targetId: undefined,targetEdition:undefined },collectionId);
         this.catalog?.mirror(next.id,profileId);
       }
     });

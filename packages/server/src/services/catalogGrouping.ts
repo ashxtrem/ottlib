@@ -55,13 +55,18 @@ export function summarize(files:CatalogFile[], canMaintain:boolean, episodes=fal
   const works = series ? [...groupFiles(files,episodeKey).values()] : [files];
   const watched = works.every(group=>group.some(f=>f.watched));
   const available = files.filter(f=>!f.missing);
-  const active = available.filter(f=>f.position!==null).sort(rank)[0];
+  const resume = files.filter(f=>f.position!==null).sort((a,b)=>Number(!!b.position)-Number(!!a.position) ||
+    (b.updated ?? '').localeCompare(a.updated ?? '') || rank(a,b))[0];
+  const active = resume?.missing ? available.find(f=>f.edition===resume.edition) ?? resume : resume;
   const next = series && works.find(group=>group[0].season && !group.some(f=>f.watched));
   const previous = next && works[works.indexOf(next)-1];
   const adjacent = next && (previous && previous[0].season===next[0].season
     ? previous[0].episode!+1===next[0].episode : next[0].episode===1);
   const selected = active ?? [...(next || files)].sort(rank)[0];
   const hint = kind==='unresolved' ? filenameEpisode(selected.raw_filename) : undefined;
+  const directors=[...new Set(files.flatMap(f=>f.metadata_status==='matched'
+    ? JSON.parse(f.directors_json ?? '[]') as string[] : []))].slice(0,20);
+  const missingCut=Boolean(active?.missing);
   const playable = !selected.missing && (!series || !!active || !!adjacent);
   const artworkFile = series ? first : selected;
   const avoidSpoilers = first.episode!==null && !selected.watched;
@@ -76,9 +81,10 @@ export function summarize(files:CatalogFile[], canMaintain:boolean, episodes=fal
     backdropUrl:art.backdrop?'/media/backdrops/'+encodeURIComponent(art.backdrop):null,artwork:variants(art),
     overview:avoidSpoilers?null:selected.overview?.slice(0,600) ?? null,genres:JSON.parse(selected.genres_json),rating:selected.rating,
     available:available.length>0,watched,rewatch:!!selected.watched && !!selected.position,resumePositionMs:selected.position,
-    durationMs:selected.duration,editionId:playable?selected.edition:null,movieId:playable?selected.id:null,inList:!!selected.listed,
+    durationMs:selected.duration,editionId:playable || missingCut?selected.edition:null,movieId:playable?selected.id:null,inList:!!selected.listed,
     versionCount:series?files.filter(f=>episodeKey(f)===episodeKey(selected)).length:files.length,
-    reason:kind==='unresolved'?'Incomplete metadata':series && !active && next && !adjacent?'Episode gap':null,canPlay:playable,canMaintain
+    directors,metadataIncomplete:kind==='unresolved' || directors.length===0,requiresConfirmation:missingCut || Boolean(series && !active && next && !adjacent),
+    reason:missingCut?'Resume edition unavailable':kind==='unresolved'?'Incomplete metadata':series && !active && next && !adjacent?'Episode gap':null,canPlay:playable,canMaintain
   }};
 }
 
@@ -86,15 +92,17 @@ export function matches(group:Group,q:BrowseQuery,ids?:Set<number>) {
   const {item,files}=group;
   if (q.kind && q.kind!==item.kind || q.watched!==undefined && q.watched!==item.watched ||
     q.available!==undefined && q.available!==item.available || q.inList!==undefined && q.inList!==item.inList ||
-    q.seek && normalize(item.title)<normalize(q.seek) || q.group==='director') return false;
+    q.seek && normalize(item.title)<normalize(q.seek)) return false;
   const term = normalize(q.q ?? '');
   return files.some(f=>{
     if (q.maxRuntime && (f.runtime ?? Infinity)>q.maxRuntime || q.hdr!==undefined && !!f.hdr!==q.hdr || q.year && f.year!==q.year || q.minRating!==undefined && (f.rating ?? -1)<q.minRating ||
       q.collection && f.collection!==q.collection || q.genre && !JSON.parse(f.genres_json).includes(q.genre) ||
+      q.director && (f.metadata_status!=='matched' || !JSON.parse(f.directors_json ?? '[]').includes(q.director)) ||
       q.actor && !JSON.parse(f.cast_json).includes(q.actor) || q.quality && formatResolution(f.height)!==q.quality ||
       q.audioLanguage && !f.languages?.split(',').includes(q.audioLanguage)) return false;
     if (!term) return !q.q;
     if (/^tt\d+$/.test(term)) return f.imdb_id===term;
+    if (q.group==='director') return f.metadata_status==='matched' && normalize(f.directors_json ?? '').includes(term);
     if (q.group==='actor') return normalize(f.cast_json).includes(term);
     if (q.group==='collection') return normalize(f.collection_name ?? '').includes(term);
     if (q.group==='title') return normalize(displayMovieTitle(f)).includes(term);

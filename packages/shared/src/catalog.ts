@@ -9,7 +9,7 @@ export const capabilitiesSchema = z.object({
   permissions: z.object({ localOnly: z.boolean(), canMaintain: z.boolean() }),
   features: z.record(z.number().int().positive())
 });
-export const intentSchema = z.enum(['single','series','collection','orderedShelf']);
+export const intentSchema = z.enum(['single','series','collection','orderedShelf','resume']);
 export const queueQuerySchema = z.object({ intent: intentSchema.optional(), shelfId: id.optional() })
   .refine(x => x.intent !== 'orderedShelf' || x.shelfId !== undefined);
 export const nextDecisionSchema = z.object({
@@ -22,6 +22,7 @@ export const browseItemSchema = z.object({
   overview: z.string().nullable(), genres: z.array(z.string()), rating: z.number().nullable(),
   available: z.boolean(), watched: z.boolean(), rewatch: z.boolean(), resumePositionMs: num.nullable(), durationMs: num.nullable(),
   editionId: key.nullable(), movieId: num.nullable(), inList: z.boolean(), versionCount: num,
+  directors:z.array(z.string()), metadataIncomplete:z.boolean(), requiresConfirmation:z.boolean(),
   reason: z.string().nullable(), canPlay: z.boolean(), canMaintain: z.boolean()
 });
 export const browsePageSchema = z.object({ items: z.array(browseItemSchema), nextCursor: z.string().nullable(), revision: key, total: num });
@@ -42,7 +43,7 @@ export const preferencesSchema = z.object({
 }).strict();
 const bool = z.enum(['true','false']).transform(v => v === 'true').or(z.boolean());
 export const filterSchema = z.object({
-  kind: z.enum(['movie','series','unresolved','episode']).optional(), genre: key.optional(), actor: key.optional(),
+  kind: z.enum(['movie','series','unresolved','episode']).optional(), genre: key.optional(), director:key.optional(), actor: key.optional(),
   year: id.optional(), minRating: z.coerce.number().min(0).max(10).optional(), watched: bool.optional(), available: bool.optional(),
   maxRuntime: id.max(1440).optional(), hdr: bool.optional(), audioLanguage: key.optional(), quality: key.optional(), collection: id.optional(), inList: bool.optional()
 }).strict();
@@ -53,6 +54,11 @@ export const browseQuerySchema = filterSchema.extend({
   limit: id.max(100).default(36), q: z.string().trim().max(128).optional(), seek: z.string().max(16).optional(), filterId: key.optional(),
   group: z.enum(['title','actor','episode','collection','director']).optional()
 }).strip();
+export const displacedStateSchema=z.object({
+  id:num,positionMs:num.nullable(),watched:num.nullable(),archivedAt:z.string(),matchesOriginal:z.boolean()
+});
+export const recoverStateSchema=z.object({archiveId:num.positive(),confirmed:z.literal(true)}).strict();
+export type DisplacedViewerState=z.infer<typeof displacedStateSchema>;
 export const identitySchema = z.object({
   action:z.enum(['split','merge','timeline']),movieId:id,targetId:id.optional(),expectedRevision:key,confirmed:z.literal(true)
 }).strict();

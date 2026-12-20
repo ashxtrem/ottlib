@@ -44,6 +44,7 @@ import { ShelfService } from './services/shelfService.js';
 import { MediaInfoService } from './services/mediaInfoService.js';
 import { MediaProbeService } from './services/mediaProbeService.js';
 import { PlaybackProgressService } from './services/playbackProgressService.js';
+import { DisplacedViewerStateRepository } from './repositories/displacedViewerStateRepository.js';
 import { CatalogIdentity } from './services/catalogIdentity.js';
 import { IdentityChangeRepository } from './repositories/identityChangeRepository.js';
 import { CatalogRepository } from './repositories/catalogRepository.js';
@@ -147,7 +148,7 @@ declare module 'fastify' {
 }
 
 /** Startup options and collaborators a test can replace. */
-export interface AppOverrides { sessions?: HlsSessionOpener; ffmpegAvailable?: () => Promise<boolean>; hlsSessions?: TranscodeSessionService; ffmpeg?: FfmpegLocator; findHandoff?: FindHandoff; localMaintenanceOnly?: boolean }
+export interface AppOverrides { verifiedEditions?:boolean; sessions?: HlsSessionOpener; ffmpegAvailable?: () => Promise<boolean>; hlsSessions?: TranscodeSessionService; ffmpeg?: FfmpegLocator; findHandoff?: FindHandoff; localMaintenanceOnly?: boolean }
 
 export function buildApp(db: Database.Database, appDataPath: string, port: number, overrides: AppOverrides = {}) {
   const app = Fastify({ ...requestLoggingOptions, trustProxy: false });
@@ -175,11 +176,12 @@ export function buildApp(db: Database.Database, appDataPath: string, port: numbe
   const autoSkip = new AutoSkipRepository(db); const creditsResolver = new CreditsResolver(movies, autoSkip);
   const playback = new PlaybackService(movies, (id) => pins.streamQuery(id), subtitleLibrary, undefined, planner, embeddedSubtitles, creditsResolver);
   const catalogFiles = new CatalogRepository(db);
+  const projection = new CatalogProjection(catalogFiles, new CatalogTitleRepository(db), new CatalogSearchRepository(db));
   const catalogEnabled = process.env.OTTLIB_CATALOG !== '0';
-  const sameCut = (a:number,b:number) => (!catalogFiles.editionsActive() && process.env.OTTLIB_VERIFIED_EDITIONS !== '1')
-    || catalogFiles.verified(a,b);
+  const editions = overrides.verifiedEditions ?? process.env.OTTLIB_VERIFIED_EDITIONS === '1';
+  const sameCut = (a:number,b:number) => !editions || catalogFiles.verified(a,b);
   const preferences = new ProfilePreferenceRepository(db);
-  const library = new LibraryService(movies, shelfMovies, mediaTracks); const progressRecords = new PlaybackProgressRepository(db); const nextPlayback = new NextPlaybackService(movies, shelfMovies, progressRecords, watches, preferences); const playHistory = new PlaybackHistoryService(new PlaybackHistoryRepository(db), progressRecords); const progress = new PlaybackProgressService(progressRecords, watches, nextPlayback, playHistory, new PlaybackGenerationRepository(db), catalogFiles); const shelves = new ShelfService(shelfRecords, shelfMovies, movies, library);
+  const library = new LibraryService(movies, shelfMovies, mediaTracks); const progressRecords = new PlaybackProgressRepository(db); const nextPlayback = new NextPlaybackService(movies, shelfMovies, progressRecords, watches, preferences,catalogFiles,projection); const playHistory = new PlaybackHistoryService(new PlaybackHistoryRepository(db), progressRecords); const progress = new PlaybackProgressService(progressRecords, watches, nextPlayback, playHistory, new PlaybackGenerationRepository(db), catalogFiles); const shelves = new ShelfService(shelfRecords, shelfMovies, movies, library);
   const qbittorrent = new QbittorrentClient(() => settings.get()); const qbittorrentSearch = new QbittorrentSearch(qbittorrent); const qbittorrentTorrents = new QbittorrentTorrents(qbittorrent); const torrentSearch = new TorrentSearchService(qbittorrentSearch, movies, () => qbittorrent.isConfigured(), () => releasePreferences(settings.get())); const torrentHandoff = new TorrentHandoffService(qbittorrentTorrents, qbittorrent, settings); const torrentConnection = new TorrentConnectionService(qbittorrent, qbittorrentSearch); const torrentDownloads = new TorrentDownloadService(qbittorrentTorrents, settings);
   const findHandoff = overrides.findHandoff ?? new HashlarkLink(); const find = new FindHandoffService(findHandoff, () => settings.get());
   const appVersion = readAppVersion(); const latestRelease = new LatestRelease();
@@ -188,12 +190,11 @@ export function buildApp(db: Database.Database, appDataPath: string, port: numbe
   registerAuthGuard(app, pins);
   registerMaintenanceGuard(app, overrides.localMaintenanceOnly ?? false);
   registerAuthRoutes(app, pins); registerProfileContext(app, profileSessions);
-  const projection = new CatalogProjection(catalogFiles, new CatalogTitleRepository(db), new CatalogSearchRepository(db));
   const catalog = new CatalogService(catalogFiles, new InstallationRepository(db), projection, preferences,
-    new ProfileListRepository(db), new SavedFilterRepository(db), new CatalogFeed(shelfRecords, shelfMovies), progress, catalogEnabled);
+    new ProfileListRepository(db), new SavedFilterRepository(db), new CatalogFeed(shelfRecords, shelfMovies), progress, catalogEnabled, editions);
   registerCatalogRoutes(app, catalog, new CatalogArtwork(catalogFiles, appDataPath, locate, () => hlsSessions.sessionCount() > 0),
     overrides.localMaintenanceOnly ?? false, new CatalogIdentity(catalog, profileRecords, catalogFiles,
-      new CatalogTitleRepository(db), new IdentityChangeRepository(db)), catalogEnabled);
+      new CatalogTitleRepository(db), new IdentityChangeRepository(db),new ProfileListRepository(db),new DisplacedViewerStateRepository(db)), catalogEnabled);
   registerProfileRoutes(app, new ProfileService(profileRecords, profilePins, profileSessionRecords), profileSessions, new LocalResetService(profileRecords, pins), overrides.localMaintenanceOnly);
   registerLibraryRoutes(app, movies, progress, metadata, library, new LibraryDeletionService(movies, sameCut)); registerRecommendationRoutes(app, movies, new RecommendationService(movies, new RecommendationSignalRepository(db), () => settings.get())); registerPlaybackProgressRoutes(app, movies, progress); registerNextPlaybackRoutes(app, nextPlayback, progress, library); registerShelfRoutes(app, shelves); registerHideRoutes(app, new HideService(new HideRepository(db))); registerPlayRoutes(app, movies, playHistory); registerFolderRoutes(app, new FolderService(folders, movies)); registerSettingsRoutes(app, new SettingsService(settings, scheduler, backupScheduler));
   registerCollectionRoutes(app, new CollectionService(movies, new CollectionRepository(db), posters, () => settings.get()));

@@ -8,6 +8,7 @@ export interface QueueContext {
   shelfId?: number;
   revision?: string;
   targetId?: number | null;
+  targetEdition?:string;
 }
 interface Generation {
   generation: string;

@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import type { QueueIntent, NextDecision } from '@ottlib/shared/catalog';
 import type { QueueContext } from '../repositories/playbackGenerationRepository.js';
 import type { ProfilePreferenceRepository } from '../repositories/profilePreferenceRepository.js';
-import { filenameEpisode } from '../library/filenameEpisode.js';
+import type { CatalogRepository } from '../repositories/catalogRepository.js';
+import type { CatalogProjection } from './catalogProjection.js';
 import type { Movie } from '@ottlib/shared';
 import { MovieRepository } from '../repositories/movieRepository.js';
 import { ShelfMovieRepository } from '../repositories/shelfMovieRepository.js';
@@ -11,19 +12,30 @@ import { WatchStateRepository } from '../repositories/watchStateRepository.js';
 
 /** Episode order comes from metadata; movie collection order comes from an explicitly selected shelf. */
 export class NextPlaybackService {
-  public constructor(private readonly movies: MovieRepository, private readonly shelves: ShelfMovieRepository, private readonly progress: PlaybackProgressRepository, private readonly watches: WatchStateRepository, private readonly preferences?: ProfilePreferenceRepository) {}
+  public constructor(private readonly movies: MovieRepository, private readonly shelves: ShelfMovieRepository, private readonly progress: PlaybackProgressRepository, private readonly watches: WatchStateRepository, private readonly preferences?: ProfilePreferenceRepository,
+    private readonly catalog?:CatalogRepository,private readonly projection?:CatalogProjection) {}
+
+  async prepare() { await this.projection?.drain(); }
 
   private shelfDigest(ids: number[]) {
     return createHash('sha256').update(JSON.stringify(ids)).digest('hex');
   }
 
   public capture(id: number, profile: number, intent: QueueIntent, shelfId?: number): QueueContext {
+    if (intent==='resume') {
+      const persisted=this.progress.context(id,profile);
+      if (!persisted) return {intent:'single'};
+      if (persisted.targetId!==undefined) return persisted;
+      const next=this.decide(id,profile,persisted).target;
+      return {...persisted,targetId:next?.id ?? null,targetEdition:next && this.catalog?.edition(next.id) || undefined};
+    }
     const context: QueueContext = { intent };
     if (intent === 'orderedShelf' && shelfId) {
       context.shelfId = shelfId;
       context.revision = this.shelfDigest(this.shelves.listMovieIds(shelfId));
     }
     context.targetId = this.decide(id,profile,context).target?.id ?? null;
+    if (context.targetId) context.targetEdition=this.catalog?.edition(context.targetId);
     return context;
   }
 
@@ -34,10 +46,7 @@ export class NextPlaybackService {
     let target: Movie|null = null;
     let gap = false;
     let changed = false;
-    const ambiguous = (movie:Movie) => {
-      const hint = filenameEpisode(movie.rawFilename);
-      return hint===null || Boolean(hint && (hint.episode!==movie.episode || hint.season!==movie.season));
-    };
+    let uncertain=false;
     if (context.intent === 'orderedShelf' && context.shelfId) {
       const ids = this.shelves.listMovieIds(context.shelfId);
       const index = ids.indexOf(id);
@@ -49,23 +58,28 @@ export class NextPlaybackService {
         gap = true;
       }
     } else if (context.intent === 'series') {
-      if (!current.showKey || !current.episode || !current.season || current.metadataStatus !== 'matched' ||
-          ambiguous(current)) return none;
-      target = this.next(id,profile);
-      if (target) {
-        if (target.showKey !== current.showKey || target.metadataStatus !== 'matched' || ambiguous(target)) return none;
-        gap = target.season !== current.season || target.episode !== current.episode+1;
-      }
+      const candidates=this.catalog?.successors(id,profile) ?? [];
+      const first=candidates.find(f=>!f.missing);
+      if (first) {
+        const work=candidates.filter(f=>f.season===first.season && f.episode===first.episode);
+        const resume=work.find(f=>f.position);
+        const selected=work.find(f=>!f.missing && f.edition===resume?.edition) ?? first;
+        target=this.movies.get(selected.id,profile) ?? null;
+        gap=first.currentSeason!==first.season || first.episode!==first.currentEpisode+1;
+        uncertain=work.some(f=>f.watched) || (resume ? selected.edition!==resume.edition :
+          new Set(work.map(f=>f.edition)).size>1);
+      } else if (candidates.length) gap=true;
     } else if (context.intent === 'collection' && current.collection) {
       const group = this.movies.list(profile,{collection: current.collection.id,sort:'year'});
       const index = group.findIndex(movie => movie.id === id);
       if (index >= 0) target = group.slice(index+1).find(movie => !movie.missing && (!movie.imdbId || movie.imdbId !== current.imdbId)) ?? null;
     }
     changed ||= context.targetId !== undefined && context.targetId !== (target?.id ?? null);
-    const requiresConfirmation = changed || gap || Boolean(target && (target.watched || context.intent === 'collection'));
+    if (target && context.targetEdition && context.targetEdition!==this.catalog?.edition(target.id)) changed=true;
+    const requiresConfirmation = changed || gap || uncertain || Boolean(target && (target.watched || context.intent === 'collection'));
     const prefs = this.preferences?.get(profile);
     const enabled = context.intent === 'series' ? prefs?.autoplaySeries : prefs?.autoplayShelf;
-    return { target, gap, requiresConfirmation, reason: changed ? 'changed' : gap ? 'gap' : context.intent,
+    return { target, gap, requiresConfirmation, reason: changed ? 'changed' : gap ? 'gap' : uncertain ? 'edition' : context.intent,
       autoplay: Boolean(target && !requiresConfirmation && enabled !== false) };
   }
 

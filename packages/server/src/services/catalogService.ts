@@ -22,30 +22,55 @@ const missing = ()=>new CatalogError(404,'UNAVAILABLE_TITLE');
 export const catalogFeatures = {catalog:1,queue:1,home:1,search:1,list:1,preferences:1,filters:1,artwork:1};
 
 export class CatalogService {
-  private cached?: {revision:string;groups:Group[]};
+  private cached=new Map<string,{revision:number; personal:number;groups:Group[]}>();
+  private readonly ordered=new Map<string,Group[]>();
+  private readonly feeds=new Map<string,ReturnType<CatalogFeed['rows']>>();
   constructor(private readonly files:CatalogRepository, private readonly installation:InstallationRepository,
     private readonly projection:CatalogProjection, private readonly preferences:ProfilePreferenceRepository,
     private readonly list:ProfileListRepository,private readonly filters:SavedFilterRepository,
-    private readonly feed:CatalogFeed,private readonly progress:PlaybackProgressService, private readonly enabled=true,
+    private readonly feed:CatalogFeed,private readonly progress:PlaybackProgressService, private readonly enabled=true,private readonly editions=false,
     private readonly allowed:(profileId:number,movieId:number)=>boolean = ()=>true) {}
 
   capabilities({profileId,localOnly,canMaintain}:CatalogScope):Capabilities {
-    const {installationId,dataEpoch,revision,personal}=this.installation.state(profileId);
+    const {installationId,dataEpoch,revision,personal,shelves}=this.installation.state(profileId);
     const permissions={localOnly,canMaintain};
     const policyRevision=digest([profileId,permissions]);
-    return {installationId,dataEpoch,profileId,permissions,policyRevision,features:this.enabled?catalogFeatures:{queue:1},
-      catalogueRevision:digest([installationId,dataEpoch,policyRevision,revision,personal])};
+    return {installationId,dataEpoch,profileId,permissions,policyRevision,features:{...(this.enabled?catalogFeatures:{queue:1}),...(this.editions?{editions:1}:{})},
+      catalogueRevision:digest([installationId,dataEpoch,policyRevision,revision,personal,shelves])};
   }
   private revision(scope:CatalogScope) { return this.capabilities(scope).catalogueRevision; }
 
   async prepare() { await this.projection.drain(); }
 
   groups(scope:CatalogScope) {
-    const revision=this.revision(scope);
-    if (this.cached?.revision===revision) return this.cached.groups;
+    const {revision,personal}=this.installation.state(scope.profileId);
+    const key=this.capabilities(scope).policyRevision;
+    const cached=this.cached.get(key);
+    if (cached && cached.revision===revision) {
+      if (cached.personal!==personal) {
+        const viewer=this.files.personal(scope.profileId);
+        cached.groups=cached.groups.map(group=>{
+          let changed=false;
+          const files=group.files.map(f=>{
+            const progress=viewer.progress.get(f.id);
+            const watched=viewer.watches.get(f.id);
+            const listed=viewer.list.get(f.titleId) ?? null;
+            const position=progress?.position ?? null,updated=progress?.updated ?? null,completedAt=watched?.completedAt ?? null;
+            if (listed===f.listed && position===f.position && updated===f.updated && completedAt===f.completedAt &&
+                Boolean(watched?.watched)===Boolean(f.watched)) return f;
+            changed=true;
+            return {...f,listed,position,updated,completedAt,watched:watched?.watched ?? 0};
+          });
+          return changed?summarize(files,scope.canMaintain):group;
+        });
+        cached.personal=personal;
+      }
+      return cached.groups;
+    }
     const files=this.files.files(scope.profileId).filter(f=>this.allowed(scope.profileId,f.id));
     const groups=[...groupFiles(files,f=>f.titleId).values()].map(entries=>summarize(entries,scope.canMaintain));
-    this.cached={revision,groups};
+    if (this.cached.size>=4) this.cached.delete(this.cached.keys().next().value!);
+    this.cached.set(key,{revision,personal,groups});
     return groups;
   }
   private episodes(scope:CatalogScope,groups:Group[]) {
@@ -76,6 +101,9 @@ export class CatalogService {
       if (!filter) throw missing();
       query={...query,...filter.rules};
     }
+    const cacheKey=digest([this.revision(scope),section,{...query,cursor:undefined,limit:undefined}]);
+    const ordered=this.ordered.get(cacheKey);
+    if (ordered) return this.page(scope,ordered,query,section);
     const groups=this.groups(scope);
     const pool=query.kind==='episode' || query.group==='episode'?this.episodes(scope,groups):groups;
     const ids=query.q?this.projection.searchIds(query.q):undefined;
@@ -84,7 +112,7 @@ export class CatalogService {
     if (!entries.length && term.length>=4 && term.length<=48 && !/^tt\d+$/.test(term) &&
         (!query.group || query.group==='title')) {
       for (const g of pool.slice(0,2000)) {
-        if (matches(g,{...query,q:undefined}) && nearTitle(term,normalize(g.item.title)))
+        if ((section!=='list' || g.item.inList) && matches(g,{...query,q:undefined}) && nearTitle(term,normalize(g.item.title)))
           entries.push({...g,item:{...g.item,reason:'Similar spelling'}});
         if (entries.length>=24) break;
       }
@@ -102,6 +130,10 @@ export class CatalogService {
       return normalize(a.item.title).localeCompare(normalize(b.item.title));
     };
     entries.sort((a,b)=>order(a,b)||a.item.key.localeCompare(b.item.key));
+    if (!term && entries.length<=25000) {
+      if (this.ordered.size>=6) this.ordered.delete(this.ordered.keys().next().value!);
+      this.ordered.set(cacheKey,entries);
+    }
     const page=this.page(scope,entries,query,section);
     if (term) page.items=page.items.map(item=>({...item,reason:item.reason ?? (normalize(item.title)===term?'Exact title':query.group ?? 'Metadata match')}));
     return page;
@@ -152,9 +184,17 @@ export class CatalogService {
     return this.filters.save(scope.profileId,{id:id ?? randomUUID(),name,rules});
   }
   remove(scope:CatalogScope,id:string) { this.filters.remove(scope.profileId,id); }
-  private rows(scope:CatalogScope) { return this.feed.rows(this.groups(scope),this.prefs(scope),this.saved(scope)); }
+  private rows(scope:CatalogScope) {
+    const key=this.revision(scope);
+    const rows=this.feeds.get(key);
+    if (rows) return rows;
+    const result=this.feed.rows(this.groups(scope),this.prefs(scope),this.saved(scope));
+    if (this.feeds.size>=3) this.feeds.delete(this.feeds.keys().next().value!);
+    this.feeds.set(key,result);
+    return result;
+  }
   home(scope:CatalogScope):Home {
-    const rows=this.rows(scope).map(({id,title,groups},i)=>({id,title,page:i<3?this.page(scope,groups,{limit:10},'row-'+id):null}));
+    const rows=this.rows(scope).map((row,i)=>({id:row.id,title:row.title,page:i<3?this.page(scope,row.groups,{limit:10},'row-'+row.id):null}));
     return {rows,revision:this.revision(scope),expiresAtMs:Date.now()+60000};
   }
   row(scope:CatalogScope,id:string,query:BrowseQuery) {

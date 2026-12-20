@@ -19,7 +19,7 @@ function identify(file: Evidence) {
   const source = file.metadata_source?.trim();
   const provider = file.provider_id?.trim();
   const imdb = file.imdb_id?.trim();
-  const identity = source && provider ? [source,provider,imdb || null] : imdb ? ['imdb',imdb] : null;
+  const identity = source && provider ? [source,provider] : imdb ? ['imdb',imdb] : null;
   const hint = filenameEpisode(file.raw_filename);
   if (file.metadata_status === 'matched' && identity) {
     if (file.metadata_media_type === 'movie' && hint===undefined) return { identity: JSON.stringify(['movie',identity]), season:null, episode:null };
@@ -41,8 +41,8 @@ export class CatalogProjection {
       for (const file of batch) {
         const { identity, season, episode } = identify(file);
         const title = normalize(displayMovieTitle(file));
-        this.files.project(file.id,this.titles.resolve(identity),season,episode,title);
-        this.search.index(file.id,normalize([title,file.metadata_title,file.parsed_title,file.cast_json,file.genres_json,
+        this.files.project(file.id,this.titles.resolve(identity,identity.startsWith('file:')?undefined:file.imdb_id?.trim()),season,episode,title);
+        this.search.index(file.id,normalize([title,file.metadata_title,file.parsed_title,file.cast_json,file.metadata_status==='matched'?file.directors_json:null,file.genres_json,
           file.imdb_id,file.collection_name,episode ? 's'+season+'e'+episode+' s'+String(season).padStart(2,'0')+'e'+String(episode).padStart(2,'0') : ''].join(' ')));
       }
       return batch.length === 128;
