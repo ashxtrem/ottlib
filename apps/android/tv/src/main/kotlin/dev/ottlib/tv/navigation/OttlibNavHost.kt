@@ -209,6 +209,7 @@ fun OttlibNavHost(deepLinkMovieId: MutableStateFlow<dev.ottlib.tv.LaunchTarget?>
         composable(Routes.SETTINGS) {
             if (blocked(nav, false)) return@composable
             SettingsScreen(
+                catalogNav = catalogNav,
                 onNavigate = navigateTop,
                 onOpenHidden = { nav.navigate(Routes.HIDDEN) },
                 onChangeServer = { nav.navigate(Routes.connect(autoConnect = false)) { popUpTo(nav.graph.id) { inclusive = true } } },
