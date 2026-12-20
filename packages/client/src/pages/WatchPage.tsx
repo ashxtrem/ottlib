@@ -8,6 +8,7 @@ import { usePrivate } from '../household/useHousehold';
 import type { QueueIntent, Preferences, CatalogFile } from '@ottlib/shared/catalog';
 import { useCapabilities, usePreferences } from '../catalog/useCatalog';
 import { defaults, PlayerOptions } from '../components/player/PlayerOptions';
+import { playbackDefaults } from '../utils/playbackDefaults';
 import { entry } from '../utils/queue';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { RecommendationsRow } from '../components/RecommendationsRow';
@@ -42,7 +43,7 @@ import { useTrackMemory } from '../hooks/useTrackMemory';
 import { useVideoState } from '../hooks/useVideoState';
 import { chooseHlsEngine, probeBrowserCaps, type PlaybackSwitch } from '../utils/browserCaps';
 import type { EndGuard } from '../utils/playbackEnd';
-import { playbackProblem, type PlaybackFailure } from '../utils/playbackProblem';
+import { canConvert, recoveryPosition, playbackProblem, type PlaybackFailure } from '../utils/playbackProblem';
 import { SEEK_STEP_SECONDS, VOLUME_STEP } from '../utils/playerShortcuts';
 import { audioItems, subtitleItems } from '../utils/trackMenuItems';
 
@@ -68,7 +69,6 @@ export function WatchPage() {
   const movieId = positiveInt(useParams().id) ?? 0;
   const [params] = useSearchParams();
   const {caps,scope,isPending,isError,error,refetch}=useCapabilities(true);
-  const prefs=usePreferences();
   const requested=entry(params,useLocation().state);
   const intent=caps?.features.queue===1?requested.intent:undefined;
   const shelfId=intent?requested.shelfId:positiveInt(params.get('shelf'));
@@ -90,11 +90,11 @@ export function WatchPage() {
   if(error instanceof ApiError && error.status===403)return <BlockedProfile selectedId={profileId}/>;
   if(profile && (isPending || (isError && (!caps || caps.features.protectedMedia)))) return <button className="p-6" onClick={()=>refetch()}>{isError?'Retry connection':'Connecting…'}</button>;
 
-  if(caps?.features.preferences===1 && prefs.isLoading) return <p>Loading playback preferences…</p>;
   return <div ref={setContainer} className="fixed inset-0 z-50 h-[100dvh] w-screen overflow-hidden bg-black text-white">
     {/* Up next replaces the URL: a fresh player per title, so no state (resume chip, tracks, countdown) carries over. */}
     {lookup && !file.data?<div className="p-6"><a href="/">Back home</a> · <button onClick={()=>file.refetch()}>{file.isPending?'Finding title…':'Title unavailable · Retry'}</button></div>:
-    <WatchPlayer file={file.data} intent={intent} series={series} run={run} preferences={prefs.data} key={`${scope}:${intent}:${movieId}:${shelfId ?? ''}:${profileId ?? ''}:${token ?? ''}:${replayCount}`} movieId={movieId} viewer={viewer} fromStart={replayCount > 0 || params.get('start') === '0'} onReplay={startReplay} shelfId={shelfId} screen={screen} onVideoElement={setVideo} />}
+    <PlaybackRun file={file.data} intent={intent} series={series} run={run} needsPreferences={caps?.features.preferences===1}
+      key={JSON.stringify([scope,intent,movieId,shelfId,profileId,token,replayCount,run])} movieId={movieId} viewer={viewer} fromStart={replayCount > 0 || params.get('start') === '0'} onReplay={startReplay} shelfId={shelfId} screen={screen} onVideoElement={setVideo} />}
   </div>;
 }
 
@@ -111,6 +111,19 @@ interface WatchPlayerProps {
   onReplay: () => void;
   screen: FullscreenControls;
   onVideoElement: (video: HTMLVideoElement | null) => void;
+}
+
+// The key belongs to the playback run. Refreshes must never unmount its video or start another generation.
+function PlaybackRun({needsPreferences,...props}:Omit<WatchPlayerProps,'preferences'> & {needsPreferences:boolean}) {
+  const prefs=usePreferences();
+  const [initial,setInitial]=useState<ReturnType<typeof playbackDefaults>>(null);
+  const defaults=playbackDefaults(initial,needsPreferences,prefs);
+  useEffect(()=>{
+    if(!initial && defaults)setInitial(defaults);
+  },[initial,defaults]);
+  if(!defaults)return prefs.isLoading?<p>Loading playback preferences...</p>:
+    <button className="p-6" onClick={()=>prefs.refetch()}>Reconnect to load playback preferences</button>;
+  return <WatchPlayer {...props} preferences={defaults.preferences}/>;
 }
 
 function WatchPlayer({ file,intent, series, run, preferences, movieId, shelfId, viewer, fromStart, onReplay, screen, onVideoElement }: WatchPlayerProps) {
@@ -133,10 +146,8 @@ function WatchPlayer({ file,intent, series, run, preferences, movieId, shelfId, 
   const [switchStartMs, setSwitchStartMs] = useState<number | null>(null);
   const [resumeAtMs, setResumeAtMs] = useState<number | null | undefined>(undefined);
   const leave = useLeaveWatch(movieId);
-  // Only hls sources can end falsely. The last false end's position lives as long as this player (a new movie mounts a fresh one).
-  const lastFalseEnd = useRef<number | null>(null);
   const endGuardMs = source?.kind === 'hls' ? source.durationMs ?? null : null;
-  const endGuard = useMemo<EndGuard>(() => ({ durationMs: endGuardMs, lastFalseEnd }), [endGuardMs]);
+  const endGuard = useMemo<EndGuard>(() => ({ durationMs: endGuardMs }), [endGuardMs]);
   const scrub = useScrub(video, source);
   useActivity(video,movieId,features?.history===1?playback.generation:null,viewer?.token ?? null);
   const { complete, status, retry, temporary } = usePlaybackProgress(video, { movieId, viewer, generation: playback.generation, fallbackDurationMs: source?.durationMs ?? null, shelfId, endGuard, scrubbing: scrub.scrubbingRef });
@@ -155,14 +166,14 @@ function WatchPlayer({ file,intent, series, run, preferences, movieId, shelfId, 
   const problem = playbackProblem(playback.error, source, failure);
   const startMs = switchStartMs ?? (fromStart ? 0 : source?.resumePositionMs ?? null);
 
-  const lastPosition=useRef(0);
+  const lastPosition=useRef<number|null>(null);
   if(state.positionMs>0)lastPosition.current=state.positionMs;
   const { switchTo } = playback;
   const reopen = useCallback((change: Omit<PlaybackSwitch, 'startMs'>) => {
-    const positionMs = video && video.readyState > 0 ? video.currentTime * 1000 : lastPosition.current || (switchStartMs ?? source?.resumePositionMs ?? 0);
+    const positionMs = recoveryPosition(video,lastPosition.current,startMs);
     setSwitchStartMs(positionMs);
     switchTo({ ...change, startMs: positionMs });
-  }, [video, switchStartMs, source?.resumePositionMs, switchTo]);
+  }, [video, startMs, switchTo]);
   useEffect(()=>{
     if(!source || !playback.expiresAtMs || !video || state.paused || state.ended)return;
     // Reopening mounts an autoplaying surface. Recheck the live element if pause races the timer.
@@ -179,13 +190,13 @@ function WatchPlayer({ file,intent, series, run, preferences, movieId, shelfId, 
   // showing the error. Bound the retry even when a damaged stream briefly resumes.
   const reopenedAfterFailure = useRef(false);
   const attempted=useRef(false);
+  const conversionSupported=hlsEngine!=='none' && caps.request.video.includes('h264') && caps.request.audio.includes('aac');
   const recover=useCallback(()=>{
-    if(!source || source.mode==='transcode' || attempted.current || hlsEngine==='none' ||
-      !caps.request.video.includes('h264') || !caps.request.audio.includes('aac'))return false;
+    if(!source || !canConvert(source,attempted.current,conversionSupported))return false;
     attempted.current=true;
     reopen({audioOrder:source.audioOrder,burnSubtitleOrder:source.burnSubtitleOrder,forceVideoTranscode:true});
     return true;
-  },[source,hlsEngine,caps,reopen]);
+  },[source,conversionSupported,reopen]);
   const onPlaybackError = useCallback((reason: PlaybackFailure) => {
     if(reason==='media' && (video?.error?.code===3 || video?.error?.code===4) && recover())return;
     if (reason === 'media' && !attempted.current && source?.kind === 'hls' && !reopenedAfterFailure.current) {
@@ -230,7 +241,7 @@ function WatchPlayer({ file,intent, series, run, preferences, movieId, shelfId, 
       setFailure(null);
       if(source)reopen({audioOrder:source.audioOrder,burnSubtitleOrder:source.burnSubtitleOrder});
       else playback.retryRecovery();
-    }} onConvert={source && !attempted.current && source.mode!=='transcode' && hlsEngine!=='none' && caps.request.video.includes('h264') && caps.request.audio.includes('aac')?recover:undefined}/> : <>
+    }} onConvert={canConvert(source,attempted.current,conversionSupported)?recover:undefined}/> : <>
       {source && <VideoSurface source={source} hlsEngine={hlsEngine} startMs={startMs} textTracks={tracks.readyTracks} onVideoElement={handleVideo} onPlaybackError={onPlaybackError} endGuard={endGuard} pictureMode={picture.mode} cueClearance={cueClearance} />}
       {/* Same slot with or without a source, so the cover isn't remounted when the source arrives. */}
       <StartCover title={movie.data?.title ?? null} backdropUrl={protectedMedia?null:movie.data?.backdropUrl ?? null} source={source ?? null} startMs={startMs} firstFrame={state.firstFrame && Boolean(source)} />
