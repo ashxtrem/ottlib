@@ -59,6 +59,12 @@ fun PlayerSurface(
     player: ExoPlayer,
     title: String,
     controls: PlayerControls,
+    controller: dev.ottlib.core.player.PlaybackController,
+    onExternal: () -> Unit,
+    captions: dev.ottlib.core.data.CaptionStyle,
+    burnedIn: Boolean,
+    onStyle: (dev.ottlib.core.data.CaptionStyle) -> Unit,
+    episodes: (@Composable (() -> Unit) -> Unit)? = null,
     pictureMode: PictureMode,
     pictureArea: PictureArea?,
     keysEnabled: Boolean,
@@ -75,6 +81,10 @@ fun PlayerSurface(
 ) {
     var playerView by remember { mutableStateOf<PlayerView?>(null) }
     var picture by remember { mutableStateOf<PictureModeController?>(null) }
+    MatchDisplay(player, controls.matchRate && keysEnabled)
+    val unified = controls.unified
+    val focus = remember { ControlFocus() }
+    var menu by remember { mutableStateOf<Menu?>(null) }
     var controlsVisible by remember { mutableStateOf(false) }
     var panelOpen by remember { mutableStateOf(false) }
     var subtitlesOpen by remember { mutableStateOf(false) }
@@ -83,7 +93,8 @@ fun PlayerSurface(
     val creditsFocus = remember { FocusRequester() }
     val creditsState by credits.state.collectAsStateWithLifecycle()
     var pillFocused by remember { mutableStateOf(false) }
-    val anyPanelOpen = panelOpen || subtitlesOpen || creditsOpen
+    val childOpen = panelOpen || subtitlesOpen || creditsOpen
+    val anyPanelOpen = childOpen || menu != null
     var scrubState by remember { mutableStateOf<ScrubState?>(null) }
     val pillVisible = (creditsState.showSkip || (creditsState.counting && upNext != null)) && !anyPanelOpen && scrubState == null
     val subtitleState by subtitles.uiState.collectAsStateWithLifecycle()
@@ -103,16 +114,17 @@ fun PlayerSurface(
             onScrubbing = { active ->
                 credits.scrubbing(active)
                 // Pausing would bring the controls up over the scrub bar.
-                playerView?.controllerAutoShow = !active
+                if (!unified) playerView?.controllerAutoShow = !active
                 if (active) {
                     hint = null
-                    playerView?.hideController()
+                    if (unified) controlsVisible = false else playerView?.hideController()
                 }
             },
             onClosed = { fromTimeline ->
                 frame = null
                 // Opened from the timeline: the controls come back with focus where it was.
-                if (fromTimeline) playerView?.run {
+                if (fromTimeline && unified) controlsVisible = true
+                else if (fromTimeline) playerView?.run {
                     showController()
                     post { findViewById<View>(androidx.media3.ui.R.id.exo_progress)?.requestFocus() }
                 }
@@ -122,7 +134,7 @@ fun PlayerSurface(
     val remoteKeys = remember(player, seeker) {
         RemoteKeys(player, seeker) {
             playerView?.run {
-                hideController()
+                if (!unified) hideController()
                 clearFocus() // release focus held by the video view or a control button, so the panel can take it
             }
             panelOpen = true
@@ -141,9 +153,14 @@ fun PlayerSurface(
             if (event.keyCode !in PILL_PASS_THROUGH_KEYS) return@InterceptKeys false
             view.requestFocus()
         }
-        remoteKeys.handle(event, view, enabled = keysEnabled && !anyPanelOpen)
+        if (unified) {
+            if (controlsVisible && event.action == android.view.KeyEvent.ACTION_DOWN) focus.interaction++
+            remoteKeys.handle(event, view, keysEnabled && !anyPanelOpen, controlsVisible, focus.timeline,
+                show = { focus.current = Control.Play; controlsVisible = true },
+                hide = { controlsVisible = false })
+        } else remoteKeys.handle(event, view, enabled = keysEnabled && !anyPanelOpen)
     }
-    BackHandler(enabled = controlsVisible && !anyPanelOpen) { playerView?.hideController() }
+    BackHandler(enabled = controlsVisible && !anyPanelOpen) { if (unified) controlsVisible = false else playerView?.hideController() }
     // Back dismisses the pill once for this title (on the countdown it means "Watch credits").
     BackHandler(enabled = pillVisible && !controlsVisible) { if (creditsState.counting) credits.watchCredits() else credits.dismiss() }
     // When the pill goes (skipped, dismissed, credits over), focus returns to the player surface.
@@ -167,19 +184,19 @@ fun PlayerSurface(
             modifier = Modifier.fillMaxSize(),
             factory = { context ->
                 PlayerView(context).apply {
+                    useController = !unified
                     this.player = player
-                    useController = true
                     controllerShowTimeoutMs = 4_000
                     setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                     setShowSubtitleButton(true)
                     setShowNextButton(false)
                     setShowPreviousButton(false)
                     keepScreenOn = true
-                    isFocusable = true
-                    setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visibility -> controlsVisible = visibility == View.VISIBLE })
+                    isFocusable = !unified
+                    if (!unified) setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visibility -> controlsVisible = visibility == View.VISIBLE })
                     playerView = this
                     picture = PictureModeController(this, player)
-                    post { requestFocus() }
+                    if (!unified) post { requestFocus() }
                 }
             },
             onRelease = { view ->
@@ -189,10 +206,35 @@ fun PlayerSurface(
                 playerView = null
             },
         )
-        AnimatedVisibility(visible = controlsVisible, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopStart)) {
+        if (unified) {
+            LaunchedEffect(playerView, captions, burnedIn) {
+                if (!burnedIn) playerView?.subtitleView?.apply {
+                    setApplyEmbeddedStyles(false)
+                    setFractionalTextSize(.0533f * captions.size / 100f)
+                    setBottomPaddingFraction(captions.lift / 100f)
+                    setStyle(androidx.media3.ui.CaptionStyleCompat(
+                        android.graphics.Color.WHITE,
+                        if (captions.background) android.graphics.Color.BLACK else android.graphics.Color.TRANSPARENT,
+                        android.graphics.Color.TRANSPARENT, androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_OUTLINE,
+                        android.graphics.Color.BLACK, null,
+                    ))
+                }
+            }
+            if (controlsVisible && !childOpen && scrubState == null && keysEnabled) {
+                UnifiedControls(listOfNotNull(title, controls.episode).joinToString("  ·  "), controller, focus, menu,
+                    onMenu = { menu = it },
+                    onPicture = { panelOpen = true },
+                    onDownload = { onFindSubtitles(); subtitlesOpen = true },
+                    onCredits = { creditsOpen = true },
+                    onExternal = onExternal,
+                    onHide = { controlsVisible = false },
+                    captions = captions, burnedIn = burnedIn, onStyle = onStyle, episodes = episodes)
+            }
+        }
+        AnimatedVisibility(visible = !unified && controlsVisible, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopStart)) {
             Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = Color.White, modifier = Modifier.padding(40.dp))
         }
-        if (controlsVisible && !anyPanelOpen) {
+        if (!unified && controlsVisible && !anyPanelOpen) {
             val holdControls = Modifier.onFocusChanged { playerView?.controllerShowTimeoutMs = if (it.isFocused) 0 else 4_000 }
             Row(Modifier.align(Alignment.TopEnd).padding(40.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(onClick = { playerView?.clearFocus(); creditsOpen = true }, modifier = Modifier.focusRequester(creditsFocus).then(holdControls)) { Text("Credits") }
@@ -219,8 +261,10 @@ fun PlayerSurface(
                 onAutoSkip = credits::chooseAutoSkip,
                 onDismiss = {
                     creditsOpen = false
-                    playerView?.showController()
-                    playerView?.post { creditsFocus.tryRequestFocus() }
+                    if (!unified) {
+                        playerView?.showController()
+                        playerView?.post { creditsFocus.tryRequestFocus() }
+                    }
                 },
                 modifier = Modifier.align(Alignment.CenterEnd),
             )
@@ -228,8 +272,10 @@ fun PlayerSurface(
         if (subtitlesOpen) {
             SubtitlePanel(subtitleState, subtitles, onRetry = onFindSubtitles, onDismiss = {
                 subtitlesOpen = false
-                playerView?.showController()
-                playerView?.post { subtitleFocus.tryRequestFocus() }
+                if (!unified) {
+                    playerView?.showController()
+                    playerView?.post { subtitleFocus.tryRequestFocus() }
+                }
             }, modifier = Modifier.align(Alignment.CenterEnd))
         }
         // Not focusable, like the seek hint: the PlayerView keeps focus and RemoteKeys drives the scrub.
@@ -241,7 +287,7 @@ fun PlayerSurface(
                 hint = null
             }
         }
-        if (showPictureHint && !anyPanelOpen) {
+        if (showPictureHint && !anyPanelOpen && (!unified || !controlsVisible)) {
             OverlayText("Hold OK for picture options", Modifier.align(Alignment.BottomStart).padding(40.dp), small = true)
             LaunchedEffect(Unit) {
                 delay(PICTURE_HINT_VISIBLE_MS)

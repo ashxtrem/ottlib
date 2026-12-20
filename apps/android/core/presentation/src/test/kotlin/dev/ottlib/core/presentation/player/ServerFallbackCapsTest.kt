@@ -7,10 +7,23 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ServerFallbackCapsTest {
+    @Test fun sameStatusDifferentConversionFailures() {
+        val busy = dev.ottlib.core.network.ApiException(503, "Wait", "TRANSCODE_BUSY")
+        val missing = dev.ottlib.core.network.ApiException(503, "FFmpeg is unavailable", "PLAYBACK_UNAVAILABLE")
+        assertEquals(true, conversionFailure(busy).contains("busy"))
+        assertEquals("FFmpeg is unavailable", conversionFailure(missing))
+    }
+
+    @Test fun lostAckOnReplayDoesNotStopFreshProgress() {
+        assertEquals(SaveStatus.Replaced, progressStatus(applied = false, replay = true))
+        assertEquals(SaveStatus.Applied, progressStatus(applied = true, replay = false))
+        assertEquals(SaveStatus.Superseded, progressStatus(applied = false, replay = false))
+    }
+
     @Test
     fun unsupportedAudioAsksForTheVideoAsItIsWithAac() {
         assertEquals(
-            PlaybackRequest(video = listOf("h264", "hevc", "av1", "vp9"), audio = listOf("aac"), hdr = true, startMs = 61_000),
+            PlaybackRequest(video = listOf("h264", "hevc", "av1", "vp9"), hdr = true, startMs = 61_000),
             serverFallbackRequest(PlaybackProblem.UnsupportedAudio("no DTS"), 61_000),
         )
     }
@@ -18,7 +31,7 @@ class ServerFallbackCapsTest {
     @Test
     fun aFailedAudioOutputKeepsTheVideoAndSwapsOnlyTheAudio() {
         assertEquals(
-            PlaybackRequest(video = listOf("h264", "hevc", "av1", "vp9"), audio = listOf("aac"), hdr = true, startMs = 7_000),
+            PlaybackRequest(video = listOf("h264", "hevc", "av1", "vp9"), hdr = true, startMs = 7_000),
             serverFallbackRequest(PlaybackProblem.Error("no audio output", audioOutput = true), 7_000),
         )
     }

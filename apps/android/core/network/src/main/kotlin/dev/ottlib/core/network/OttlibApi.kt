@@ -201,6 +201,27 @@ class OttlibApi(
         val target = (if (viewer == null) resolve(sessionUrl) else resolve(sessionUrl, viewer))?.toHttpUrlOrNull() ?: return
         client.newCall(Request.Builder().url(target).tag(WatchViewer::class.java, viewer).delete().build()).awaitBody()
     }
+    /** A 202 response is extraction status, not a playable text track. */
+    suspend fun awaitEmbeddedSubtitle(path: String, viewer: WatchViewer) {
+        val target = url(path, viewer)
+        require(target.scheme == viewer.origin.scheme && target.host == viewer.origin.host && target.port == viewer.origin.port)
+        val request = Request.Builder().url(target).tag(WatchViewer::class.java, viewer).head().build()
+        repeat(12) {
+            check(viewer == watchViewer()) { "Viewer changed" }
+            val wait = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                client.newCall(request).execute().use { response ->
+                    when (response.code) {
+                        200 -> null
+                        202 -> (response.header("Retry-After")?.toLongOrNull() ?: 1L).coerceIn(1, 5)
+                        else -> throw ApiException(response.code, "Embedded captions could not be extracted.")
+                    }
+                }
+            } ?: return
+            kotlinx.coroutines.delay(wait * 1000)
+        }
+        throw ApiException(202, "Captions are still extracting. Try again shortly.")
+    }
+
     suspend fun subtitleOptions(): SubtitleOptions = get(url("/api/subtitles/options"))
     suspend fun searchSubtitles(id: Long, search: SubtitleSearch): SubtitleSearchResponse =
         send("POST", url("/api/movies/$id/subtitles/search"), subtitleRequestJson.encodeToString(SubtitleSearch.serializer(), search))
@@ -240,6 +261,11 @@ class OttlibApi(
         return send<PlaybackProgressResult>("PUT", viewer.origin.resolve("/api/movies/$id/progress")!!, payload, viewer)
             .also { if (it.applied && it.watched) watched(viewer, id, true, it.resumePositionMs) }
     }
+    suspend fun refreshWatchState(id: Long, viewer: WatchViewer) {
+        val current = movie(id, viewer)
+        watched(viewer, id, current.watched, current.resumePositionMs)
+    }
+
     suspend fun clearProgress(id: Long, viewer: WatchViewer = requireWatchViewer()) {
         check(viewer == watchViewer())
         val request = Request.Builder().url(url("/api/movies/$id/progress", viewer))

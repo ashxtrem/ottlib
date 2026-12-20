@@ -37,6 +37,16 @@ class MediaItemsTest {
     }
 
     @Test
+    fun attachesOnlyTheReadyEmbeddedTrackWithItsGrant() {
+        val ready = subtitle("/api/movies/1/subtitles/embedded/2.vtt?key=grant")
+        val other = subtitle("/api/movies/1/subtitles/embedded/3.vtt")
+        val item = source("hls", "/p.m3u8", listOf(ready, other)).toMediaItem(1, "Film", resolve).withExtractedText(ready, resolve)
+        val selected = requireNotNull(item.localConfiguration).subtitleConfigurations.single()
+        assertEquals("http://server${ready.url}", selected.uri.toString())
+        assertEquals(MimeTypes.TEXT_VTT, selected.mimeType)
+    }
+
+    @Test
     fun keepsSubtitlesTheNewItemDoesNotCarry() {
         val previous = source("direct", "/api/stream/1", listOf(subtitle("/a.srt"), subtitle("/found.srt"))).toMediaItem(1, "Film", resolve)
         val next = source("hls", "/p.m3u8", listOf(subtitle("/a.srt"))).toMediaItem(1, "Film", resolve).withSubtitlesFrom(previous)

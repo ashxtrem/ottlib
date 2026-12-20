@@ -30,7 +30,21 @@ fun MediaItem.withSubtitlesFrom(previous: MediaItem?): MediaItem {
     return if (kept.isEmpty()) this else buildUpon().setSubtitleConfigurations(own + kept).build()
 }
 
-/** Embedded text subtitles answer 202 + JSON while the server extracts them, so they can't be side-loaded. */
+/** Only attach the selected, successfully probed WebVTT. Unprobed endpoints may still return JSON. */
+fun MediaItem.withExtractedText(track: SubtitleSource, resolve: (String) -> String): MediaItem {
+    val configuration = MediaItem.SubtitleConfiguration.Builder(Uri.parse(resolve(track.url)))
+        .setId(track.url.substringBefore('?'))
+        .setMimeType(MimeTypes.TEXT_VTT)
+        .setLanguage(track.language)
+        .setLabel(track.title ?: track.language?.let(::languageName) ?: "Embedded captions")
+        .setRoleFlags(if (track.isHearingImpaired) C.ROLE_FLAG_DESCRIBES_MUSIC_AND_SOUND else 0)
+        .setSelectionFlags(if (track.isForced) C.SELECTION_FLAG_FORCED else 0)
+        .build()
+    val others = localConfiguration?.subtitleConfigurations.orEmpty().filter { it.id != configuration.id }
+    return buildUpon().setSubtitleConfigurations(others + configuration).build()
+}
+
+
 private const val EMBEDDED_SUBTITLE_PATH = "/subtitles/embedded/"
 
 internal fun SubtitleSource.toConfiguration(resolve: (String) -> String): MediaItem.SubtitleConfiguration? {
@@ -41,6 +55,7 @@ internal fun SubtitleSource.toConfiguration(resolve: (String) -> String): MediaI
         .setMimeType(mimeType)
         .setLanguage(language)
         .setLabel("${title ?: language?.let(::languageName) ?: "Subtitles"} $EXTERNAL_SUBTITLE_SUFFIX")
+        .setRoleFlags(if (isHearingImpaired) C.ROLE_FLAG_DESCRIBES_MUSIC_AND_SOUND else 0)
         .setSelectionFlags(if (isForced) C.SELECTION_FLAG_FORCED else 0)
         .build()
 }

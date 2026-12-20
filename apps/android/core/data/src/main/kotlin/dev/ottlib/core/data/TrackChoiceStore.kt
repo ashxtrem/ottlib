@@ -11,12 +11,20 @@ import kotlinx.serialization.json.jsonObject
 
 /** Audio/subtitle choices remembered per title on this TV. */
 class TrackChoiceStore(private val context: Context) {
-    private val key = stringPreferencesKey("track_choices")
+    private fun key(scope: String) = stringPreferencesKey("track_choices/$scope")
+    private fun series(scope: String, show: String) = stringPreferencesKey("series_tracks/${scope.length}/$scope/$show")
 
-    suspend fun get(movieId: Long): TrackChoice? = TrackChoices.decode(context.ottlibPreferences.data.first()[key])[movieId]
+    suspend fun get(movieId: Long, scope: String, show: String?): TrackChoice? {
+        val preferences = context.ottlibPreferences.data.first()
+        val exact = TrackChoices.decode(preferences[key(scope)])[movieId]
+        val inherited = show?.let { preferences[series(scope, it)] }?.let { TrackChoices.decode(it)[0L] }
+        return exact ?: inherited
+    }
 
-    suspend fun set(movieId: Long, choice: TrackChoice) {
+    suspend fun set(movieId: Long, choice: TrackChoice, scope: String, show: String?) {
+        val key = key(scope)
         context.ottlibPreferences.edit { preferences ->
+            if (show != null) preferences[series(scope, show)] = TrackChoices.encode(mapOf(0L to choice))
             preferences[key] = TrackChoices.encode(TrackChoices.update(TrackChoices.decode(preferences[key]), movieId, choice))
         }
     }
@@ -24,6 +32,16 @@ class TrackChoiceStore(private val context: Context) {
 
 /** Storage format for [TrackChoiceStore]: a JSON object keyed by movie id, most recently used last, capped. */
 internal object TrackChoices {
+    // Consuming the old key in the same edit prevents later profile switches claiming it.
+    fun migrate(preferences: androidx.datastore.preferences.core.MutablePreferences, scope: String?) {
+        val stored = preferences.remove(stringPreferencesKey("track_choices")) ?: return
+        if (scope == null) return
+        val key = stringPreferencesKey("track_choices/$scope")
+        val merged = decode(stored)
+        for ((movieId, choice) in decode(preferences[key])) update(merged, movieId, choice)
+        preferences[key] = encode(merged)
+    }
+
     const val MAX_ENTRIES = 300
     private val json = Json { ignoreUnknownKeys = true }
 

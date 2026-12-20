@@ -54,7 +54,6 @@ class AppContainer(context: Context, val continueWatching: ContinueWatchingPubli
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     val deviceIdentity = DeviceIdentity(context)
-    val playbackPreferences = PlaybackPreferences(context)
     val pictureModes = PictureModeStore(context)
     val trackChoices = TrackChoiceStore(context)
     val hiddenTitles = HiddenTitleStore(context)
@@ -97,6 +96,16 @@ class AppContainer(context: Context, val continueWatching: ContinueWatchingPubli
         { withContext(Dispatchers.IO) { progressPublisher.clear() } },
     )
 
+    private fun playbackOwner(): dev.ottlib.core.presentation.player.PlaybackOwner? {
+        val viewer = api.watchViewer() ?: return null
+        val scope = RecentSearchScope.of(viewer.origin, profileSession.state.value) ?: return null
+        return dev.ottlib.core.presentation.player.PlaybackOwner(viewer, "${viewer.origin.scheme}://$scope")
+    }
+    val playbackPreferences = PlaybackPreferences(context) { playbackOwner()?.scope }
+    val recovery = dev.ottlib.core.presentation.player.PlaybackRecovery(
+        api, dev.ottlib.core.data.PendingPlaybackStore(context), appScope, ::playbackOwner,
+    )
+
     val activeViewer: Flow<WatchViewer?> = combine(connection.activeServer, profileSession.state) { _, _ -> api.watchViewer() }
         .distinctUntilChanged()
 
@@ -105,6 +114,10 @@ class AppContainer(context: Context, val continueWatching: ContinueWatchingPubli
         .distinctUntilChanged()
 
     init {
+        appScope.launch {
+            combine(connection.activeServer, profileSession.state) { _, _ -> playbackOwner() }
+                .distinctUntilChanged().collectLatest { recovery.reconnect() }
+        }
         appScope.launch {
             combine(activeViewer, permissionRevision) { viewer, revision -> viewer to revision }
                 .collectLatest { (viewer, revision) ->

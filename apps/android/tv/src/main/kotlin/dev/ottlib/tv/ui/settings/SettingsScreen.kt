@@ -43,6 +43,8 @@ private enum class SettingsDialog { Audio, Subtitles, SkipBack, SkipForward, Pic
 fun SettingsScreen(onNavigate: (TopDestination) -> Unit, onOpenHidden: () -> Unit, onChangeServer: () -> Unit) {
     val container = appContainer()
     val viewModel = viewModel { SettingsViewModel(container.connection, container.playbackPreferences, container.api, container.deviceIdentity) }
+    val pending by container.recovery.pending.collectAsStateWithLifecycle()
+    val diskError by container.recovery.storageError.collectAsStateWithLifecycle()
     val server by viewModel.server.collectAsStateWithLifecycle()
     val playback by viewModel.playback.collectAsStateWithLifecycle()
     val languages by viewModel.languageOptions.collectAsStateWithLifecycle()
@@ -84,6 +86,25 @@ fun SettingsScreen(onNavigate: (TopDestination) -> Unit, onOpenHidden: () -> Uni
             )
 
             SectionTitle("Playback")
+            ListItem(selected = false, onClick = { viewModel.unifiedControls(!playback.unifiedControls) },
+                headlineContent = { Text("Unified player controls") },
+                trailingContent = { Text(if (playback.unifiedControls) "On" else "Off") })
+            ListItem(selected = false, onClick = { viewModel.matchFrameRate(!playback.matchFrameRate) },
+                headlineContent = { Text("Match display refresh rate") },
+                supportingContent = { Text("The screen may briefly go black as playback starts or stops.") },
+                trailingContent = { Text(if (playback.matchFrameRate) "On" else "Off") })
+            ListItem(selected = false, onClick = { viewModel.autoRecover(!playback.autoRecover) },
+                headlineContent = { Text("Try server conversion once after a decoder failure") },
+                trailingContent = { Text(if (playback.autoRecover) "On" else "Off") })
+            if (diskError) Text("Cannot store progress reliably. Check device storage.")
+            if (pending.isNotEmpty() || diskError) {
+                androidx.tv.material3.Button(onClick = container.recovery::retry) { Text("Retry pending saves (${pending.size})") }
+                pending.forEach { row ->
+                    androidx.tv.material3.Button(onClick = { container.recovery.discard(row) }) {
+                        Text("Discard ${if (row.complete) "completion" else "progress"} for title #${row.movieId}")
+                    }
+                }
+            }
             ListItem(
                 selected = false,
                 onClick = { dialog = SettingsDialog.Audio },
@@ -103,7 +124,7 @@ fun SettingsScreen(onNavigate: (TopDestination) -> Unit, onOpenHidden: () -> Uni
                 supportingContent = {
                     Text(
                         if (playback.languagesFollowLastChoice) "Changing audio or subtitles during playback also updates the languages above"
-                        else "Track changes are remembered for that title only",
+                        else "Track changes are remembered for this title and its series",
                     )
                 },
                 trailingContent = { Text(if (playback.languagesFollowLastChoice) "On" else "Off", color = if (playback.languagesFollowLastChoice) OttlibColors.Accent else OttlibColors.Muted) },

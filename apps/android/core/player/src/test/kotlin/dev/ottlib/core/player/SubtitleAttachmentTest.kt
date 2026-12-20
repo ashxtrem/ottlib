@@ -9,6 +9,9 @@ import androidx.media3.common.TrackGroup
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.Tracks
 import dev.ottlib.core.model.SubtitleSource
+import dev.ottlib.core.model.TrackChoice
+import dev.ottlib.core.model.TrackIdentity
+import org.junit.Assert.assertNull
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -63,6 +66,27 @@ class SubtitleAttachmentTest {
     }
     private val subtitle = SubtitleSource("/api/movies/1/subtitles/1000001", "en", "SRT", "English release", false, false)
     private val resolve = { path: String -> "https://server$path" }
+
+    @Test fun episodeWithoutSubtitlesDoesNotCarryEmbeddedSeriesPreferenceIntoRecovery() {
+        val fake = FakePlayer()
+        val previousEpisode = TrackChoice(subtitle = TrackIdentity(language = "en", codec = "SRT"))
+        val memory = TrackMemory(fake.player, previousEpisode) {}
+        memory.onTracksChanged(fake.tracks)
+        val recovery = memory.sourceChanged()
+        assertNull(recovery.subtitle)
+        assertEquals("hi", recovery.audio?.language)
+    }
+
+    @Test fun decoderFailureKeepsLastConfirmedCaptionWhenTracksDisappear() {
+        val fake = FakePlayer()
+        val format = Format.Builder().setLanguage("fr").setSampleMimeType(MimeTypes.TEXT_VTT).build()
+        val group = Tracks.Group(TrackGroup("embedded", format), false, intArrayOf(C.FORMAT_HANDLED), booleanArrayOf(true))
+        val memory = TrackMemory(fake.player, null) {}
+        memory.onTracksChanged(Tracks(fake.tracks.groups + group))
+        fake.tracks = Tracks.EMPTY
+        memory.onTracksChanged(fake.tracks)
+        assertEquals("fr", memory.sourceChanged().subtitle?.language)
+    }
 
     @Test fun restoresPositionPausedStateAndAudioWhileSelectingTheExactNewSubtitle() = runBlocking {
         val fake = FakePlayer()
