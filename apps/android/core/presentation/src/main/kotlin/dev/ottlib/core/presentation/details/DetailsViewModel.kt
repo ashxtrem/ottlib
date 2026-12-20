@@ -103,7 +103,7 @@ class DetailsViewModel(
             if (fresh is LoadState.Loaded || state.value !is LoadState.Loaded) state.value = fresh
             if (fresh is LoadState.Loaded) {
                 launch { loadCollection(fresh.value.collection != null) }
-                otherCopies.value = try { api.duplicates(movieId).size } catch (error: CancellationException) { throw error } catch (_: Exception) { 0 }
+                otherCopies.value = try { api.comparison(movieId).movies.size } catch (error: CancellationException) { throw error } catch (_: Exception) { 0 }
                 next.value = try { sequence.next(fresh.value) }
                 catch (error: CancellationException) { throw error }
                 catch (_: Exception) { null }

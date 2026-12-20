@@ -25,6 +25,9 @@ fun PosterRow(
     modifier: Modifier = Modifier,
     onFocused: (PosterItem) -> Unit = {},
     itemModifier: @Composable (PosterItem) -> Modifier = { Modifier },
+    wide: Boolean = false,
+    backdrop: (suspend (Long) -> String?)? = null,
+    initialId: Long? = null,
     horizontalPadding: Dp = ScreenPadding,
 ) {
     Column(modifier) {
@@ -34,13 +37,20 @@ fun PosterRow(
             color = OttlibColors.Foreground,
             modifier = Modifier.padding(start = horizontalPadding, bottom = 12.dp),
         )
+        val scroll = androidx.compose.foundation.lazy.rememberLazyListState(
+            initialFirstVisibleItemIndex = items.indexOfFirst { it.id == initialId }.coerceAtLeast(0),
+        )
         LazyRow(
+            state = scroll,
             modifier = Modifier.focusRestorer(),
             contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             items(items, key = { it.id }) { item ->
-                PosterCard(item, onClick = { onOpen(item) }, onFocused = { onFocused(item) }, modifier = itemModifier(item))
+                val image = if (wide && backdrop != null) androidx.compose.runtime.produceState<String?>(null, item.id) {
+                    value = backdrop(item.id)
+                }.value else item.backdropUrl
+                PosterCard(item.copy(backdropUrl = image), wide = wide, width = if (wide) 248.dp else PosterWidth, onClick = { onOpen(item) }, onFocused = { onFocused(item) }, modifier = itemModifier(item))
             }
         }
     }

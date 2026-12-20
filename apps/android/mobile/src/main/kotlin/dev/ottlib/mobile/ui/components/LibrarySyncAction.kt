@@ -25,6 +25,7 @@ import dev.ottlib.core.presentation.sync.SyncState
  */
 @Composable
 fun LibrarySyncAction() {
+    if (!appContainer().canMaintain.collectAsStateWithLifecycle().value) return
     val sync = appContainer().librarySync
     val state by sync.state.collectAsStateWithLifecycle()
     val syncing = state is SyncState.Running

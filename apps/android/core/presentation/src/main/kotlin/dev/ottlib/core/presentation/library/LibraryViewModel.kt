@@ -42,6 +42,7 @@ data class LibraryUiState(
     val loading: Boolean = true,
     val error: String? = null,
     val nextCursor: String? = null,
+    val paused: Boolean = false,
     val genres: List<String> = emptyList(),
 )
 
@@ -54,9 +55,11 @@ class LibraryViewModel(
     viewerChanges: Flow<WatchViewer?> = emptyFlow(),
 ) : ViewModel() {
     private val state = MutableStateFlow(LibraryUiState(filters = preset?.applyTo(LibraryFilters()) ?: LibraryFilters()))
+    private val hidden = hiddenKeys.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
     /** [state] minus titles hidden on this device; paging still follows the unfiltered [state]. */
-    val uiState: StateFlow<LibraryUiState> = combine(state, hiddenKeys) { current, hidden -> current.copy(items = current.items.withoutHidden(hidden)) }
+    val uiState: StateFlow<LibraryUiState> = combine(state, hidden) { current, hidden -> current.copy(items = current.items.withoutHidden(hidden)) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, state.value)
+    private val window = dev.ottlib.core.presentation.CursorWindow()
     private var page: Job? = null
     private var viewer = api.watchViewer()
     private var firstPageRevision = 0L
@@ -124,22 +127,30 @@ class LibraryViewModel(
     }
 
     fun reload() {
+        window.reset()
         page?.cancel()
         viewer = api.watchViewer()
         requestRevisions.clear()
-        state.update { it.copy(items = emptyList(), total = null, nextCursor = null, error = null) }
+        state.update { it.copy(items = emptyList(), total = null, nextCursor = null, error = null, paused = false) }
         fetch(cursor = null)
     }
 
     /** Called as focus nears the end of the loaded items. */
     fun loadMore() {
         val current = state.value
-        if (current.loading || current.nextCursor == null) return
+        if (current.loading || current.error != null || current.paused || current.nextCursor == null) return
+        if (viewer == api.watchViewer()) fetch(current.nextCursor) else reload()
+    }
+
+    fun retry() {
+        val current = state.value
+        if (current.loading || (current.error == null && !current.paused)) return
+        window.resume()
         if (viewer == api.watchViewer()) fetch(current.nextCursor) else reload()
     }
 
     private fun fetch(cursor: String?) {
-        state.update { it.copy(loading = true) }
+        state.update { it.copy(loading = true, error = null, paused = false) }
         val filters = state.value.filters
         val requestedViewer = viewer
         val query = MovieQuery(
@@ -158,13 +169,16 @@ class LibraryViewModel(
             try {
                 val result = api.movies(query, requestedViewer)
                 if (requestedViewer != api.watchViewer()) return@launch
+                val hasVisibleItems = result.items.any { dev.ottlib.core.model.hideKeyOf(it.id, it.showKey) !in hidden.value }
+                check(window.accept(result.nextCursor, hasVisibleItems)) { "The server repeated a page. Retry to refresh it." }
                 val edits = api.watchedEdits.value.takeIf { it.viewer == requestedViewer }
                 val posters = result.items.map { item ->
                     requestRevisions[item.id] = revision
                     item.toPosterItem { path -> api.resolve(path, requestedViewer) }
                         .withEdits(edits, revision)
                 }
-                state.update { it.copy(items = it.items + posters, total = result.total, nextCursor = result.nextCursor, loading = false) }
+                state.update { it.copy(items = (it.items + posters).distinctBy { item -> item.id }, total = result.total, paused = window.paused && result.nextCursor != null, nextCursor = result.nextCursor, loading = false) }
+                if (!hasVisibleItems) loadMore()
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {

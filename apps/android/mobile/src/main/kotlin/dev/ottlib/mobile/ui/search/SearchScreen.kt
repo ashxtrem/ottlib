@@ -1,5 +1,6 @@
 package dev.ottlib.mobile.ui.search
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,9 +50,12 @@ fun SearchScreen(onOpenMovie: (Long) -> Unit) {
     val container = appContainer()
     val viewModel = viewModel { SearchViewModel(container.api, container.hiddenTitles.keys, container.recentSearches, container.recentSearchScope) }
     val text by viewModel.text.collectAsStateWithLifecycle()
+    val paging by viewModel.paging.collectAsStateWithLifecycle()
     val results by viewModel.results.collectAsStateWithLifecycle()
     val recents by viewModel.recents.collectAsStateWithLifecycle()
-    val findAvailable by container.findLauncher.available.collectAsStateWithLifecycle()
+    val handoff by container.findLauncher.available.collectAsStateWithLifecycle()
+    val canMaintain by container.canMaintain.collectAsStateWithLifecycle()
+    val findAvailable = handoff && canMaintain
     val keyboard = LocalSoftwareKeyboardController.current
     val gutter = windowWidth().gutter
     val field = remember { FocusRequester() }
@@ -71,6 +75,11 @@ fun SearchScreen(onOpenMovie: (Long) -> Unit) {
                 keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = gutter, vertical = 8.dp).focusRequester(field),
             )
+            if (paging.error != null || paging.paused) {
+                androidx.compose.material3.OutlinedButton(onClick = viewModel::retry, modifier = Modifier.padding(horizontal = 24.dp)) {
+                    androidx.compose.material3.Text(paging.error?.let { "Retry · $it" } ?: stringResource(dev.ottlib.mobile.R.string.browse_hidden_load_more))
+                }
+            }
             when (val current = results) {
                 null -> if (recents.isEmpty()) EmptyMessage("Type part of a title.")
                 else RecentSearches(
@@ -81,8 +90,10 @@ fun SearchScreen(onOpenMovie: (Long) -> Unit) {
                 )
                 LoadState.Loading -> LoadingMessage(text = "Searching…")
                 is LoadState.Failed -> EmptyMessage(current.message)
-                is LoadState.Loaded -> if (current.value.isEmpty()) NoMatch(text.trim(), findAvailable, onFind = { container.findLauncher.find(text.trim()) })
-                else PosterGrid(current.value, onOpen = { container.playbackSequence.select(current.value.map { item -> item.id }); onOpenMovie(it.id) })
+                is LoadState.Loaded -> if (current.value.isEmpty() && paging.hiddenOnly) {
+                    EmptyMessage(if (paging.busy) "Searching…" else stringResource(dev.ottlib.mobile.R.string.browse_hidden_match))
+                } else if (current.value.isEmpty()) NoMatch(text.trim(), findAvailable, onFind = { container.findLauncher.find(text.trim()) })
+                else PosterGrid(current.value, onNearEnd = viewModel::loadMore, onOpen = { container.playbackSequence.select(current.value.map { item -> item.id }); onOpenMovie(it.id) })
             }
         }
     }

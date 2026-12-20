@@ -7,6 +7,11 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -29,9 +34,24 @@ fun PosterGrid(
     focusRequester: FocusRequester? = null,
 ) {
     val targetId = focusItemId?.takeIf { id -> items.any { it.id == id } } ?: items.firstOrNull()?.id
+    val grid = rememberLazyGridState()
+    val first = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
+    androidx.activity.compose.BackHandler(enabled = grid.firstVisibleItemIndex > 0) {
+        scope.launch { grid.scrollToItem(0); withFrameNanos { }; first.tryRequestFocus() }
+    }
+    LaunchedEffect(Unit) {
+        if (focusItemId != null && focusRequester != null) {
+            val index = items.indexOfFirst { it.id == targetId }.coerceAtLeast(0)
+            withFrameNanos { }
+            if (grid.layoutInfo.visibleItemsInfo.none { it.index == index }) grid.scrollToItem(index)
+            withFrameNanos { }
+            focusRequester.tryRequestFocus()
+        }
+    }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(PosterWidth),
-        state = rememberLazyGridState(),
+        state = grid,
         modifier = modifier.focusRestorer(),
         contentPadding = PaddingValues(start = ScreenPadding, end = ScreenPadding, top = 16.dp, bottom = 48.dp),
         horizontalArrangement = Arrangement.spacedBy(20.dp),
@@ -45,7 +65,8 @@ fun PosterGrid(
                     onFocused(item)
                     if (index >= items.size - 14) onNearEnd()
                 },
-                modifier = if (focusRequester != null && item.id == targetId) Modifier.focusRequester(focusRequester) else Modifier,
+                modifier = (if (index == 0) Modifier.focusRequester(first) else Modifier)
+                    .then(if (focusRequester != null && item.id == targetId) Modifier.focusRequester(focusRequester) else Modifier),
             )
         }
     }

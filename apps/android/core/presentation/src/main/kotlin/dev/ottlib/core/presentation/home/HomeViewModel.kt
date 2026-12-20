@@ -16,8 +16,6 @@ import dev.ottlib.core.presentation.sync.SyncOutcome
 import dev.ottlib.core.presentation.toPosterItem
 import dev.ottlib.core.presentation.userMessage
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,16 +31,18 @@ import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.sync.withPermit
 
 data class HomeRow(val key: String, val title: String, val items: List<PosterItem>)
 
 /** Which poster had focus, so returning from a movie puts focus back where the user was. */
-data class FocusTarget(val rowKey: String, val itemId: Long)
+data class FocusTarget(val rowKey: String, val itemId: Long, val rowIndex: Int = 0, val itemIndex: Int = 0)
 
 private data class HomeRows(
     val viewer: WatchViewer?,
     val load: LoadState<List<HomeRow>> = LoadState.Loading,
     val revision: Long = 0,
+    val continueReady: Boolean = false,
 )
 
 private data class HeroKey(val viewer: WatchViewer, val id: Long)
@@ -54,6 +54,7 @@ class HomeViewModel(
     sync: LibrarySync,
     hiddenKeys: Flow<Set<String>> = flowOf(emptySet()),
     viewerChanges: Flow<WatchViewer?> = emptyFlow(),
+    pickedHero: Boolean = true,
 ) : ViewModel() {
     private val state = MutableStateFlow(HomeRows(api.watchViewer()))
     private val visible = combine(state, hiddenKeys) { current, hidden ->
@@ -68,6 +69,7 @@ class HomeViewModel(
     /** The first visible Continue watching title, else the first visible unwatched one. */
     private val picked: Flow<HeroPick?> = visible.map { current ->
         val viewer = current.viewer ?: return@map null
+        if (!current.continueReady) return@map null
         val loaded = (current.load as? LoadState.Loaded)?.value.orEmpty()
         loaded.firstOrNull { it.key == CONTINUE_KEY }?.items?.firstOrNull()?.let { HeroPick(HeroKey(viewer, it.id), it, true) }
             ?: loaded.firstOrNull { it.key == UNWATCHED_KEY }?.items?.firstOrNull()?.let { HeroPick(HeroKey(viewer, it.id), it, false) }
@@ -92,8 +94,33 @@ class HomeViewModel(
             val movie = detail?.takeIf { result -> result.first == it.key }?.second
             heroOf(it.item, it.fromContinue, movie) { path -> api.resolve(path, it.key.viewer) }
         }
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    }.stateIn(viewModelScope, if (pickedHero) SharingStarted.Eagerly else SharingStarted.Lazily, null)
 
+    private val artSlots = kotlinx.coroutines.sync.Semaphore(2)
+    private val backdrops = linkedMapOf<Long, String?>()
+
+    /** Called only while a wide card is composed. Older list summaries have portrait art only. */
+    suspend fun backdrop(id: Long): String? {
+        val viewer = state.value.viewer ?: return null
+        if (viewer != api.watchViewer()) return null
+        if (backdrops.containsKey(id)) return backdrops[id]
+        kotlinx.coroutines.delay(320)
+        return artSlots.withPermit {
+            if (viewer != api.watchViewer()) return@withPermit null
+            try {
+                val path = api.movie(id, viewer).backdropUrl
+                if (viewer != api.watchViewer()) return@withPermit null
+                val url = api.resolve(path, viewer)
+                if (backdrops.size >= 24) backdrops.remove(backdrops.keys.first())
+                backdrops[id] = url
+                url
+            } catch (error: CancellationException) { throw error }
+            catch (_: Exception) { null }
+        }
+    }
+
+    private val errors = MutableStateFlow<Map<String, String>>(emptyMap())
+    val rowErrors: StateFlow<Map<String, String>> = errors
     var lastFocus: FocusTarget? = null
     private var resumedOnce = false
     private var loading: Job? = null
@@ -119,24 +146,35 @@ class HomeViewModel(
         loading?.cancel()
         val viewer = api.watchViewer()
         if (viewer != state.value.viewer) {
+            backdrops.clear()
             lastFocus = null
             state.value = HomeRows(viewer)
         } else if (state.value.load !is LoadState.Loaded) {
             state.value = HomeRows(viewer)
         }
+        errors.value = emptyMap()
         loading = viewModelScope.launch {
-            val revision = api.watchedEdits.value.revision
-            val result = try {
-                val selected = checkNotNull(viewer) { "No Ottlib server selected" }
-                val rows = buildRows(selected)
-                HomeRows(viewer, LoadState.Loaded(rows), revision).withEdits(api.watchedEdits.value)
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                if (viewer != api.watchViewer()) return@launch
-                HomeRows(viewer, LoadState.Failed(error.userMessage()))
+            if (viewer == null) {
+                state.value = HomeRows(null, LoadState.Failed("No Ottlib server selected"))
+                return@launch
             }
-            if (viewer == api.watchViewer()) state.value = result
+            val old = (state.value.load as? LoadState.Loaded)?.value.orEmpty()
+            val rows = old.associateByTo(linkedMapOf()) { it.key }
+            var continueReady = state.value.continueReady
+            val revision = api.watchedEdits.value.revision
+            loadHomeRows(api, viewer, old, onError = { title, message ->
+                if (title == "Continue watching") continueReady = true
+                if (viewer == api.watchViewer()) errors.update { it + (title to message) }
+            }) { order, row, done ->
+                if (viewer != api.watchViewer()) return@loadHomeRows
+                if (row?.key == CONTINUE_KEY) continueReady = true
+                if (row != null) rows[row.key] = row
+                val ordered = (if (done) order else (order + rows.keys).distinct())
+                    .mapNotNull(rows::get).filter { it.items.isNotEmpty() }
+                if (ordered.isNotEmpty() || done) {
+                    state.value = HomeRows(viewer, LoadState.Loaded(ordered), revision, continueReady || done).withEdits(api.watchedEdits.value)
+                }
+            }
         }
     }
 
@@ -158,36 +196,6 @@ class HomeViewModel(
             })
         }.filter { it.items.isNotEmpty() }
         return copy(load = LoadState.Loaded(rows), revision = edits.revision)
-    }
-
-    private suspend fun buildRows(viewer: WatchViewer): List<HomeRow> = coroutineScope {
-        val resolve: (String?) -> String? = { api.resolve(it, viewer) }
-        val continueWatching = async {
-            val items = api.continueWatching(20, viewer).map { item ->
-                val poster = item.toPosterItem(resolve)
-                if (item.resumePositionMs == 0L) {
-                    poster.copy(badge = if (item.nextUp == "episode") "Next episode" else "Up next", resumePositionMs = null)
-                } else poster
-            }
-            HomeRow(CONTINUE_KEY, "Continue watching", items)
-        }
-        val recent = async { api.movies(MovieQuery(sort = MovieSort.Added, limit = 30), viewer) }
-        val unwatched = async { api.movies(MovieQuery(sort = MovieSort.Added, watched = false, limit = 30), viewer) }
-        val shelves = async { runCatching { api.shelves(viewer) }.getOrDefault(emptyList()) }
-        val genres = async { runCatching { api.filterOptions(viewer).genres }.getOrDefault(emptyList()) }
-
-        val shelfRows = shelves.await().filter { it.movieCount > 0 }.map { summary ->
-            async { runCatching { api.shelf(summary.id, viewer) }.getOrNull()?.let { shelf -> HomeRow("shelf-${shelf.id}", shelf.name, shelf.movies.filterNot { it.missing }.map { it.toPosterItem(resolve) }) } }
-        }
-        val genreRows = homeGenres(genres.await()).map { genre ->
-            async { runCatching { api.movies(MovieQuery(genre = genre, sort = MovieSort.Added, limit = 24), viewer) }.getOrNull()?.let { page -> HomeRow("genre-$genre", genre, page.items.map { it.toPosterItem(resolve) }) } }
-        }
-
-        listOf(
-            continueWatching.await(),
-            HomeRow("recent", "Recently added", recent.await().items.map { it.toPosterItem(resolve) }),
-            HomeRow(UNWATCHED_KEY, "Unwatched", unwatched.await().items.map { it.toPosterItem(resolve) }),
-        ).plus(shelfRows.awaitAll().filterNotNull()).plus(genreRows.awaitAll().filterNotNull()).filter { it.items.isNotEmpty() }
     }
 
     companion object {

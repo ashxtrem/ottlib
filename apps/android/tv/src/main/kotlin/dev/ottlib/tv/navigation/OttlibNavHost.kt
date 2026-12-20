@@ -37,6 +37,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 
 @Composable
 fun OttlibNavHost(deepLinkMovieId: MutableStateFlow<Long?>) {
+    val permissions = appContainer()
+    androidx.lifecycle.compose.LifecycleResumeEffect(permissions) {
+        permissions.refreshMaintenance()
+        onPauseOrDispose { }
+    }
     val nav = rememberNavController()
     SyncOutcomeToasts()
     val container = appContainer()
@@ -77,6 +82,10 @@ fun OttlibNavHost(deepLinkMovieId: MutableStateFlow<Long?>) {
     val openMovie: (Long) -> Unit = { nav.navigate(Routes.details(it)) }
     val navigateTop: (TopDestination) -> Unit = { nav.navigateTop(it) }
 
+    dev.ottlib.tv.ui.components.BrowseOptionsProvider(play = { id, fromStart ->
+        container.playbackSequence.select(emptyList(), shelf = null)
+        nav.navigate(Routes.player(id, fromStart))
+    }) {
     NavHost(nav, startDestination = Routes.CONNECT) {
         composable(Routes.CONNECT, arguments = listOf(navArgument("auto") { type = NavType.BoolType; defaultValue = true })) { entry ->
             ConnectScreen(
@@ -117,6 +126,7 @@ fun OttlibNavHost(deepLinkMovieId: MutableStateFlow<Long?>) {
         composable(Routes.HIDDEN) { HiddenTitlesScreen(onOpenMovie = openMovie) }
         composable(Routes.COMPARE, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
             CompareScreen(
+                onDetails = openMovie,
                 movieId = entry.arguments!!.getLong("id"),
                 // The viewed copy was deleted: its details page is gone too, so continue on a surviving copy.
                 onOpenOther = { id -> nav.navigate(Routes.details(id)) { popUpTo(Routes.DETAILS) { inclusive = true } } },
@@ -170,6 +180,7 @@ fun OttlibNavHost(deepLinkMovieId: MutableStateFlow<Long?>) {
                     onDetails = { id -> nav.navigate(Routes.details(id)) { popUpTo(Routes.DETAILS) { inclusive = true } } },
             )
         }
+    }
     }
 }
 

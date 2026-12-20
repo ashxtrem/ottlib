@@ -1,5 +1,6 @@
 package dev.ottlib.tv.ui.search
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -35,18 +36,22 @@ fun SearchScreen(onOpenMovie: (Long) -> Unit, onNavigate: (TopDestination) -> Un
     val container = appContainer()
     val viewModel = viewModel { SearchViewModel(container.api, container.hiddenTitles.keys, container.recentSearches, container.recentSearchScope) }
     val text by viewModel.text.collectAsStateWithLifecycle()
+    val paging by viewModel.paging.collectAsStateWithLifecycle()
     val results by viewModel.results.collectAsStateWithLifecycle()
     val recents by viewModel.recents.collectAsStateWithLifecycle()
     val field = remember { FocusRequester() }
+    val retryFocus = remember { FocusRequester() }
     val resultFocus = remember { FocusRequester() }
     val firstChip = remember { FocusRequester() }
     // A chip was used: its results take focus when they arrive. The chips stay until then so focus has somewhere to be.
     var awaitingRecent by remember { mutableStateOf(false) }
     val showChips = recents.isNotEmpty() && (text.isEmpty() || awaitingRecent)
     val hasResults = (results as? LoadState.Loaded)?.value?.isNotEmpty() == true
-    val findAvailable by container.findLauncher.available.collectAsStateWithLifecycle()
+    val handoff by container.findLauncher.available.collectAsStateWithLifecycle()
+    val canMaintain by container.canMaintain.collectAsStateWithLifecycle()
+    val findAvailable = handoff && canMaintain
     // Nothing matched and the server hands Find to Hashlark: offer the typed text there.
-    val offerFind = findAvailable && text.isNotBlank() && (results as? LoadState.Loaded)?.value?.isEmpty() == true
+    val offerFind = !paging.hiddenOnly && findAvailable && text.isNotBlank() && (results as? LoadState.Loaded)?.value?.isEmpty() == true
     val findFocus = remember { FocusRequester() }
 
     Column(Modifier.fillMaxSize()) {
@@ -61,6 +66,7 @@ fun SearchScreen(onOpenMovie: (Long) -> Unit, onNavigate: (TopDestination) -> Un
                 .focusProperties {
                     down = when {
                         text.isEmpty() && showChips -> firstChip
+                        paging.error != null || paging.paused -> retryFocus
                         hasResults -> resultFocus
                         offerFind -> findFocus
                         else -> FocusRequester.Default
@@ -68,15 +74,22 @@ fun SearchScreen(onOpenMovie: (Long) -> Unit, onNavigate: (TopDestination) -> Un
                 },
         )
         if (showChips) RecentChips(recents, onUse = { awaitingRecent = true; viewModel.useRecent(it) }, onRemove = viewModel::removeRecent, first = firstChip, field = field)
+        if (paging.error != null || paging.paused) {
+            androidx.tv.material3.OutlinedButton(onClick = viewModel::retry, modifier = Modifier.padding(horizontal = 24.dp).focusRequester(retryFocus)) {
+                androidx.tv.material3.Text(paging.error?.let { "Retry · $it" } ?: stringResource(dev.ottlib.tv.R.string.browse_hidden_load_more))
+            }
+        }
         when (val current = results) {
             null -> EmptyMessage("Type a title. The remote's microphone button works here too.")
             LoadState.Loading -> LoadingMessage("Searching…")
             is LoadState.Failed -> EmptyMessage(current.message)
-            is LoadState.Loaded -> if (current.value.isEmpty()) {
+            is LoadState.Loaded -> if (current.value.isEmpty() && paging.hiddenOnly) {
+                    EmptyMessage(if (paging.busy) "Searching…" else stringResource(dev.ottlib.tv.R.string.browse_hidden_match))
+                } else if (current.value.isEmpty()) {
                 if (offerFind) NoMatchFind(text.trim(), onFind = { container.findLauncher.find(text.trim()) }, focusRequester = findFocus)
                 else EmptyMessage("No titles match “${text.trim()}”.")
             }
-            else PosterGrid(current.value, onOpen = { container.playbackSequence.select(current.value.map { item -> item.id }); onOpenMovie(it.id) }, onFocused = { viewModel.lastFocusedId = it.id }, focusItemId = viewModel.lastFocusedId, focusRequester = resultFocus)
+            else PosterGrid(current.value, onNearEnd = viewModel::loadMore, onOpen = { container.playbackSequence.select(current.value.map { item -> item.id }); onOpenMovie(it.id) }, onFocused = { viewModel.lastFocusedId = it.id }, focusItemId = viewModel.lastFocusedId, focusRequester = resultFocus)
         }
     }
     // Fresh screen: focus the search box. Returning from a movie: focus the poster the user opened.

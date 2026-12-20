@@ -1,5 +1,6 @@
 package dev.ottlib.tv.ui.settings
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -56,7 +58,21 @@ fun SettingsScreen(onNavigate: (TopDestination) -> Unit, onOpenHidden: () -> Uni
             Modifier.width(760.dp).padding(horizontal = ScreenPadding, vertical = 16.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            val first = remember { androidx.compose.ui.focus.FocusRequester() }
+            val options = dev.ottlib.tv.ui.components.LocalBrowse.current
+            SectionTitle(stringResource(dev.ottlib.tv.R.string.browse_profile_settings))
+            ListItem(selected = false, onClick = options::changeArt, modifier = Modifier.focusRequester(first),
+                headlineContent = { Text(stringResource(dev.ottlib.tv.R.string.browse_home_artwork)) },
+                trailingContent = { Text(if (options.cinematic) stringResource(dev.ottlib.tv.R.string.browse_cinematic) else stringResource(dev.ottlib.tv.R.string.browse_standard)) })
+            ListItem(selected = false, onClick = options::changeSize, headlineContent = { Text(stringResource(dev.ottlib.tv.R.string.browse_large_text)) },
+                trailingContent = { Text(if (options.large) "On" else "Off") })
+            ListItem(selected = false, onClick = options::changeMotion, headlineContent = { Text(stringResource(dev.ottlib.tv.R.string.browse_reduce_motion)) },
+                trailingContent = { Text(if (options.reduced) "On" else "Off") })
+            androidx.compose.runtime.LaunchedEffect(Unit) { first.requestFocus() }
             ProfileSettingsSection(switchFocus)
+            if (container.canMaintain.collectAsStateWithLifecycle().value) dev.ottlib.tv.ui.components.LibrarySyncButton()
+            else Text(stringResource(dev.ottlib.tv.R.string.browse_maintenance_pc), color = OttlibColors.Muted)
+            dev.ottlib.tv.ui.components.UpdateBanner(Modifier.padding(vertical = 4.dp))
 
             SectionTitle("Server")
             ListItem(

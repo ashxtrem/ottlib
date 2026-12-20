@@ -146,6 +146,32 @@ class LibraryWatchScopeTest {
         }
     }
 
+    @Test fun failedCursorWaitsForRetryWithoutDroppingEarlierItems() = runTest {
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        server { request ->
+            if (request.requestUrl?.encodedPath != "/api/movies") null
+            else when (calls.incrementAndGet()) {
+                1 -> """{"items":[${TestJson.listItem(7)}],"nextCursor":"more","total":2}"""
+                2 -> "invalid page"
+                else -> TestJson.page(TestJson.listItem(8))
+            }
+        }.use { server ->
+            withLibrary(OttlibApi(OkHttpClient()) { server.url("/") }) { vm ->
+                val failed = vm.uiState.first { it.error != null }
+                assertEquals("more", failed.nextCursor)
+                assertEquals(7L, failed.items.single().id)
+                repeat(5) { vm.loadMore() }
+                runCurrent()
+                assertEquals(2, calls.get())
+                vm.retry()
+                vm.retry()
+                val retried = vm.uiState.first { it.items.size == 2 }
+                assertNull(retried.error)
+                assertEquals(3, calls.get())
+            }
+        }
+    }
+
     private suspend fun TestScope.withLibrary(
         api: OttlibApi,
         viewers: MutableStateFlow<WatchViewer?> = MutableStateFlow(api.watchViewer()),

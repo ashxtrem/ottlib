@@ -62,7 +62,9 @@ fun DetailsScreen(
     val ratings by viewModel.ratings.collectAsStateWithLifecycle()
     val castMembers by viewModel.castMembers.collectAsStateWithLifecycle()
     val collection by viewModel.collection.collectAsStateWithLifecycle()
-    val findAvailable by container.findLauncher.available.collectAsStateWithLifecycle()
+    val handoff by container.findLauncher.available.collectAsStateWithLifecycle()
+    val canMaintain by container.canMaintain.collectAsStateWithLifecycle()
+    val findAvailable = handoff && canMaintain
     val context = LocalContext.current
     var menuOpen by rememberSaveable(movieId) { mutableStateOf(false) }
     var metadataOpen by rememberSaveable(movieId) { mutableStateOf(false) }
@@ -84,7 +86,7 @@ fun DetailsScreen(
                     recommendations = recommendations,
                     onOpenMovie = onOpenMovie,
                     onClearProgress = viewModel::clearProgress,
-                    onManageMetadata = { metadataOpen = true },
+                    onManageMetadata = if (canMaintain) ({ metadataOpen = true }) else null,
                     onPlayElsewhere = {
                         val url = viewModel.streamUrl()
                         if (url == null || !openInExternalPlayer(context, url, current.value.title)) Toast.makeText(context, "No other video player is installed", Toast.LENGTH_LONG).show()
@@ -104,7 +106,7 @@ fun DetailsScreen(
                 Box(Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(8.dp)) {
                     IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More options") }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        DropdownMenuItem(text = { Text("Metadata") }, onClick = { menuOpen = false; metadataOpen = true })
+                        if (canMaintain) DropdownMenuItem(text = { Text("Metadata") }, onClick = { menuOpen = false; metadataOpen = true })
                         val isShow = current.value.showKey != null
                         DropdownMenuItem(
                             text = { Text(if (hidden) (if (isShow) "Unhide show" else "Unhide") else (if (isShow) "Hide show on this device" else "Hide on this device")) },
@@ -116,7 +118,7 @@ fun DetailsScreen(
                         )
                     }
                 }
-                if (metadataOpen) {
+                if (metadataOpen && canMaintain) {
                     val editor = viewModel(key = "metadata-$movieId") { MetadataViewModel(container.api, container.metadataRefresh, current.value) }
                     MetadataSheet(current.value, editor, onDismiss = { metadataOpen = false })
                 }
@@ -138,7 +140,7 @@ class DetailsActions(
     val onPlayNext: () -> Unit,
     val onToggleWatched: () -> Unit,
     val onClearProgress: () -> Unit,
-    val onManageMetadata: () -> Unit,
+    val onManageMetadata: (() -> Unit)?,
     val onPlayElsewhere: () -> Unit,
     val recommendations: List<dev.ottlib.core.presentation.details.RecommendedPoster>,
     val onOpenMovie: (Long) -> Unit,

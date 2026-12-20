@@ -1,0 +1,7 @@
+<resources>
+    <string name="browse_maintenance_pc">For Sync, metadata and shared changes, open OttLib on the server PC.</string>
+    <string name="browse_hidden_load_more">Load more · titles hidden on this device</string>
+    <string name="browse_hidden_match">Matching titles are hidden on this device.</string>
+    <string name="browse_hidden_titles">Titles hidden on this device.</string>
+    <string name="browse_manage_profiles_pc">Manage other profiles in OttLib on the server PC.</string>
+</resources>
