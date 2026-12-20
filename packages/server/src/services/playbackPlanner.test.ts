@@ -32,6 +32,28 @@ function setup(options: { probe?: boolean; sessions?: boolean; keyframes?: numbe
 }
 
 describe('PlaybackPlanner', () => {
+  it.each([
+    { index: [0, 4000], mode: 'remux', reasons: ['audio-track'] },
+    { index: null, mode: 'transcode', reasons: ['audio-track', 'no-keyframes'] },
+  ])('selects MP4 alternate AAC via $mode', async ({ index, mode, reasons }) => {
+    const { planner, movies, db, file, open, close } = setup({ keyframes: index });
+    try {
+      movies.applyMediaInfo(1, { ...probed, container: 'MP4', durationMs: 8000 });
+      const first = { ...audio, codec: 'AAC', channels: 2 };
+      new MediaTrackRepository(db).replaceForMovie(1, [first, { ...first, order: 2, isDefault: false, language: 'fra' }]);
+      const mp4 = { ...file, filename: '音.mp4' };
+      expect(await planner.plan(mp4, undefined, chrome)).toMatchObject({ mode: 'direct' });
+      const change = { ...chrome, audioOrder: 2 };
+      expect(await planner.plan(mp4, undefined, change)).toMatchObject({ mode, reasons, audioOrder: 2 });
+      expect(open).toHaveBeenCalledWith(expect.objectContaining({
+        keyframesMs: index ?? [], decision: expect.objectContaining({ mode, audioOrder: 2, audioCopy: true })
+      }));
+      for (const extra of [{ maxHeight: 720 }, { forceVideoTranscode: true }]) {
+        expect(await planner.plan(mp4, undefined, { ...change, ...extra })).toMatchObject({ mode: 'transcode' });
+      }
+    } finally { close(); }
+  });
+
   it('probes an unprobed file on demand, then remuxes it from its keyframes', async () => {
     const { planner, refresh, open, keyframes, file, movies, close } = setup();
     try {
