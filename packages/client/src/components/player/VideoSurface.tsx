@@ -29,7 +29,7 @@ interface VideoSurfaceProps {
 
 type HlsInstance = { destroy(): void };
 
-/** Recovery tries per fatal error kind before giving up; the count resets after a fragment loads. */
+/** Limit fatal retries over the whole source. Receiving bytes does not establish decoder recovery. */
 const HLS_RECOVERY_TRIES = 2;
 
 /**
@@ -44,11 +44,12 @@ async function attachHlsJs(video: HTMLVideoElement, url: string, startSec: numbe
   const hls = new Hls({ enableWorker: true, startPosition: startSec > 0 ? startSec : -1 });
   let networkTries = 0;
   let mediaTries = 0;
-  hls.on(Hls.Events.FRAG_LOADED, () => { networkTries = 0; mediaTries = 0; });
+  let failed = false;
   hls.on(Hls.Events.ERROR, (_event, data) => {
-    if (!data.fatal) return;
+    if (failed || isCancelled() || !data.fatal) return;
     if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkTries < HLS_RECOVERY_TRIES) { networkTries += 1; hls.startLoad(); return; }
     if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaTries < HLS_RECOVERY_TRIES) { mediaTries += 1; hls.recoverMediaError(); return; }
+    failed = true;
     onFatal();
   });
   hls.loadSource(url);

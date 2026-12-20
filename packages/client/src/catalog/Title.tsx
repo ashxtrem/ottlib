@@ -58,10 +58,10 @@ function Versions({detail,collection}:{detail:TitleDetail;collection:boolean}) {
   const navigate=useNavigate();
   // A missing resume edition still identifies the exact episode. A series gap does not.
   const missingResume=!item.canPlay && item.requiresConfirmation && item.editionId!=null && item.resumePositionMs!=null;
-  const {scope,caps,owner}=useCapabilities();
+  const {scope,caps,owner,cacheable}=useCapabilities();
   const storage=pageStorage();
   const key='ottlib-cut:'+scope+':'+(item.kind==='series'?item.movieId:item.key);
-  const saved=caps?.features.protectedMedia?null:storage.getItem(key);
+  const saved=cacheable?storage.getItem(key):null;
   const exact=versions.find(v=>String(v.movieId)===saved && v.available);
   const chosen=item.resumePositionMs!=null?item.movieId:exact?.movieId ?? item.movieId;
 
@@ -72,7 +72,7 @@ function Versions({detail,collection}:{detail:TitleDetail;collection:boolean}) {
     <Link className={style} to={playerPath(item,id,mode)} onClick={e=>{
       if((item.requiresConfirmation || id!==item.movieId || (!!saved && Number(saved)!==id)) &&
         !confirm('Play this file separately? Progress may differ between editions.')) { e.preventDefault();return; }
-      if(!caps?.features.protectedMedia)storage.setItem(key,String(id));
+      if(cacheable)storage.setItem(key,String(id));
     }}>{label}</Link>;
   return <div className="space-y-3">
     <div className="flex flex-wrap items-center gap-2">
@@ -93,8 +93,10 @@ function Versions({detail,collection}:{detail:TitleDetail;collection:boolean}) {
         </div>
         {item.canPlay && v.available && play(v.movieId,intent,'Play this file')}
         {missingResume && v.available && <button className={button} onClick={()=>{
-          if(confirm('Your previous edition is unavailable. Play file #'+v.movieId+' with its own progress?'))
+          if(confirm('Your previous edition is unavailable. Play file #'+v.movieId+' with its own progress?')) {
+            if(cacheable)storage.setItem(key,String(v.movieId));
             navigate(playerPath(item,v.movieId,intent));
+          }
         }}>Play alternate edition</button>}
         {caps?.features.restricted?<span>File #{v.movieId}</span>:<Link className={button} to={'/movie/'+v.movieId}>File #{v.movieId} & details</Link>}
         {owner && caps?.features.markers===1 && <MarkerEditor id={v.movieId}/>}

@@ -42,7 +42,7 @@ import { useTrackMemory } from '../hooks/useTrackMemory';
 import { useVideoState } from '../hooks/useVideoState';
 import { chooseHlsEngine, probeBrowserCaps, type PlaybackSwitch } from '../utils/browserCaps';
 import type { EndGuard } from '../utils/playbackEnd';
-import { playbackProblem, type PlaybackFailure } from '../utils/playbackProblem';
+import { canConvert, playbackProblem, type PlaybackFailure } from '../utils/playbackProblem';
 import { SEEK_STEP_SECONDS, VOLUME_STEP } from '../utils/playerShortcuts';
 import { audioItems, subtitleItems } from '../utils/trackMenuItems';
 
@@ -179,13 +179,13 @@ function WatchPlayer({ file,intent, series, run, preferences, movieId, shelfId, 
   // showing the error. Bound the retry even when a damaged stream briefly resumes.
   const reopenedAfterFailure = useRef(false);
   const attempted=useRef(false);
+  const conversionSupported=hlsEngine!=='none' && caps.request.video.includes('h264') && caps.request.audio.includes('aac');
   const recover=useCallback(()=>{
-    if(!source || source.mode==='transcode' || attempted.current || hlsEngine==='none' ||
-      !caps.request.video.includes('h264') || !caps.request.audio.includes('aac'))return false;
+    if(!source || !canConvert(source,attempted.current,conversionSupported))return false;
     attempted.current=true;
     reopen({audioOrder:source.audioOrder,burnSubtitleOrder:source.burnSubtitleOrder,forceVideoTranscode:true});
     return true;
-  },[source,hlsEngine,caps,reopen]);
+  },[source,conversionSupported,reopen]);
   const onPlaybackError = useCallback((reason: PlaybackFailure) => {
     if(reason==='media' && (video?.error?.code===3 || video?.error?.code===4) && recover())return;
     if (reason === 'media' && !attempted.current && source?.kind === 'hls' && !reopenedAfterFailure.current) {
@@ -230,7 +230,7 @@ function WatchPlayer({ file,intent, series, run, preferences, movieId, shelfId, 
       setFailure(null);
       if(source)reopen({audioOrder:source.audioOrder,burnSubtitleOrder:source.burnSubtitleOrder});
       else playback.retryRecovery();
-    }} onConvert={source && !attempted.current && source.mode!=='transcode' && hlsEngine!=='none' && caps.request.video.includes('h264') && caps.request.audio.includes('aac')?recover:undefined}/> : <>
+    }} onConvert={canConvert(source,attempted.current,conversionSupported)?recover:undefined}/> : <>
       {source && <VideoSurface source={source} hlsEngine={hlsEngine} startMs={startMs} textTracks={tracks.readyTracks} onVideoElement={handleVideo} onPlaybackError={onPlaybackError} endGuard={endGuard} pictureMode={picture.mode} cueClearance={cueClearance} />}
       {/* Same slot with or without a source, so the cover isn't remounted when the source arrives. */}
       <StartCover title={movie.data?.title ?? null} backdropUrl={protectedMedia?null:movie.data?.backdropUrl ?? null} source={source ?? null} startMs={startMs} firstFrame={state.firstFrame && Boolean(source)} />

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Movie, PlaybackSource } from '@ottlib/shared';
 import type { TitleDetail } from '@ottlib/shared/catalog';
 import { useCatalog } from '../../catalog/useCatalog';
@@ -30,12 +30,19 @@ export function PlayerOptions({movie,series,initialSeason,source,video,style,cha
   movie?:Movie;series?:string;initialSeason?:string;source:PlaybackSource;video:HTMLVideoElement|null;
   style:Captions;change:(style:Captions)=>void;close:()=>void
 }) {
+  const [,tick]=useState(0);
+  useEffect(()=>{
+    const timer=setInterval(()=>tick(n=>n+1),1000);
+    return ()=>clearInterval(timer);
+  },[]);
   const quality=video?.getVideoPlaybackQuality?.();
+  const info=movie?.mediaInfo;
   return <Modal open onClose={close} title={movie?.title ?? 'Playback options'} maxWidthClassName="max-w-2xl">
     <section className="min-h-0 space-y-4 overflow-y-auto overscroll-contain p-5 text-foreground">
       <p>{source.mode ?? source.kind} · {source.reasons?.join(', ')} {video?.videoWidth?video.videoWidth+' × '+video.videoHeight:'Resolution unavailable'} ·
-        {quality?' '+quality.droppedVideoFrames+' frames dropped':' Frame statistics unavailable'}</p>
-      <p className="text-sm text-muted">The browser may hide decoder, bitrate and native track details. Only server-reported tracks appear in the menus.</p>
+        {quality?' '+quality.droppedVideoFrames+' of '+quality.totalVideoFrames+' frames dropped':' Frame statistics unavailable'}</p>
+      <p>Original video · {info?.videoCodec ?? 'Codec unknown'} · {info?.videoBitRate?(info.videoBitRate/1e6).toFixed(2)+' Mbps':'Bitrate unavailable'}</p>
+      <p className="text-sm text-muted">The browser does not report its decoder or live bitrate. Only server-reported tracks appear in the menus.</p>
       {source.burnSubtitleOrder!==undefined?<p>Burned-in subtitles are part of the picture. Timing and styling are unavailable.</p>:
         <fieldset className="flex flex-wrap gap-4">
           <legend className="mb-2 font-semibold">Text captions · browser overlay</legend>

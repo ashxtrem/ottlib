@@ -23,8 +23,13 @@ export function ListButton({item}:{item:BrowseItem}) {
     {item.inList?'− My List':'+ My List'}</button>;
 }
 
+export function wideArt({artwork,kind,watched}:Pick<BrowseItem,'artwork'|'kind'|'watched'>) {
+  const still=kind==='episode' && watched ? artwork.still480 ?? artwork.still960 : undefined;
+  return still ?? artwork.backdrop480 ?? artwork.fallback480 ?? artwork.poster240;
+}
+
 export function Art({item,wide=false}:{item:BrowseItem;wide?:boolean}) {
-  const url=useArt(wide?item.artwork.backdrop480 ?? item.artwork.poster240:item.artwork.poster240);
+  const url=useArt(wide?wideArt(item):item.artwork.poster240);
   return <div className={wide?'aspect-video overflow-hidden rounded-xl bg-surface-raised':'aspect-[2/3] overflow-hidden rounded-xl bg-surface-raised'}>
     {url && <img key={url} loading="lazy" decoding="async" alt="" className="h-full w-full object-cover transition-transform group-hover:scale-105"
       src={url} onError={e=>e.currentTarget.hidden=true}/>}</div>;
@@ -50,7 +55,7 @@ export function Cards({page,row=false,rowId,offline=false,collection=false}:{pag
 }
 
 export function Status({query}:{query:{offline:boolean;updated:number;isPending:boolean;refetch:()=>unknown}}) {
-  if(query.offline) return <p role="status" className="my-3 text-muted">{query.updated?'Cached · '+new Date(query.updated).toLocaleString()+' · Reconnect to play or edit.':'Could not load this page.'}
-    <button className={button} onClick={()=>query.refetch()}>Retry</button></p>;
+  if(query.offline) return <p role="status" className="my-3 text-muted">{query.updated?'Offline · Last refreshed '+new Date(query.updated).toLocaleString()+' · Reconnect to play or edit.':'Could not load this page.'}
+    <button className={button} onClick={()=>query.refetch()}>Reconnect</button></p>;
   return query.isPending?<p role="status" data-loading-anchor>Loading…</p>:null;
 }

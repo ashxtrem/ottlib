@@ -1,4 +1,5 @@
-import { useEffect,useSyncExternalStore } from 'react';
+import { clearSummaries, maxAge, readSummaries, saveSummary } from './summaries';
+import { useEffect,useMemo,useReducer,useSyncExternalStore } from 'react';
 import { useMutation, useQuery, useQueryClient, onlineManager } from '@tanstack/react-query';
 import { capabilitiesSchema, type Capabilities, type Preferences } from '@ottlib/shared/catalog';
 import { api, ApiError } from '../hooks/apiClient';
@@ -21,14 +22,14 @@ export function useCapabilities(monitor=false) {
   const query = useQuery<Capabilities|null>({
     queryKey: ['capabilities', profile?.profile.id],
     refetchInterval:query=>monitor && (query.state.data?.features.kids || query.state.data?.features.protectedMedia)?15000:false,
-    enabled: !!profile, staleTime: 30_000, refetchOnWindowFocus:'always',
+    enabled: !!profile, staleTime: 30_000, refetchOnReconnect:'always', refetchOnWindowFocus:'always',
     retry: (n,e) => n < 1 && (!(e instanceof ApiError) || e.status >= 500),
     queryFn: async ({signal}):Promise<Capabilities|null> => {
       const response=await api('/api/capabilities',{signal},profile?.token).catch(error=>{
         if(error instanceof ApiError && error.status===404)return null;
         throw error;
       });
-      if(response===null)return null;
+      if(response===null){if(!signal.aborted)clearSummaries();return null;}
       const result=capabilitiesSchema.parse(response);
       if(result.profileId!==profile?.profile.id) throw Error('Profile changed. Reload to continue.');
       // Single PIN-less profile fallback has no explicit session. Household APIs require one.
@@ -44,35 +45,25 @@ export function useCapabilities(monitor=false) {
         if(info?.authRequired!==false)result.features.accessPin=1;
       }
       if(!signal.aborted && !mayCache(result,profile?.profile.hasPin)) {
-        try {localStorage.removeItem(cacheKey);} catch { /* Storage unavailable. */ }
+        clearSummaries();
       }
       return result;
     }
   });
   const denied = query.error && (!(query.error instanceof TypeError) &&
     !(query.error instanceof ApiError && query.error.status>=500));
+  useEffect(()=>{if(denied)clearSummaries();},[denied]);
   const caps = denied ? null : query.data;
   const scope = caps && scopeOf(caps);
   return { ...query, caps, scope, owner:profile?.profile.isOwner && caps?.permissions.canMaintain,
     cacheable:mayCache(caps,profile?.profile.hasPin), catalog:caps?.features.catalog===1 && (!!caps.features.restricted || (import.meta as ImportMeta & {env?:Record<string,string>}).env?.VITE_CATALOG !== 'off') };
 }
 
-type Snapshot = { path:string; time:number; data:unknown };
-const cacheKey = 'ottlib-summaries-v1';
-export function summaries(raw:string|null,scope:string):Snapshot[] {
-  try {
-    const parsed=JSON.parse(raw ?? 'null');
-    return parsed?.scope===scope && Array.isArray(parsed.items) ? parsed.items : [];
-  } catch { return []; }
-}
-function read(scope:string) {
-  try { return summaries(localStorage.getItem(cacheKey),scope); } catch { return []; }
-}
-
 const subscribe=(notify:()=>void)=>onlineManager.subscribe(notify);
 const connected=()=>onlineManager.isOnline();
 
 export function useCatalog<T>(path:string,enabled=true,persist=false) {
+  const client=useQueryClient();
   const {scope,catalog,cacheable,isError,caps,refetch:reconnect}=useCapabilities();
   const profile=useCurrentProfile().data;
   const feature=path.startsWith('/api/home')?'home':path.startsWith('/api/search')?'search':
@@ -80,15 +71,13 @@ export function useCatalog<T>(path:string,enabled=true,persist=false) {
   const active=!!scope && catalog && enabled && caps?.features[feature]===1;
   const durable=active && persist && cacheable && !path.includes('?q=') && !path.includes('&q=');
   const query=useQuery<T>({
-    queryKey:['catalog',scope,path,cacheable],enabled:active && !isError,staleTime:10_000,retry:false,
+    queryKey:['catalog',scope,path,cacheable],enabled:active && !isError,staleTime:10_000,retry:false,refetchOnReconnect:'always',
+    refetchInterval:path==='/api/home'?60_000:false,
     queryFn:async ({signal})=>{
       const data=await api<T>(path,{signal},profile?.token);
       if(durable && scope && !signal.aborted && profile?.token===getProfileToken()) {
-        try {
-          const items=[{path,time:Date.now(),data},...read(scope).filter(x=>x.path!==path)].slice(0,12);
-          const json=JSON.stringify({scope,items},(k,v)=>k.endsWith('Url')?null:k==='artwork'?{}:v);
-          if(json.length<700_000) localStorage.setItem(cacheKey,json);
-        } catch { /* Storage is optional. */ }
+        const current=client.getQueryData<Capabilities|null>(['capabilities',profile?.profile.id]);
+        if(current && scopeOf(current)===scope && mayCache(current,profile?.profile.hasPin))saveSummary(scope,path,data);
       }
       return data;
     }
@@ -96,9 +85,24 @@ export function useCatalog<T>(path:string,enabled=true,persist=false) {
   const online=useSyncExternalStore(subscribe,connected,connected);
   const offline=!active || isError || query.isPaused || query.isError || !online;
   const blocked=(offline && !cacheable) || (query.error instanceof ApiError && query.error.status<500);
-  const cached=durable && scope && !blocked && offline && !query.data ? read(scope).find(x=>x.path===path) : undefined;
-  return {...query,refetch:isError || !active?reconnect:query.refetch,data:active && !blocked ? query.data ?? cached?.data as T|undefined : undefined,
-    offline,updated:blocked?0:cached?.time ?? query.dataUpdatedAt};
+  const [,refresh]=useReducer((n:number)=>n+1,0);
+  const fallback=offline && !blocked && durable && scope ? scope : null;
+  const cached=useMemo(()=>fallback?readSummaries(fallback).find(x=>x.path===path):undefined,[fallback,path,query.dataUpdatedAt]);
+  const updated=cached && (cached.data as {revision:string}).revision===caps?.catalogueRevision?cached.time:0;
+  const expires=path==='/api/home' && cached?Math.min(updated+maxAge,(cached.data as {expiresAtMs:number}).expiresAtMs):updated+maxAge;
+  useEffect(()=>{
+    if(!updated || expires<=Date.now())return;
+    const timer=setTimeout(()=>refresh(),expires-Date.now()+1);
+    return ()=>clearTimeout(timer);
+  },[expires,updated]);
+  const fresh=updated>0 && Date.now()<expires;
+  const retry=async()=>{
+    const check=await reconnect();
+    if(!check.isError && check.data && scopeOf(check.data)===scope && active)await query.refetch();
+  };
+  return {...query,refetch:offline?retry:query.refetch,
+    data:offline?(fresh?cached?.data as T:undefined):query.data,
+    offline,updated:offline?(fresh?updated:0):query.dataUpdatedAt};
 }
 
 export const personal='/api/profiles/current';
