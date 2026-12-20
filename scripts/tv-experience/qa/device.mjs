@@ -132,7 +132,8 @@ export async function browse({ root, origin, requests, save, mediaStarts, unmatc
     assert(streaming(), 'No successful media response');
     await key('BACK');
     await wait(900);
-    await find(n => n.label === 'All files' || play(n));
+    await find((node, _, snapshot) => title(node) &&
+      snapshot.some(n => n.label === 'All files' || n.label === 'File details &amp; more' || n.label === 'File details & more'));
     await shot('back');
     await find(title);
     record(await shell('dumpsys', 'meminfo', pkg).then(out => out.match(/TOTAL PSS:.*|TOTAL\s+\d+.*/g)));
