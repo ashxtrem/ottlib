@@ -5,9 +5,8 @@ import { useCurrentProfile } from '../hooks/useProfile';
 import { BlockedProfile } from './BlockedProfile';
 import { ProfilePicker } from './ProfilePicker';
 import { capabilitiesSchema } from '@ottlib/shared/catalog';
-import { scopeOf } from '../catalog/useCatalog';
 import { api, ApiError } from '../hooks/apiClient';
-import { retryProgress } from '../hooks/pendingPlaybackProgress';
+import { progressScopeOf, retryProgress } from '../hooks/pendingPlaybackProgress';
 
 /**
  * Shows the profile picker instead of the app until this browser acts as a profile. Sits inside the access-PIN gate.
@@ -25,7 +24,7 @@ export function ProfileGate({ children }: { children: ReactNode }) {
     const retry = async () => {
       try {
         const caps=capabilitiesSchema.parse(await api('/api/capabilities',{},token));
-        if(caps.profileId===profileId) await retryProgress({...viewer,scope:scopeOf(caps)},undefined,accepted);
+        if(caps.profileId===profileId) await retryProgress({...viewer,scope:progressScopeOf(caps)},undefined,accepted);
       } catch(e) {
         if(e instanceof ApiError && e.status===404) await retryProgress(viewer,undefined,accepted);
       }

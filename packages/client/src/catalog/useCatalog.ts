@@ -106,7 +106,7 @@ export function useCatalog<T>(path:string,enabled=true,persist=false) {
     if(verified && check.data && connectionReady(check.data.connection,check.isError) &&
       scopeOf(check.data)===scope && active)await query.refetch();
   };
-  return {...query,refetch:offline?retry:query.refetch,
+  return {...query,active,refetch:offline?retry:query.refetch,
     data:offline?(fresh?cached?.data as T:undefined):query.data,
     refreshing:query.isFetching,offline,updated:offline?(fresh?updated:0):query.dataUpdatedAt};
 }
