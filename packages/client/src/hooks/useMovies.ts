@@ -83,11 +83,11 @@ export function useMovieRecommendations(id: string | undefined) {
 export function useNextTitle(id: string | undefined, shelfId?: number, intent?:QueueIntent) {
   return useQuery<NextDecision>({
     queryKey:['movie-next',id,shelfId,intent],enabled:Boolean(id),
-    queryFn:async ({signal})=>{
+    queryFn:async ({signal}):Promise<NextDecision>=>{
       const url='/api/movies/'+id+'/next';
       if(intent) return api<NextDecision>(url+'?decision=details&intent='+intent,{signal});
       const target=await api<Movie|null>(url+(shelfId?'?shelfId='+shelfId:''),{signal});
-      return {target,reason:'legacy',requiresConfirmation:true,gap:false,autoplay:false};
+      return {intent:shelfId?'orderedShelf':'single',shelfId:shelfId ?? null,target,reason:'legacy',requiresConfirmation:true,gap:false,autoplay:false};
     }
   });
 }

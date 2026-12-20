@@ -2,6 +2,7 @@ import { QueryClientContext } from '@tanstack/react-query';
 import { refreshProgress } from '../hooks/progressRefresh';
 import { useContext,useEffect, type ReactNode } from 'react';
 import { useCurrentProfile } from '../hooks/useProfile';
+import { BlockedProfile } from './BlockedProfile';
 import { ProfilePicker } from './ProfilePicker';
 import { capabilitiesSchema } from '@ottlib/shared/catalog';
 import { scopeOf } from '../catalog/useCatalog';
@@ -37,7 +38,10 @@ export function ProfileGate({ children }: { children: ReactNode }) {
       window.removeEventListener('focus', retry);
     };
   }, [profileId, token,client]);
-  // A server without profiles (or a failed check) keeps the app usable rather than blocking it.
+  if(current.error instanceof ApiError && current.error.status===403)return <BlockedProfile selectedId={profileId}/>;
+  // A server without profiles keeps the app usable.
+  if(current.data===undefined && current.isError && current.error && !(current.error instanceof ApiError && current.error.status===404))
+    return <button className="p-6" onClick={()=>current.refetch()}>Wake the server and retry profile verification</button>;
   if (current.data === undefined) return current.isError ? <>{children}</> : null;
   if (current.data === null) return <ProfilePicker />;
   return <>{children}</>;

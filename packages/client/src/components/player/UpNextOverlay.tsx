@@ -3,7 +3,7 @@ import { focusRing } from '../interactionStyles';
 import type { UpNextPhase } from '../../utils/upNextTiming';
 
 interface UpNextOverlayProps {
-  next: Movie;
+  next: Movie; hideArt?:boolean;
   notice?:string|null;
   phase: Extract<UpNextPhase, { kind: 'preview' | 'countdown' }>;
   onPlayNow: () => void;
@@ -15,11 +15,11 @@ function episodeLabel(movie: Movie): string | null {
 }
 
 /** Bottom-right card: the next episode while the last 20 s play, then a countdown after the end. */
-export function UpNextOverlay({ next, notice, phase, onPlayNow, onCancel }: UpNextOverlayProps) {
+export function UpNextOverlay({ next, hideArt, notice, phase, onPlayNow, onCancel }: UpNextOverlayProps) {
   const episode = episodeLabel(next);
   const heading = phase.kind === 'countdown' ? `Up next in ${phase.secondsLeft}` : 'Up next';
   return <section aria-label="Up next" aria-live="polite" className="absolute bottom-28 left-3 right-3 z-20 flex animate-pop-in gap-3 rounded-xl border border-white/10 bg-neutral-900/90 p-3 shadow-2xl md:bottom-32 md:left-auto md:right-6 md:w-96">
-    {next.posterUrl && <img src={next.posterUrl} alt="" className="hidden h-24 w-16 shrink-0 rounded object-cover sm:block" />}
+    {!hideArt && next.posterUrl && <img src={next.posterUrl} alt="" className="hidden h-24 w-16 shrink-0 rounded object-cover sm:block" />}
     <div className="flex min-w-0 flex-1 flex-col gap-1">
       <p className="text-xs font-semibold uppercase tracking-wide text-white/60">{notice ?? heading}</p>
       <p className="truncate font-semibold">{next.title}</p>

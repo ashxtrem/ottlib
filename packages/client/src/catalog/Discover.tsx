@@ -43,9 +43,9 @@ function SmartFilters({total}:{total?:number}) {
 export function Discover() {
   const list=useLocation().pathname==='/my-list';
   const [params,set]=useSearchParams();
-  const {scope,owner}=useCapabilities();
+  const {scope,owner,caps}=useCapabilities();
   const term=params.get('q') ?? '';
-  const {recents,forget}=useRecentSearches(term,scope ?? undefined);
+  const {recents,forget}=useRecentSearches(term,scope ?? undefined,!caps?.features.protectedMedia);
   const query=useDebouncedValue(params.toString());
   const current=new URLSearchParams(query);
   const search=current.get('q');
@@ -74,7 +74,7 @@ export function Discover() {
       <option value="">Default</option>{options.map(x=><option key={x}>{x}</option>)}</select></label>;
   return <section className="space-y-5">
     <header className="flex flex-wrap items-center gap-4"><h1 className="mr-auto text-2xl font-bold">{list?'My List':'Browse library'} · {page.data?.total ?? '…'}</h1>
-      <Link to="/library" className={button}>Files</Link>{owner && <Link to="/review" className={button}>Review identities</Link>}</header>
+      {!caps?.features.restricted && <Link to="/library" className={button}>Files</Link>}{owner && <Link to="/review" className={button}>Review identities</Link>}</header>
     <input type="search" id={librarySearchInputId} className={field+' w-full'} aria-label="Search titles and people" placeholder="Search titles, people, year or IMDb ID" maxLength={128}
       value={term} onChange={e=>change('q',e.target.value,true)}/>
     <VoiceSearch onText={text=>change('q',text)}/>
@@ -96,7 +96,7 @@ export function Discover() {
           <input className={field} maxLength={100} value={params.get(key) ?? ''} onChange={e=>change(key,e.target.value,true)}/></label>)}
         {Object.entries(choices).slice(1).map(([k,opts])=>dropdown(k,opts))}
       </div>
-      {!list && <SmartFilters total={page.offline || query!==params.toString()?undefined:page.data?.total}/>}
+      {!list && caps?.features.filters===1 && <SmartFilters total={page.offline || query!==params.toString()?undefined:page.data?.total}/>}
     </details>
     {!term && !list && (params.get('sort') ?? 'title')==='title' && <nav aria-label="Jump to title" className="flex flex-wrap">
       {[...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(letter=><button className="p-2 hover:text-accent" aria-pressed={params.get('seek')===letter}
