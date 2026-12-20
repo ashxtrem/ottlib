@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { refreshProgress } from './progressRefresh';
-import type { QueueIntent } from '@ottlib/shared/catalog';
+import { grantSource,mediaGrant } from '../household/media';
+import type { CatalogFile, QueueIntent } from '@ottlib/shared/catalog';
 import { startQuery } from '../utils/queue';
 import type { PlaybackSource } from '@ottlib/shared';
 import { api } from './apiClient';
@@ -12,6 +13,7 @@ import { playbackQuery, type PlaybackCapabilities, type PlaybackSwitch } from '.
 
 export interface PlaybackSourceState {
   source: PlaybackSource | null;
+  expiresAtMs?:number;
   error: Error | null;
   loading: boolean;
   generation: string | null;
@@ -38,7 +40,7 @@ function pingSession(url: string): Promise<unknown> {
  * GET /api/movies/:id/playback with the browser's capabilities as the query. The server may open a transcode session
  * (`sessionUrl`); it is deleted on unmount, `pagehide` and when switching to another source.
  */
-export function usePlaybackSource(movieId: number, capabilities: PlaybackCapabilities | null, viewer?: ProgressViewer, intent?: QueueIntent, shelfId?: number, fileLookup=false): PlaybackSourceState {
+export function usePlaybackSource(movieId: number, capabilities: PlaybackCapabilities | null, viewer?: ProgressViewer, intent?: QueueIntent, shelfId?: number, file?:CatalogFile,protectedMedia=false): PlaybackSourceState {
   const client=useQueryClient();
   const blockedFiles=useRef<number[]>([]);
   const [change, setChange] = useState<PlaybackSwitch>({});
@@ -56,9 +58,7 @@ export function usePlaybackSource(movieId: number, capabilities: PlaybackCapabil
     const load = async () => {
       const starting = generation.current === undefined;
       if (starting && viewer) {
-        const ids=fileLookup
-          ? (await api<{peerMovieIds:number[]}>('/api/catalog/file/'+movieId,{cache:'no-store'},viewer.token)).peerMovieIds
-          : [movieId];
+        const ids=file?.peerMovieIds ?? [movieId];
         if(!active)return;
         const blocked=await recoverTimeline(viewer,[movieId,...ids],()=>refreshProgress(client));
         if(!active)return;
@@ -70,6 +70,8 @@ export function usePlaybackSource(movieId: number, capabilities: PlaybackCapabil
       }
       if (!active || (viewer && viewer.token !== getProfileToken())) return;
       const query = playbackQuery(capabilities, change);
+      const grant=protectedMedia?await mediaGrant(movieId,viewer?.token ?? null):null;
+      if(!active)return;
       const source = await api<PlaybackSource>(`/api/movies/${movieId}/playback?${query}${starting && viewer ? '&startProgress=1'+startQuery(intent,shelfId) : ''}`, { cache: 'no-store' }, viewer?.token);
       // An answer that arrives after leaving (or after another switch) still opened a session: stop it right away.
       // Safe: the server issues a distinct sessionUrl per request, so this never stops the current session.
@@ -77,7 +79,7 @@ export function usePlaybackSource(movieId: number, capabilities: PlaybackCapabil
       if (starting) generation.current = source.progressGeneration ?? null;
       session.current = source.sessionUrl;
       if (source.sessionUrl) stopKeepAlive.current = startSessionKeepAlive(source.sessionUrl, { post: pingSession });
-      setState({ source, error: null, loading: false, recoveryBlocked: false, generation: generation.current ?? null });
+      setState({ expiresAtMs:grant?.expiresAtMs,source:grant?grantSource(source,grant.grant):source, error: null, loading: false, recoveryBlocked: false, generation: generation.current ?? null });
     };
     void load().catch((error: unknown) => {
       if (active) setState({ source: null, error: error instanceof Error ? error : new Error('Playback failed'), loading: false, recoveryBlocked: false, generation: generation.current ?? null });
@@ -88,7 +90,7 @@ export function usePlaybackSource(movieId: number, capabilities: PlaybackCapabil
       stopSession(session.current);
       session.current = undefined;
     };
-  }, [movieId, capabilities, change, viewer, intent, shelfId, fileLookup, client]);
+  }, [movieId, capabilities, change, viewer, intent, shelfId, file, protectedMedia, client]);
 
   useEffect(() => {
     const onPageHide = () => { endKeepAlive(); stopSession(session.current); session.current = undefined; };

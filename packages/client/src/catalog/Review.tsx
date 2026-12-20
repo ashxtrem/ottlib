@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { DisplacedViewerState, IdentityChange } from '@ottlib/shared/catalog';
+import type { CatalogReview, DisplacedViewerState, IdentityChange } from '@ottlib/shared/catalog';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useMaintenanceStatus } from '../hooks/useMaintenanceStatus';
 import { useCurrentProfile } from '../hooks/useProfile';
@@ -24,10 +24,6 @@ export function Displaced({id}:{id:number}) {
   </details>;
 }
 
-// S1 exposes an owner-only report without a public shared DTO.
-type Report={revision:string;files:Array<{movieId:number;titleId:string;editionId:string;season:number|null;episode:number|null;unresolved:boolean}>;
-  changes:Array<{movieId:number;changedAt:string;action:string;oldTitle:string;newTitle:string;oldEdition:string;newEdition:string}>};
-
 function useCorrections() {
   const client=useQueryClient();
   const token=useCurrentProfile().data?.token;
@@ -38,7 +34,7 @@ function useCorrections() {
       for(const [index,change] of changes.entries()) {
         try {
           if(token!==getProfileToken()) throw Error('Profile changed');
-          const result=await api<Report>('/api/catalog/identity',{method:'POST',body:JSON.stringify({...change,expectedRevision})},token);
+          const result=await api<CatalogReview>('/api/catalog/identity',{method:'POST',body:JSON.stringify({...change,expectedRevision})},token);
           expectedRevision=result.revision;
         } catch(e) { throw Error(index+' changes confirmed. Review the refreshed report before continuing. '+(e as Error).message); }
       }
@@ -50,7 +46,7 @@ function useCorrections() {
 export function Review() {
   const owner=useCapabilities().owner;
   const allowed=useMaintenanceStatus().data?.canMaintain===true && !!owner;
-  const report=useCatalog<Report>('/api/catalog/review',allowed);
+  const report=useCatalog<CatalogReview>('/api/catalog/review',allowed);
   const apply=useCorrections();
   const [action,choose]=useState<IdentityChange['action']>('split');
   const [target,setTarget]=useState('');

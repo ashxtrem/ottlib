@@ -61,8 +61,9 @@ export function useDeselectProfile() {
   return useMutation({
     mutationFn: () => api<void>('/api/profiles/deselect', { method: 'POST' }),
     onSettled: () => {
+      client.removeQueries({ predicate: query => query.queryKey[0] !== "auth-status" });
       clearProfileToken();
-      void client.invalidateQueries({ queryKey: profileKeys.all });
+      window.location.replace('/');
     }
   });
 }

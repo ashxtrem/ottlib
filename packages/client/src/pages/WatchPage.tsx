@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { QueueIntent, Preferences } from '@ottlib/shared/catalog';
+import { useActivity } from '../household/useActivity';
+import { MarkerSkip } from '../household/Markers';
+import { usePrivate } from '../household/useHousehold';
+import type { QueueIntent, Preferences, CatalogFile } from '@ottlib/shared/catalog';
 import { useCapabilities, usePreferences } from '../catalog/useCatalog';
 import { defaults, PlayerOptions } from '../components/player/PlayerOptions';
 import { entry } from '../utils/queue';
@@ -61,12 +64,14 @@ function useLeaveWatch(movieId: number): () => void {
 export function WatchPage() {
   const movieId = positiveInt(useParams().id) ?? 0;
   const [params] = useSearchParams();
-  const {caps,scope,isPending,isError,refetch}=useCapabilities();
+  const {caps,scope,isPending,isError,refetch}=useCapabilities(true);
   const prefs=usePreferences();
   const requested=entry(params,useLocation().state);
   const intent=caps?.features.queue===1?requested.intent:undefined;
   const shelfId=intent?requested.shelfId:positiveInt(params.get('shelf'));
-  const series=params.get('series') ?? undefined;
+  const lookup=!!movieId && caps?.features.fileLookup===1;
+  const file=usePrivate<CatalogFile>('/api/catalog/file/'+movieId,lookup);
+  const series=lookup?(file.data?.seasonId?file.data.titleId:undefined):params.get('series') ?? undefined;
   const run=Number(params.get('run')) || 0;
   const profile = useCurrentProfile().data;
   const profileId = profile?.profile.id;
@@ -79,16 +84,18 @@ export function WatchPage() {
   // The current title's <video> (null between titles): only the iOS path, which fullscreens the video itself, needs it.
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
   const screen = useFullscreen(container, video);
-  if(profile && (isPending || (isError && !caps))) return <button className="p-6" onClick={()=>refetch()}>{isError?'Retry connection':'Connecting…'}</button>;
+  if(profile && (isPending || (isError && (!caps || caps.features.protectedMedia)))) return <button className="p-6" onClick={()=>refetch()}>{isError?'Retry connection':'Connecting…'}</button>;
+
   if(caps?.features.preferences===1 && prefs.isLoading) return <p>Loading playback preferences…</p>;
   return <div ref={setContainer} className="fixed inset-0 z-50 h-[100dvh] w-screen overflow-hidden bg-black text-white">
     {/* Up next replaces the URL: a fresh player per title, so no state (resume chip, tracks, countdown) carries over. */}
-    <WatchPlayer fileLookup={caps?.features.fileLookup===1} intent={intent} series={series} run={run} preferences={prefs.data} key={`${scope}:${intent}:${movieId}:${shelfId ?? ''}:${profileId ?? ''}:${token ?? ''}:${replayCount}`} movieId={movieId} viewer={viewer} fromStart={replayCount > 0 || params.get('start') === '0'} onReplay={startReplay} shelfId={shelfId} screen={screen} onVideoElement={setVideo} />
+    {lookup && !file.data?<div className="p-6"><a href="/">Back home</a> · <button onClick={()=>file.refetch()}>{file.isPending?'Finding title…':'Title unavailable · Retry'}</button></div>:
+    <WatchPlayer file={file.data} intent={intent} series={series} run={run} preferences={prefs.data} key={`${scope}:${intent}:${movieId}:${shelfId ?? ''}:${profileId ?? ''}:${token ?? ''}:${replayCount}`} movieId={movieId} viewer={viewer} fromStart={replayCount > 0 || params.get('start') === '0'} onReplay={startReplay} shelfId={shelfId} screen={screen} onVideoElement={setVideo} />}
   </div>;
 }
 
 interface WatchPlayerProps {
-  fileLookup:boolean;
+  file?:CatalogFile;
   intent?:QueueIntent;
   series?:string;
   run:number;
@@ -102,12 +109,17 @@ interface WatchPlayerProps {
   onVideoElement: (video: HTMLVideoElement | null) => void;
 }
 
-function WatchPlayer({ fileLookup,intent, series, run, preferences, movieId, shelfId, viewer, fromStart, onReplay, screen, onVideoElement }: WatchPlayerProps) {
+function WatchPlayer({ file,intent, series, run, preferences, movieId, shelfId, viewer, fromStart, onReplay, screen, onVideoElement }: WatchPlayerProps) {
+  const features=useCapabilities().caps?.features;
+  const restricted=!!features?.restricted;
+  const protectedMedia=!!features?.protectedMedia;
   const caps = useMemo(() => probeBrowserCaps(), []);
   const hlsEngine = chooseHlsEngine(caps);
-  const playback = usePlaybackSource(movieId, caps.request, viewer,intent,shelfId,fileLookup);
+  const playback = usePlaybackSource(movieId, caps.request, viewer,intent,shelfId,file,protectedMedia);
   // String id: the title page's cache key (`['movie', '7']`), so the cover's backdrop and title are usually there already.
-  const movie = useMovie(movieId ? String(movieId) : undefined);
+  const legacyMovie=useMovie(movieId && !protectedMedia ? String(movieId) : undefined);
+  const scopedMovie=usePrivate<import('@ottlib/shared').Movie>('/api/movies/'+movieId,protectedMedia);
+  const movie=protectedMedia?scopedMovie:legacyMovie;
   const source = playback.source;
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
   const handleVideo = useCallback((element: HTMLVideoElement | null) => { setVideo(element); onVideoElement(element); }, [onVideoElement]);
@@ -122,6 +134,7 @@ function WatchPlayer({ fileLookup,intent, series, run, preferences, movieId, she
   const endGuardMs = source?.kind === 'hls' ? source.durationMs ?? null : null;
   const endGuard = useMemo<EndGuard>(() => ({ durationMs: endGuardMs, lastFalseEnd }), [endGuardMs]);
   const scrub = useScrub(video, source);
+  useActivity(video,movieId,features?.history===1?playback.generation:null,viewer?.token ?? null);
   const { complete, status, retry, temporary } = usePlaybackProgress(video, { movieId, viewer, generation: playback.generation, fallbackDurationMs: source?.durationMs ?? null, shelfId, endGuard, scrubbing: scrub.scrubbingRef });
   const state = useVideoState(video, source?.durationMs ?? null, endGuard);
   const commands = usePlayerCommands(video);
@@ -146,6 +159,12 @@ function WatchPlayer({ fileLookup,intent, series, run, preferences, movieId, she
     setSwitchStartMs(positionMs);
     switchTo({ ...change, startMs: positionMs });
   }, [video, switchStartMs, source?.resumePositionMs, switchTo]);
+  useEffect(()=>{
+    if(!source || !playback.expiresAtMs)return;
+    const renew=setTimeout(()=>reopen({audioOrder:source.audioOrder,burnSubtitleOrder:source.burnSubtitleOrder}),
+      Math.max(1000,playback.expiresAtMs-Date.now()-60000));
+    return ()=>clearTimeout(renew);
+  },[playback.expiresAtMs,source,reopen]);
   const memory = useTrackMemory(movieId,viewer?.scope,series,{audio:preferences?.audioLanguage ?? undefined,subtitle:preferences?.subtitleLanguage ?? undefined});
   const tracks = usePlayerTracks({ video, source, reopen, restart: switchTo, remembered: memory.wanted, onPick: memory.record });
   const picture = usePictureMode(movieId);
@@ -201,14 +220,14 @@ function WatchPlayer({ fileLookup,intent, series, run, preferences, movieId, she
   const creditsKind = credits.showSkip ? 'skip' : credits.showWatch ? 'watch' : null;
   const cueClearance = { style:captions, upNext: upNextShown, creditsButton: creditsKind ? (isSkipCreditsRaised(creditsKind, upNextShown) ? 'raised' as const : 'low' as const) : null };
   return <div onPointerMove={controls.show} className={`relative h-full w-full ${controls.visible ? '' : 'cursor-none'}`}>
-    {problem ? <PlaybackProblem movieId={movieId} message={problem} onBack={leave} onRetry={()=>{
+    {problem ? <PlaybackProblem external={!protectedMedia} movieId={movieId} message={problem} onBack={leave} onRetry={()=>{
       setFailure(null);
       if(source)reopen({audioOrder:source.audioOrder,burnSubtitleOrder:source.burnSubtitleOrder});
       else playback.retryRecovery();
     }} onConvert={source && !attempted.current && source.mode!=='transcode' && hlsEngine!=='none' && caps.request.video.includes('h264') && caps.request.audio.includes('aac')?recover:undefined}/> : <>
       {source && <VideoSurface source={source} hlsEngine={hlsEngine} startMs={startMs} textTracks={tracks.readyTracks} onVideoElement={handleVideo} onPlaybackError={onPlaybackError} endGuard={endGuard} pictureMode={picture.mode} cueClearance={cueClearance} />}
       {/* Same slot with or without a source, so the cover isn't remounted when the source arrives. */}
-      <StartCover title={movie.data?.title ?? null} backdropUrl={movie.data?.backdropUrl ?? null} source={source ?? null} startMs={startMs} firstFrame={state.firstFrame && Boolean(source)} />
+      <StartCover title={movie.data?.title ?? null} backdropUrl={protectedMedia?null:movie.data?.backdropUrl ?? null} source={source ?? null} startMs={startMs} firstFrame={state.firstFrame && Boolean(source)} />
       {source && <>
         <PlayerTapLayer onTogglePlay={togglePlay} onToggleControls={controls.toggle} onSeekBy={commands.seekBy} />
         {tracks.subtitleFailed && <p role="status" className="pointer-events-none absolute left-1/2 top-16 z-20 max-w-[90%] -translate-x-1/2 rounded bg-black/80 px-3 py-2 text-center text-sm text-white">Could not load subtitles. Try again or choose another track.</p>}
@@ -217,8 +236,8 @@ function WatchPlayer({ fileLookup,intent, series, run, preferences, movieId, she
           <button className="shrink-0 rounded-lg bg-black/70 px-3 py-2 text-sm" onClick={()=>{video?.pause();setOptions(true);}}>
             {series?'Episodes & options':'Playback options'}</button>
         </div>}
-        {options && <PlayerOptions video={video} source={source} movie={movie.data} series={series} style={captions} change={setCaptions} close={()=>setOptions(false)}/>}
-        {state.ended && intent==='single' && movie.data?.mediaType==='movie' && upNext.nextKnown && !upNext.next &&
+        {options && <PlayerOptions initialSeason={file?.seasonId ?? undefined} video={video} source={source} movie={movie.data} series={series} style={captions} change={setCaptions} close={()=>setOptions(false)}/>}
+        {!restricted && state.ended && intent==='single' && movie.data?.mediaType==='movie' && upNext.nextKnown && !upNext.next &&
           <div className="absolute inset-x-4 bottom-32 z-10 mx-auto max-h-[55dvh] max-w-4xl overflow-y-auto text-foreground">
             <RecommendationsRow movieId={String(movieId)}/>
           </div>}
@@ -228,13 +247,15 @@ function WatchPlayer({ fileLookup,intent, series, run, preferences, movieId, she
           onTogglePlay={togglePlay} onSeekBy={commands.seekBy} onSeekTo={commands.seekTo} scrub={scrub}
           onVolume={commands.setVolume} onToggleMute={commands.toggleMute} onToggleFullscreen={screen.toggle}
           audioItems={audioItems(tracks.audioTracks, source.audioOrder)} onSelectAudio={tracks.selectAudio}
-          subtitleItems={subtitleItems({ text: tracks.text, burnIn: tracks.burnIn, status: tracks.status, current: tracks.current })} onSelectSubtitle={tracks.selectSubtitle} onFindSubtitles={finder.show}
+          subtitleItems={subtitleItems({ text: tracks.text, burnIn: tracks.burnIn, status: tracks.status, current: tracks.current })} onSelectSubtitle={tracks.selectSubtitle} onFindSubtitles={restricted?undefined:finder.show}
           menu={menu} onMenu={setMenu}
           picture={{ mode: picture.mode, onSelect: picture.setMode }}
-          more={{ positionMs: state.positionMs, credits: source.credits, autoSkip: source.autoSkipCredits, choice: creditsActions.choice, onCommand: (command) => void creditsActions.run(command, state.positionMs) }}
+          more={restricted?undefined:{ positionMs: state.positionMs, credits: source.credits, autoSkip: source.autoSkipCredits, choice: creditsActions.choice, onCommand: (command) => void creditsActions.run(command, state.positionMs) }}
         />
         {resumeAtMs && switchStartMs === null ? <ResumeChip positionMs={resumeAtMs} onStartOver={() => commands.seekTo(0)} /> : null}
-        {upNext.next && (phase.kind === 'preview' || phase.kind === 'countdown') && <UpNextOverlay notice={upNext.notice} next={upNext.next} phase={phase} onPlayNow={upNext.playNow} onCancel={()=>{upNext.cancel();controls.show();document.querySelector<HTMLButtonElement>('button[aria-label="Back"]')?.focus();}} />}
+        {upNext.next && (phase.kind === 'preview' || phase.kind === 'countdown') && <UpNextOverlay hideArt={protectedMedia} notice={upNext.notice} next={upNext.next} phase={phase} onPlayNow={upNext.playNow} onCancel={()=>{upNext.cancel();controls.show();document.querySelector<HTMLButtonElement>('button[aria-label="Back"]')?.focus();}} />}
+        {features?.markers===1 && !creditsKind && !scrub.scrubbing && !options && !state.ended &&
+          <MarkerSkip id={movieId} position={state.positionMs} duration={state.durationMs} seek={commands.seekTo}/>}
         {creditsKind && <SkipCreditsButton kind={creditsKind} aboveUpNext={upNextShown} onPress={creditsKind === 'skip' ? credits.skipCredits : credits.watchCredits} />}
       </>}
     </>}

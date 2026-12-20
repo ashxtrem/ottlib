@@ -1,4 +1,5 @@
 import type { BrowseItem, BrowsePage } from '@ottlib/shared/catalog';
+import { useArt } from '../household/media';
 import { useRef } from 'react';
 import { useRowOffset } from '../hooks/useRowOffset';
 import { Link } from 'react-router-dom';
@@ -23,7 +24,7 @@ export function ListButton({item}:{item:BrowseItem}) {
 }
 
 export function Art({item,wide=false}:{item:BrowseItem;wide?:boolean}) {
-  const url=wide?item.artwork.backdrop480 ?? item.artwork.poster240:item.artwork.poster240;
+  const url=useArt(wide?item.artwork.backdrop480 ?? item.artwork.poster240:item.artwork.poster240);
   return <div className={wide?'aspect-video overflow-hidden rounded-xl bg-surface-raised':'aspect-[2/3] overflow-hidden rounded-xl bg-surface-raised'}>
     {url && <img key={url} loading="lazy" decoding="async" alt="" className="h-full w-full object-cover transition-transform group-hover:scale-105"
       src={url} onError={e=>e.currentTarget.hidden=true}/>}</div>;
@@ -35,7 +36,7 @@ export function Cards({page,row=false,rowId,offline=false,collection=false}:{pag
   const ref=useRef<HTMLDivElement>(null);
   useRowOffset(ref,scope+':'+rowId,true);
   return <div ref={row?ref:undefined} className={row?'flex snap-x gap-4 overflow-x-auto p-1 pb-4':'grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6'}>
-    {page.items.filter(item=>!item.movieId || !isHidden({id:item.movieId,showKey:"showKey" in item && typeof item.showKey==="string"?item.showKey:null})).map(item=>
+    {page.items.filter(item=>!item.movieId || !isHidden({id:item.movieId,showKey:item.showKey})).map(item=>
       <article data-card-id={item.key} data-card-row={rowId} key={item.key} className={row?'w-36 shrink-0 snap-start space-y-2 md:w-44':'min-w-0 space-y-2'}>
         <Link className="group block space-y-1 rounded-xl hover:text-accent" to={detailPath(item)+(collection?'?intent=collection':'')}>
           <Art item={item}/>

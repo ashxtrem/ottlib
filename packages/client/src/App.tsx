@@ -1,3 +1,9 @@
+import { useAccessPinActions,useAuthStatus } from './hooks/useAccessPin';
+import { HistoryPage } from './household/History';
+import { Policies } from './household/Policies';
+import { Remote } from './household/Remote';
+import { useCurrentProfile,useDeselectProfile } from './hooks/useProfile';
+import { button } from './catalog/Cards';
 import { useBrowseAnchor } from './hooks/useBrowseAnchor';
 import { useCapabilities, useRefreshCatalog } from './catalog/useCatalog';
 import { Discover } from './catalog/Discover';
@@ -51,8 +57,12 @@ const sectionLinkClassName = ({ isActive }: { isActive: boolean }) => `rounded-f
 
 /** Home (rows, like the TV and phone apps) first; the full library grid second. */
 function SectionLinks() {
-  const {catalog,caps}=useCapabilities();
-  return <nav aria-label="Sections" className="flex flex-wrap items-center gap-1"><NavLink to="/" end viewTransition className={sectionLinkClassName}>Home</NavLink><NavLink to="/library" viewTransition className={sectionLinkClassName}>Library</NavLink>{catalog && <>
+  const {catalog,caps,owner}=useCapabilities();
+  return <nav aria-label="Sections" className="flex flex-wrap items-center gap-1"><NavLink to="/" end viewTransition className={sectionLinkClassName}>Home</NavLink>{!caps?.features.restricted && <NavLink to="/library" viewTransition className={sectionLinkClassName}>Library</NavLink>}
+    {caps?.features.history===1 && <NavLink to="/history" className={sectionLinkClassName}>History</NavLink>}
+    {caps?.features.pairing===1 && <NavLink to="/remote" className={sectionLinkClassName}>Remote</NavLink>}
+    {owner && caps?.features.kids===1 && <NavLink to="/kids" className={sectionLinkClassName}>Kids profiles</NavLink>}
+    {catalog && <>
     <NavLink to="/catalog" className={sectionLinkClassName}>Browse</NavLink>
     {caps?.features.list===1 && <NavLink to="/my-list" className={sectionLinkClassName}>My List</NavLink>}
     {caps?.features.home===1 && <NavLink to="/feed" className={sectionLinkClassName}>For you</NavLink>}
@@ -66,8 +76,9 @@ export function App() {
 }
 
 function CatalogueRoutes() {
-  const {catalog,scope,isPending,isError,refetch}=useCapabilities();
+  const {catalog,caps,scope,isPending,isError,refetch}=useCapabilities();
   useBrowseAnchor(scope ?? 'catalog');
+  if(!catalog && caps?.features.restricted)return <p>Ask the owner to enable catalogue browsing.</p>;
   if(!catalog) return <p>{isPending?'Connecting…':isError?<button onClick={()=>refetch()}>Retry connection</button>:<Link to="/library">Open file library</Link>}</p>;
   return <Routes key={scope}>
     <Route path="/feed" element={<Feed/>}/>
@@ -77,12 +88,38 @@ function CatalogueRoutes() {
     <Route path="/series/:id/seasons/:seasonId" element={<Title/>}/>
     <Route path="/series/:id" element={<Title/>}/>
     <Route path="/titles/:id" element={<Title/>}/>
-    <Route path="/review" element={<Review/>}/>
+    {!caps?.features.restricted && <Route path="/review" element={<Review/>}/>}
+    {caps?.features.restricted===1 && <Route path="*" element={<Discover/>}/>}
   </Routes>;
 }
 
 function HeaderLayout() {
-  useRefreshCatalog();
+  const {caps,scope,isPending,isError,refetch}=useCapabilities(true);
+  const current=useCurrentProfile();
+  const deselect=useDeselectProfile();
+  if(current.data && (isPending || (isError && (!caps || caps.features.protectedMedia))))return <section className="space-y-3 p-6">
+    <p>{isPending?'Connecting…':'Wake the server computer manually and check your network.'}</p>
+    <button className={button} onClick={()=>refetch()}>Retry connection</button>
+    <button className={button} onClick={()=>deselect.mutate()}>Switch profile</button>
+  </section>;
+  return <Sections key={scope} restricted={!!caps?.features.restricted}/>;
+}
+
+function ScanRefresh() {useRefreshCatalog();return <ScanStatusBanner/>;}
+
+function RestrictedSession() {
+  const deselect=useDeselectProfile();
+  const auth=useAuthStatus();
+  const {logout}=useAccessPinActions();
+  return <div className="ml-auto flex flex-wrap gap-2">
+    <button className={button} disabled={deselect.isPending} onClick={()=>deselect.mutate()}>Switch profile</button>
+    {auth.data?.pinEnabled && <button className={button} disabled={logout.isPending} onClick={()=>logout.mutate()}>Sign out</button>}
+    {logout.error && <p role="alert">{logout.error.message}</p>}
+  </div>;
+}
+
+function Sections({restricted}:{restricted:boolean}) {
+  const {caps,owner,catalog}=useCapabilities();
   const { pathname } = useLocation();
   useSearchShortcut();
   const scrollSentinel = useRef<HTMLDivElement>(null);
@@ -95,5 +132,11 @@ function HeaderLayout() {
     return () => observer.disconnect();
   }, []);
   const hasMediaToolbar = pathname === '/library' || /^\/shelves\/\d+$/.test(pathname);
-  return <div className="min-h-screen"><div ref={scrollSentinel} className="h-px" aria-hidden="true" /><header className={`sticky top-0 z-30 bg-canvas/95 px-4 py-3 transition-[border-color,box-shadow] duration-fast ease-standard ${scrolled ? 'border-b border-border shadow-sm' : 'border-b border-transparent'}`}><div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3"><Link to="/" viewTransition className={`shrink-0 rounded-full transition-transform duration-fast ease-emphasis hover:scale-105 ${focusRing}`}><img src="/icons/ottlib-192.png" alt="OttLib home" className="h-10 w-10" /></Link><SectionLinks />{hasMediaToolbar && <div id="library-toolbar" className="order-last w-full min-w-0 sm:order-none sm:w-auto sm:flex-1" />}<ProfileMenu className="ml-auto" /></div></header><ScanStatusBanner /><main className="mx-auto max-w-7xl px-4 py-6 pb-24"><Routes><Route path="/" element={<HomePage />} /><Route path="/library" element={<LibraryPage />} /><Route path="/movie/:id" element={<MovieDetailPage />} /><Route path="/settings" element={<SettingsPage />} /><Route path="/torrents" element={<TorrentSearchPage />} /><Route path="/torrents/upgrades" element={<UpgradeFinderPage />} /><Route path="*" element={<CatalogueRoutes/>}/><Route path="/hidden" element={<HiddenTitlesPage />} /><Route path="/shelves" element={<ShelvesPage />} /><Route path="/shelves/:id" element={<ShelfDetailPage />} /></Routes></main><FloatingNavigationButtons /></div>;
+  return <div className="min-h-screen"><div ref={scrollSentinel} className="h-px" aria-hidden="true" /><header className={`sticky top-0 z-30 bg-canvas/95 px-4 py-3 transition-[border-color,box-shadow] duration-fast ease-standard ${scrolled ? 'border-b border-border shadow-sm' : 'border-b border-transparent'}`}><div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3"><Link to="/" viewTransition className={`shrink-0 rounded-full transition-transform duration-fast ease-emphasis hover:scale-105 ${focusRing}`}><img src="/icons/ottlib-192.png" alt="OttLib home" className="h-10 w-10" /></Link><SectionLinks />{hasMediaToolbar && <div id="library-toolbar" className="order-last w-full min-w-0 sm:order-none sm:w-auto sm:flex-1" />}{restricted?<RestrictedSession/>:<ProfileMenu className="ml-auto" />}</div></header>{!restricted && <ScanRefresh/>}<main className="mx-auto max-w-7xl px-4 py-6 pb-24"><Routes>
+    {caps?.features.history===1 && <Route path="/history" element={<HistoryPage/>}/>}
+    {caps?.features.pairing===1 && <Route path="/remote" element={<Remote/>}/>}
+    {owner && caps?.features.kids===1 && <Route path="/kids" element={<Policies/>}/>}
+    <Route path="/" element={caps?.features.protectedMedia && catalog?<Discover/>:restricted?<p>Enable catalogue browsing to continue.</p>:<HomePage />} />
+    <Route path="*" element={<CatalogueRoutes/>}/>
+    {!restricted && <><Route path="/library" element={<LibraryPage />} /><Route path="/movie/:id" element={<MovieDetailPage />} /><Route path="/settings" element={<SettingsPage />} /><Route path="/torrents" element={<TorrentSearchPage />} /><Route path="/torrents/upgrades" element={<UpgradeFinderPage />} /><Route path="/hidden" element={<HiddenTitlesPage />} /><Route path="/shelves" element={<ShelvesPage />} /><Route path="/shelves/:id" element={<ShelfDetailPage />} /></>}</Routes></main>{!restricted && <FloatingNavigationButtons />}</div>;
 }

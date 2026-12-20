@@ -9,9 +9,9 @@ import { Modal } from '../Modal';
 export const defaults={delay:0,large:false,solid:false,top:false};
 export type Captions=typeof defaults;
 
-function Episodes({id,movie}:{id:string;movie?:Movie}) {
+function Episodes({id,movie,initialSeason}:{id:string;movie?:Movie;initialSeason?:string}) {
   const query=useCatalog<TitleDetail>('/api/series/'+encodeURIComponent(id));
-  const [seasonId,choose]=useState('');
+  const [seasonId,choose]=useState(initialSeason ?? '');
   const [cursor,set]=useState('');
   const seasons=query.data?.seasons;
   const season=seasons?.find(s=>seasonId?s.id===seasonId:s.season===movie?.season) ?? seasons?.[0];
@@ -26,8 +26,8 @@ function Episodes({id,movie}:{id:string;movie?:Movie}) {
   </section>;
 }
 
-export function PlayerOptions({movie,series,source,video,style,change,close}:{
-  movie?:Movie;series?:string;source:PlaybackSource;video:HTMLVideoElement|null;
+export function PlayerOptions({movie,series,initialSeason,source,video,style,change,close}:{
+  movie?:Movie;series?:string;initialSeason?:string;source:PlaybackSource;video:HTMLVideoElement|null;
   style:Captions;change:(style:Captions)=>void;close:()=>void
 }) {
   const quality=video?.getVideoPlaybackQuality?.();
@@ -46,7 +46,7 @@ export function PlayerOptions({movie,series,source,video,style,change,close}:{
             onChange={()=>change({...style,[key]:!style[key]})}/> {['Large text','Solid background','Top position'][i]}</label>)}
           <button className="underline" onClick={()=>change(defaults)}>Reset</button>
         </fieldset>}
-      {series && <Episodes id={series} movie={movie}/>}
+      {series && <Episodes id={series} initialSeason={initialSeason} movie={movie}/>}
     </section>
   </Modal>;
 }

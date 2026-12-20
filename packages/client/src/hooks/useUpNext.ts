@@ -42,12 +42,13 @@ export function useUpNext({movieId,shelfId,generation,intent,series,run=0,blocke
   const [nowMs,tick]=useState(Date.now);
   const live=useRef(false);
   const busy=useRef(false);
+  const [retryEpoch,retry]=useState(0);
   const aborted=useRef(false);
   const read=useCallback(async ():Promise<NextDecision|null>=>{
     const url='/api/movies/'+movieId+'/next';
     if(intent) return generation?api<NextDecision>(url+'?decision=details&generation='+generation):null;
     const target=await api<Movie|null>(url+(shelfId?'?shelfId='+shelfId:''));
-    return {target,reason:'legacy',autoplay:false,requiresConfirmation:true,gap:false};
+    return {intent:shelfId?'orderedShelf':'single',shelfId:shelfId ?? null,target,reason:'legacy',autoplay:false,requiresConfirmation:true,gap:false};
   },[intent,generation,movieId,shelfId]);
 
   const early=!ended && reachedStartAt(positionMs,startAtMs);
@@ -71,7 +72,7 @@ export function useUpNext({movieId,shelfId,generation,intent,series,run=0,blocke
   useLayoutEffect(()=>{
     epoch.current++;
     return ()=>{epoch.current++;};
-  },[triggered,hold,startAtMs,generation,ended]);
+  },[triggered,hold,startAtMs,generation]);
   const stopCountdown=useCallback(()=>{epoch.current++;setStart(null);},[]);
   useEffect(()=>{
     const now=Date.now();
@@ -94,7 +95,7 @@ export function useUpNext({movieId,shelfId,generation,intent,series,run=0,blocke
 
   const advance=useCallback(async (auto:boolean)=>{
     if(busy.current || aborted.current || !live.current || blocked) return;
-    if(next && decision?.requiresConfirmation &&
+    if(next && (decision?.requiresConfirmation || decision?.gap) &&
       !confirm('Check the queue ('+decision.reason+'). Continue to '+next.title+'?'))return;
     if(auto && (!triggered || hold))return;
     const started=epoch.current;
@@ -122,9 +123,13 @@ export function useUpNext({movieId,shelfId,generation,intent,series,run=0,blocke
       navigate('/watch/'+next.id+'?'+query,{replace:true});
     } catch {
       if(!stale()){cancel();onEarlyNextFailed?.();}
-    } finally {busy.current=false;}
+    } finally {
+      busy.current=false;
+      // A pause or seek can end while revalidation is awaiting the server.
+      if(auto && live.current && !aborted.current && epoch.current!==started)retry(n=>n+1);
+    }
   },[triggered,hold,blocked,next,decision,read,cancel,beforeEarlyNext,navigate,movieId,intent,run,shelfId,series,onEarlyNextFailed]);
-  useEffect(()=>{if(phase.kind==='advance' && triggered && !hold)void advance(true);},[phase.kind,triggered,hold,advance]);
+  useEffect(()=>{if(phase.kind==='advance' && triggered && !hold)void advance(true);},[phase.kind,triggered,hold,advance,retryEpoch]);
   const notice=!near || cancelled?null:(decision?.gap?'Episode or file missing':decision?.requiresConfirmation?'Confirm next · '+decision.reason:
     next && run>=2?'Still watching?':decision===null?'Next title unavailable':null);
   return {next,stopCountdown,nextKnown:decision!==undefined,phase,playNow:()=>void advance(false),cancel,cancelled,notice,automatic};

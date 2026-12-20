@@ -20,7 +20,7 @@ describe('intentional starts',()=>{
   });
 
   it('stops on a different successor, gaps, changed eligibility or unavailable media',()=>{
-    const a:NextDecision={target:{id:3} as Movie,autoplay:true,reason:'series',requiresConfirmation:false,gap:false};
+    const a:NextDecision={intent:"series",shelfId:null,target:{id:3} as Movie,autoplay:true,reason:'series',requiresConfirmation:false,gap:false};
     expect(canAdvance(a)).toBe(true);
     expect(sameDecision(a,{...a,target:{id:4} as Movie})).toBe(false);
     for(const patch of [{autoplay:false},{target:null},{requiresConfirmation:true},{gap:true},{target:{id:3,missing:true} as Movie}]) {

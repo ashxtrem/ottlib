@@ -8,6 +8,7 @@ const tokenChangedEvent = 'ottlib:profile-token-changed';
 // Kept in memory too, so a browser with blocked storage still keeps its profile for this page load.
 let memoryToken: string | null = null;
 let memoryOnly = false;
+let switchingTabs = false;
 
 export function getProfileToken(): string | null {
   try { return memoryOnly ? memoryToken : localStorage.getItem(tokenKey); } catch { return memoryToken; }
@@ -29,7 +30,8 @@ export function subscribeProfileToken(listener: () => void): () => void {
   const onStorage = (event: StorageEvent) => {
     if (event.key !== tokenKey && event.key !== null) return;
     memoryOnly = false;
-    listener();
+    // A profile changed in another tab. Drop the entire old in-memory query tree and route.
+    if(!switchingTabs){switchingTabs=true;window.location.replace('/');}
   };
   window.addEventListener(tokenChangedEvent, listener);
   window.addEventListener('storage', onStorage);

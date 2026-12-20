@@ -38,6 +38,8 @@ export function ProfileGate({ children }: { children: ReactNode }) {
     };
   }, [profileId, token,client]);
   // A server without profiles (or a failed check) keeps the app usable rather than blocking it.
+  if(current.data===undefined && current.isError && current.error && !(current.error instanceof ApiError && current.error.status===404))
+    return <button className="p-6" onClick={()=>current.refetch()}>Wake the server and retry profile verification</button>;
   if (current.data === undefined) return current.isError ? <>{children}</> : null;
   if (current.data === null) return <ProfilePicker />;
   return <>{children}</>;
