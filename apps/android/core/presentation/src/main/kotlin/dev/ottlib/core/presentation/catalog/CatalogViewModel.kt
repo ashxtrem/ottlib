@@ -81,7 +81,7 @@ class CatalogViewModel(
     }
 
     /** Resolve against current visibility and keep the source row for playback intent. */
-    fun featured(): Pair<String, BrowseItem>? {
+    fun featured(visible: (String) -> List<BrowseItem> = this::visible): Pair<String, BrowseItem>? {
         previewKey?.let { (row, key) ->
             if (sections.any { it.id == row }) {
                 visible(row).find { it.key == key }?.let { return row to it }

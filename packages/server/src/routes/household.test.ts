@@ -1,3 +1,6 @@
+import { HouseholdPolicy } from '../services/householdPolicy.js';
+import { FfmpegLocator } from '../providers/transcode/ffmpegLocator.js';
+import { fakeJpeg } from '../services/frames/frameFixture.js';
 import {randomUUID} from 'node:crypto';
 import {fileIdentity,fileMtimeMs} from '../services/scanner/fileIdentity.js';
 import {mkdirSync,lstatSync,mkdtempSync,renameSync,rmSync,utimesSync,writeFileSync} from 'node:fs';
@@ -274,4 +277,73 @@ it('returns only authorized exact timeline peers and includes the requested file
   expect((await call('/api/catalog/file/1',owner)).json().peerMovieIds).toEqual([1,2]);
   expect((await call('/api/catalog/file/1',kid)).json().peerMovieIds).toEqual([1]);
   expect((await call('/api/maintenance/status',kid)).json().canMaintain).toBe(false);
+});
+
+it('rechecks expiring grants before sending artwork and protects warm hits after replacement', async () => {
+  const {call,owner,select,root} = await setup();
+  await call('/api/profiles/1/pin',owner,'PUT',{pin:'1234'});
+  await call(policy,owner,'PUT',{...rule,allow:[1]});
+  const kid = await select(2);
+  const url = (await call('/api/catalog',kid)).json().items[0].artwork.fallback480;
+  const { grant, expiresAtMs } = (await call('/api/movies/1/media-grant',kid,'POST')).json();
+  const run = vi.fn(async (args:string[]) => {
+    writeFileSync(args.at(-1)!,fakeJpeg);
+    vi.spyOn(Date,'now').mockReturnValue(expiresAtMs + 1);
+    return {code:0,stdout:'',stderr:''};
+  });
+  vi.spyOn(FfmpegLocator.prototype,'locate').mockResolvedValue({
+    path:'test',version:'test',encoders:new Set(),filters:new Set(),run
+  });
+  expect((await call(url+'?grant='+grant)).statusCode).toBe(404);
+  expect(run).toHaveBeenCalledOnce();
+  expect((await call(url,kid)).statusCode).toBe(200);
+  expect((await call(url,kid)).statusCode).toBe(200);
+  expect(run).toHaveBeenCalledTimes(2);
+  writeFileSync(join(root,'Atlas.mp4'),'different content');
+  expect((await call(url,kid)).statusCode).toBe(403);
+});
+
+it('distinguishes unavailable encoding from transient artwork errors', async () => {
+  const {call,owner} = await setup();
+  const url = (await call('/api/catalog',owner)).json().items[0].artwork.fallback480;
+  const locate = vi.spyOn(FfmpegLocator.prototype,'locate').mockResolvedValue(null);
+  expect((await call(url,owner)).statusCode).toBe(404);
+  locate.mockRejectedValue(new Error('temporarily unavailable'));
+  const busy = await call(url,owner);
+  expect(busy.statusCode).toBe(503);
+  expect(busy.headers['retry-after']).toBe('1');
+  expect(busy.json()).toEqual({error:'BUSY'});
+});
+
+it('keeps the last restricted cache lookup before bearer validation, even on a grant-only request', async () => {
+  const {call,owner,select,authenticate} = await setup();
+  await call('/api/profiles/1/pin',owner,'PUT',{pin:'1234'});
+  await call(policy,owner,'PUT',{...rule,allow:[1]});
+  const {token} = (await call('/api/auth/pin',owner,'PUT',{newPin:'3841'})).json();
+  authenticate(token);
+  const kid = await select(2);
+  const url = (await call('/api/catalog',kid)).json().items[0].artwork.fallback480;
+  const {grant} = (await call('/api/movies/1/media-grant',kid,'POST')).json();
+  const link = url + '?grant=' + grant;
+  vi.spyOn(FfmpegLocator.prototype,'locate').mockResolvedValue({
+    path:'test', version:'test', encoders:new Set(), filters:new Set(),
+    run:async args => {
+      writeFileSync(args.at(-1)!,fakeJpeg);
+      return {code:0,stdout:'',stderr:''};
+    }
+  });
+  expect((await call(link)).statusCode).toBe(200);
+  const verify = HouseholdPolicy.prototype.verifiedMedia;
+  const lookups = vi.spyOn(HouseholdPolicy.prototype,'verifiedMedia');
+  expect((await call(link)).statusCode).toBe(200);
+  // Request authorization, cache selection, final version check. No fourth lookup in onSend.
+  expect(lookups).toHaveBeenCalledTimes(3);
+  lookups.mockClear();
+  lookups.mockImplementation(async function(this: HouseholdPolicy, id) {
+    const media = await verify.call(this,id);
+    if (lookups.mock.calls.length === 3) await call('/api/auth/logout',undefined,'POST');
+    return media;
+  });
+  expect((await call(link)).statusCode).toBe(404);
+  expect((await call(link)).statusCode).toBe(401);
 });

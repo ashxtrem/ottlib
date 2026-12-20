@@ -20,8 +20,8 @@ fun BrowseItem.wideArt(compact: Boolean = false): String? {
     return artwork["still$size"] ?: artwork["backdrop$size"] ?: artwork["fallback480"] ?: backdropUrl
 }
 
-fun BrowseItem.meta() = listOfNotNull(
-    year, formatRuntime(null, durationMs), rating?.let { "★ $it" },
+fun BrowseItem.meta(formatRating: (Double) -> String = { it.toString() }) = listOfNotNull(
+    year, formatRuntime(null, durationMs), rating?.let { "★ ${formatRating(it)}" },
     genres.take(3).joinToString(", ").ifBlank { null },
     if (inList) "✓ My List" else null,
     if (rewatch) "Rewatch" else if (watched) "Watched" else null,

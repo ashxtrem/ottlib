@@ -40,7 +40,7 @@ import dev.ottlib.tv.ui.profiles.rememberSwitchProfileFocus
 private enum class SettingsDialog { Audio, Subtitles, SkipBack, SkipForward, Picture, AutoPlay }
 
 @Composable
-fun SettingsScreen(onNavigate: (TopDestination) -> Unit, onOpenHidden: () -> Unit, onChangeServer: () -> Unit) {
+fun SettingsScreen(catalogNav: dev.ottlib.core.presentation.catalog.CatalogNavigation, onNavigate: (TopDestination) -> Unit, onOpenHidden: () -> Unit, onChangeServer: () -> Unit) {
     val container = appContainer()
     val session by container.catalogSession.collectAsStateWithLifecycle()
     val viewModel = viewModel { SettingsViewModel(container.connection, container.playbackPreferences, container.api, container.deviceIdentity, session?.restricted == true) }
@@ -67,6 +67,11 @@ fun SettingsScreen(onNavigate: (TopDestination) -> Unit, onOpenHidden: () -> Uni
             ListItem(selected = false, onClick = options::changeArt, modifier = Modifier.focusRequester(first),
                 headlineContent = { Text(stringResource(dev.ottlib.tv.R.string.browse_home_artwork)) },
                 trailingContent = { Text(if (options.cinematic) stringResource(dev.ottlib.tv.R.string.browse_cinematic) else stringResource(dev.ottlib.tv.R.string.browse_standard)) })
+            session?.takeIf { it.enabled }?.let { bound ->
+                androidx.compose.runtime.key(bound.viewer, bound.scope) {
+                    HomeSettings(bound, catalogNav)
+                }
+            }
             ListItem(selected = false, onClick = options::changeSize, headlineContent = { Text(stringResource(dev.ottlib.tv.R.string.browse_large_text)) },
                 trailingContent = { Text(if (options.large) "On" else "Off") })
             ListItem(selected = false, onClick = options::changeMotion, headlineContent = { Text(stringResource(dev.ottlib.tv.R.string.browse_reduce_motion)) },

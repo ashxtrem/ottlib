@@ -69,9 +69,12 @@ export function summarize(files:CatalogFile[], canMaintain:boolean, episodes=fal
     ? JSON.parse(f.directors_json ?? '[]') as string[] : []))].slice(0,20);
   const missingCut=Boolean(active?.missing);
   const playable = !selected.missing && (!series || !!active || !!adjacent);
-  const artworkFile = series ? first : selected;
+  // Artwork can use another authorized file without changing the resume or episode decision.
+  const preferred = series ? first : selected;
+  const artworkFile = preferred.missing ? available[0] ?? preferred : preferred;
   const avoidSpoilers = first.episode!==null && !selected.watched;
-  const art = {...artworkFile,backdrop:avoidSpoilers?null:artworkFile.backdrop};
+  const hideBackdrop = avoidSpoilers || (preferred.missing && artworkFile.episode !== null && !artworkFile.watched);
+  const art = {...artworkFile,backdrop:hideBackdrop?null:artworkFile.backdrop};
   const title = displayMovieTitle(selected);
   return { files,selected,item:{
     key:kind==='episode'?episodeKey(first):first.titleId,kind,title:series?hiddenDisplayTitle(title,first.titleId):title,
