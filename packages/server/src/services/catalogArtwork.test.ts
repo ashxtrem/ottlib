@@ -4,7 +4,7 @@ import { CatalogArtwork, variants } from './catalogArtwork.js';
 import { fakeJpeg } from './frames/frameFixture.js';
 
 it('pauses optional artwork during playback and reuses cached variants while busy',async()=>{
-  const file={id:1,poster:null,backdrop:null,episode:1,watched:1,missing:0,size:1,mtime:1};
+  const file={id:1,poster:null,backdrop:null,episode:1,watched:1,missing:0,size:1,mtime:1,physicalEdition:'first'};
   const urls=variants(file,true);
   const rev=urls.fallback480.split('/').at(-1)!;
   let busy=true;
@@ -26,4 +26,26 @@ it('pauses optional artwork during playback and reuses cached variants while bus
   expect(await request()).toEqual(fakeJpeg);
   expect(run).toHaveBeenCalledTimes(1);
   expect(variants({...file,mtime:2},true).still480).not.toBe(urls.still480);
+});
+
+it('rejects a cached still after only the physical edition changes',async()=>{
+  const file={id:1,poster:null,backdrop:null,episode:1,watched:1,missing:0,size:1,mtime:1,physicalEdition:'first'};
+  const run=vi.fn(async(args:string[])=>{
+    await writeFile(args.at(-1)!,Buffer.from(file.physicalEdition));
+    return {code:0,stdout:'',stderr:''};
+  });
+  const art=new CatalogArtwork({artwork:()=>file},'',async()=>({
+    path:'fixture',version:'test',encoders:new Set<string>(),filters:new Set<string>(),run
+  }),()=>false,{movieFile:async()=>({id:1,path:'fixture/a.mkv',folderPath:'fixture',filename:'a.mkv',missing:false})});
+  const request=(url:string)=>art.render(1,'still',480,url.split('/').at(-1)!,1);
+  const old=variants(file,true).still480;
+  expect(await request(old)).toEqual(Buffer.from('first'));
+  expect(await request(old)).toEqual(Buffer.from('first'));
+  expect(run).toHaveBeenCalledTimes(1);
+  file.physicalEdition='replacement';
+  const current=variants(file,true).still480;
+  expect(current).not.toBe(old);
+  expect(await request(old)).toBeUndefined();
+  expect(await request(current)).toEqual(Buffer.from('replacement'));
+  expect(run).toHaveBeenCalledTimes(2);
 });

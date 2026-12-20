@@ -11,7 +11,7 @@ type Source=NonNullable<ReturnType<CatalogRepository['artwork']>>;
 type Art = keyof typeof widths;
 const revision = (name:string) => createHash('sha256').update(name).digest('hex').slice(0,16);
 function source(file:Source,kind:Art) {
-  if (kind==='still') return file.episode && file.watched && !file.missing ? ['still-v1',file.id,file.size,file.mtime].join('/') : null;
+  if (kind==='still') return file.episode && file.watched && !file.missing ? ['still-v2',file.id,file.physicalEdition,file.size,file.mtime].join('/') : null;
   if (kind==='fallback') return 'fallback-v1-'+(file.id%4);
   return file[kind];
 }

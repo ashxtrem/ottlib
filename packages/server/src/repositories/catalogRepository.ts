@@ -6,7 +6,7 @@ export interface Evidence {
   season: number|null; episode: number|null; genres_json: string; cast_json: string; directors_json:string|null; collection_name: string|null;
 }
 export interface CatalogFile extends Evidence {
-  mtime:number; titleId: string; year: number|null; missing: number; height: number|null; hdr: string|null;
+  physicalEdition:string; mtime:number; titleId: string; year: number|null; missing: number; height: number|null; hdr: string|null;
   overview: string|null; rating: number|null; duration: number|null; poster: string|null; backdrop: string|null;
   collection: number|null; added: string; position: number|null; watched: number; updated: string|null;
   listed: number|null; languages: string|null; subtitles: string|null; size: number; runtime: number|null; completedAt: string|null;
@@ -27,7 +27,7 @@ export class CatalogRepository {
       .run(title,season,episode,normalized,id);
   }
   files(profile: number) {
-    return this.db.prepare(`SELECT ${evidence},m.mtime_ms mtime,c.title_id titleId,c.season,c.episode,COALESCE(m.metadata_year,m.parsed_year) year,
+    return this.db.prepare(`SELECT ${evidence},m.mtime_ms mtime,c.edition physicalEdition,c.title_id titleId,c.season,c.episode,COALESCE(m.metadata_year,m.parsed_year) year,
       m.missing,m.video_height height,m.hdr_format hdr,m.overview,m.rating,m.duration_ms duration,m.poster_file poster,
       m.backdrop_file backdrop,m.collection_id collection,m.added_at added,p.position_ms position,w.watched,p.updated_at updated,
       l.sequence listed,m.size,m.runtime,t.languages,t.subtitles,CASE WHEN w.watched THEN w.updated_at END completedAt
@@ -119,9 +119,9 @@ export class CatalogRepository {
     }
   }
   artwork(id:number,profile:number) {
-    return this.db.prepare(`SELECT m.id,m.poster_file poster,m.backdrop_file backdrop,m.size,m.mtime_ms mtime,
+    return this.db.prepare(`SELECT m.id,m.poster_file poster,m.backdrop_file backdrop,m.size,m.mtime_ms mtime,c.edition physicalEdition,
       c.episode,m.missing,w.watched FROM movies m JOIN catalog_files c ON m.id=c.movie_id
       LEFT JOIN movie_watch_state w ON m.id=w.movie_id AND w.profile_id=? WHERE m.id=?`).get(profile,id) as
-      Pick<CatalogFile,'id'|'poster'|'backdrop'|'size'|'mtime'|'episode'|'missing'|'watched'>|undefined;
+      Pick<CatalogFile,'id'|'poster'|'backdrop'|'size'|'physicalEdition'|'mtime'|'episode'|'missing'|'watched'>|undefined;
   }
 }
