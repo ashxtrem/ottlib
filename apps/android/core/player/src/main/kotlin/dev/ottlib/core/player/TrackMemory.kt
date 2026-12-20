@@ -30,7 +30,9 @@ class TrackMemory(
 
     fun sourceChanged(): TrackChoice {
         val audio = selected(player.currentTracks, C.TRACK_TYPE_AUDIO) ?: saved?.audio
-        val subtitle = selected(player.currentTracks, C.TRACK_TYPE_TEXT) ?: lastSubtitle ?: saved?.subtitle
+        // A series preference may have no matching track in this episode. Only preserve
+        // a selection observed here, including before a decoder error cleared currentTracks.
+        val subtitle = selected(player.currentTracks, C.TRACK_TYPE_TEXT) ?: lastSubtitle
         val choice = TrackChoice(audio, subtitle, C.TRACK_TYPE_TEXT in player.trackSelectionParameters.disabledTrackTypes)
         saved = choice
         restored = false
