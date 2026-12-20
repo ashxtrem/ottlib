@@ -51,18 +51,15 @@ export class CatalogRepository {
   assign(id:number,title:string,timeline:string|null) {
     this.db.prepare('UPDATE catalog_files SET manual_title=?,title_id=?,timeline=? WHERE movie_id=?').run(title,title,timeline,id);
   }
-  interchangeable(a:number,b:number,strict:boolean) {
-    const rows=this.db.prepare(`SELECT c.timeline,c.manual_title,c.title_id,c.season,c.episode,m.duration_ms,
-      EXISTS(SELECT 1 FROM identity_changes WHERE movie_id=c.movie_id) reviewed
+  interchangeable(a:number,b:number) {
+    const rows=this.db.prepare(`SELECT c.timeline,c.title_id,c.season,c.episode,m.duration_ms
       FROM catalog_files c JOIN movies m ON m.id=c.movie_id WHERE c.movie_id IN (?,?)`).all(a,b) as {
-      timeline:string|null;manual_title:string|null;title_id:string|null;season:number|null;episode:number|null;
-      duration_ms:number|null;reviewed:number
+      timeline:string|null;title_id:string|null;season:number|null;episode:number|null;duration_ms:number|null
     }[];
     if (rows.length!==2) return false;
     const [left,right]=rows;
-    if (!strict && !rows.some(r=>r.reviewed || r.timeline || r.manual_title || r.duration_ms!==null)) return true;
     return Boolean(left.timeline && left.timeline===right.timeline && left.title_id && left.title_id===right.title_id &&
-      left.duration_ms && left.duration_ms===right.duration_ms && left.season===right.season && left.episode===right.episode);
+      left.duration_ms && left.duration_ms>0 && left.duration_ms===right.duration_ms && left.season===right.season && left.episode===right.episode);
   }
   verified(a:number,b:number) {
     const left=this.timeline(a);

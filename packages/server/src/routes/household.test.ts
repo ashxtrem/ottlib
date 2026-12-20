@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
-import {mkdtempSync,rmSync,writeFileSync} from 'node:fs';
+import {fileIdentity,fileMtimeMs} from '../services/scanner/fileIdentity.js';
+import {lstatSync,mkdtempSync,renameSync,rmSync,utimesSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {afterEach,it,expect,vi} from 'vitest';
@@ -25,7 +26,10 @@ async function setup(localMaintenanceOnly=false) {
   for (const title of ['Atlas','Restricted']) {
     const filename=title+'.mp4',path=join(root,filename);
     writeFileSync(path,'sample');
-    const {id}=movies.upsertScanned({folderId:folder.id,path,filename,title,year:2025,size:6,mtimeMs:1,seenAt:'2026-01-01T00:00:00.000Z'});
+    utimesSync(path,1700000000,1700000000);
+    const stat=lstatSync(path,{bigint:true});
+    const {id}=movies.upsertScanned({folderId:folder.id,path,filename,title,year:2025,size:Number(stat.size),
+      mtimeMs:fileMtimeMs(stat),fileIdentity:fileIdentity(stat),seenAt:'2026-01-01T00:00:00.000Z'});
     movies.applyMediaInfo(id,{container:'MKV',durationMs:600000,width:1920,height:1080,videoCodec:'H264',
       videoProfile:null,videoBitRate:null,hdrFormat:null});
   }
@@ -39,7 +43,7 @@ async function setup(localMaintenanceOnly=false) {
   const select=async(id:number)=>(await call('/api/profiles/'+id+'/select',undefined,'POST',{})).json().token as string;
   const owner=await select(1);
   expect((await call('/api/profiles',owner,'POST',{name:'Junior',color:'#e50914'})).statusCode).toBe(201);
-  return {call,owner,select,db,authenticate};
+  return {call,owner,select,db,authenticate,root};
 }
 
 const rule={ceiling:10,allowUnrated:false,allow:[],deny:[]};
@@ -77,6 +81,35 @@ it('protects selection, browse, media, legacy and direct links even with a stale
   expect((await call('/api/movies/2',replacement)).statusCode).toBe(200);
   db.prepare('UPDATE movies SET size=100 WHERE id=2').run();
   expect((await call('/api/movies/2',replacement)).statusCode).toBe(403);
+});
+
+it.each(['identity','size','mtime','unknown'])('blocks restricted delivery on stale or unverifiable %s',async change=>{
+  const {call,owner,select,root,db}=await setup();
+  const path=join(root,'Atlas.mp4');
+  if (change==='unknown') db.exec('UPDATE movies SET file_identity=NULL WHERE id=1');
+  await call('/api/profiles/1/pin',owner,'PUT',{pin:'1234'});
+  await call('/api/movies/1/classification',owner,'PUT',{age:9});
+  expect((await call(policy,owner,'PUT',rule)).statusCode).toBe(200);
+  const kid=await select(2);
+  const issue=()=>call('/api/movies/1/media-grant',kid,'POST');
+  if (change!=='unknown') {
+    expect((await call('/api/movies/1/playback',kid)).statusCode).toBe(200);
+    const {grant}=(await issue()).json();
+    const link='/api/stream/1?grant='+grant;
+    expect((await call(link)).body).toBe('sample');
+    if (change==='identity') {
+      renameSync(path,path+'.old');
+      writeFileSync(path,'adults');
+    }
+    if (change==='size') writeFileSync(path,'longer sample');
+    utimesSync(path,1700000000,change==='mtime'?1700000001:1700000000);
+    expect((await call(link)).statusCode).toBe(403);
+    expect((await call('/api/movies/1/frame?t=1&grant='+grant)).statusCode).toBe(403);
+  }
+  expect((await issue()).statusCode).toBe(403);
+  for (const url of ['/api/movies/1/playback?startProgress=1','/api/stream/1','/api/movies/1/subtitles/0',
+    '/api/movies/1/frame?t=1','/api/hls/1/test/main.m3u8'])
+    expect((await call(url,kid)).statusCode,url).toBe(403);
 });
 
 it('counts cumulative generation activity once, never seek distance or external handoffs',async()=>{

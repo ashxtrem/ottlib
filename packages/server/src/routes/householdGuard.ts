@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { Movie } from '@ottlib/shared';
+import type { ScannedVersion } from '../services/scanner/fileIdentity.js';
 import type { HouseholdPolicy } from '../services/householdPolicy.js';
 import { profileRequired } from '../services/profileError.js';
 import { profileToken } from './profileContext.js';
@@ -23,7 +24,10 @@ const scoped=new Set(['/api/profiles/me','/api/capabilities','/api/home','/api/h
   '/api/remote-sessions/:id/commands','/api/remote-sessions/commands']);
 
 declare module 'fastify' {
-  interface FastifyRequest { restricted?:boolean }
+  interface FastifyRequest {
+    restricted?:boolean;
+    verifiedMedia?:ScannedVersion;
+  }
 }
 
 export function registerHouseholdGuard(app:FastifyInstance,policy:HouseholdPolicy) {
@@ -62,6 +66,11 @@ export function registerHouseholdGuard(app:FastifyInstance,policy:HouseholdPolic
     if (!media.has(path) && !byMovie.has(path)) return deny();
     if (path==='/api/movies/:id' && !['GET','HEAD'].includes(r.method)) return deny();
     if (!Number.isSafeInteger(id) || !policy.allowed(r.profileId,id)) return deny();
+    if (media.has(path) || path==='/api/movies/:id/playback' || path==='/api/movies/:id/media-grant' ||
+        path===hlsRoutes.keepalive) {
+      r.verifiedMedia=await policy.verifiedMedia(id);
+      if (!r.verifiedMedia) return deny();
+    }
   });
   app.addHook('preHandler',async(r,reply)=>{
     const epoch=epochs.get(r);
@@ -82,8 +91,10 @@ export function registerHouseholdGuard(app:FastifyInstance,policy:HouseholdPolic
     const epoch=epochs.get(r);
     if (epoch===undefined) return payload;
     if (policy.active || policy.flags.kids) reply.header('Cache-Control','private, no-store');
-    // Refuse in-flight reads that straddled a policy change.
-    if (['GET','HEAD'].includes(r.method) && epoch!==policy.refresh() && reply.statusCode<400) {
+    // A probe, frame extraction or segment request may have waited for a file that changed.
+    if (reply.statusCode>=400) return payload;
+    const stale=r.verifiedMedia && !await policy.verifiedMedia(Number((r.params as {id:string}).id));
+    if (stale || ((r.verifiedMedia || ['GET','HEAD'].includes(r.method)) && epoch!==policy.refresh())) {
       (payload as {destroy?:()=>void})?.destroy?.();
       reply.code(403).removeHeader('content-length').removeHeader('content-range');
       return null;

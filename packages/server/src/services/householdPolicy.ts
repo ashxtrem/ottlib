@@ -1,3 +1,5 @@
+import type { ScannedVersion } from './scanner/fileIdentity.js';
+import { checkedFile } from './scanner/libraryFileCheck.js';
 import { randomBytes } from 'node:crypto';
 import type { Policy } from '@ottlib/shared/household';
 import type { MovieRepository } from '../repositories/movieRepository.js';
@@ -49,6 +51,14 @@ export class HouseholdPolicy {
     if (age===undefined) return false;
     return rule.allow.includes(movie) || (age===null ? rule.allowUnrated : age<=rule.ceiling);
   };
+
+  async verifiedMedia(movie:number):Promise<ScannedVersion|undefined> {
+    const row=this.movies.libraryFile(movie);
+    if (!row?.file_identity || row.missing || !row.enabled) return;
+    const file=await checkedFile(row.folder_path,row.canonical_path);
+    if (file?.identity!==row.file_identity || file.size!==row.size || file.mtimeMs!==row.mtime_ms) return;
+    return {identity:row.file_identity,size:row.size,mtimeMs:row.mtime_ms};
+  }
 
   playable(profile:number,movie:number) {
     return this.allowed(profile,movie) && this.movies.playbackMovie(movie)?.missing===false;

@@ -1,4 +1,5 @@
 import { MediaMarkers } from './mediaMarkers.js';
+import { matchesVersion, type ScannedVersion } from './scanner/fileIdentity.js';
 import { stat } from 'node:fs/promises';
 import { extname } from 'node:path';
 import type { PictureArea, PlaybackRequest, PlaybackSource } from '@ottlib/shared';
@@ -30,10 +31,12 @@ export class PlaybackService {
   /** [streamQuery] adds the per-movie key external players need when an access PIN is set ('' otherwise). */
   public constructor(private readonly movies: MovieRepository, private readonly streamQuery: (id: number) => string = () => '', private readonly subtitleLibrary?: SubtitleLibraryService, private readonly local: LocalPlaybackHandoff = new LocalLaunch(), private readonly planner?: PlaybackPlanner, private readonly embedded?: EmbeddedSubtitleService, private readonly creditsResolver?: CreditsResolver, private readonly manualMarkers=false) {}
 
-  public async movieFile(id: number): Promise<PlaybackMovie> {
+  public async movieFile(id: number, expected?:ScannedVersion): Promise<PlaybackMovie> {
     const movie = this.movies.playbackMovie(id);
     if (!movie || movie.missing || !isWithinRoot(movie.folderPath, movie.path)) throw new MovieUnavailableError();
-    await stat(movie.path).catch(() => { throw new MovieUnavailableError(); }); return movie;
+    const details=await stat(movie.path,{bigint:true}).catch(() => { throw new MovieUnavailableError(); });
+    if (expected && !matchesVersion(details,expected)) throw new MovieUnavailableError();
+    return movie;
   }
   public hasVlc(): boolean { return this.local.hasVlc(); }
   public async playLocal(id: number, startSec = 0): Promise<void> { this.local.open(await this.movieFile(id), startSec); }
@@ -43,8 +46,8 @@ export class PlaybackService {
   }
 
   /** What an embedded player should load. URLs are server-relative; the client resolves them against its server origin. */
-  public async source(id: number, profileId: number | undefined, request?: PlaybackRequest, deviceId?: string): Promise<PlaybackSource> {
-    const file = await this.movieFile(id); const query = this.streamQuery(id);
+  public async source(id: number, profileId: number | undefined, request?: PlaybackRequest, deviceId?: string, expected?:ScannedVersion): Promise<PlaybackSource> {
+    const file = await this.movieFile(id,expected); const query = this.streamQuery(id);
     // Planned first: it may probe the file, and the duration below comes from that probe.
     if (request && !this.planner) {
       throw new PlaybackUnavailableError('Server video conversion is unavailable.');
