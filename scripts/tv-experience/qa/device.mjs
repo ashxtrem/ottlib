@@ -34,10 +34,15 @@ export async function browse({ root, origin, requests, save }, mode, serial, avd
       if (attrs.package !== pkg) return [];
       const [l,t,r,b] = attrs.bounds.match(/\d+/g).map(Number);
       return [{ label: [attrs.text, attrs['content-desc']].filter(Boolean).join(' '),
-        field: attrs.class.endsWith('EditText'), focused: attrs.focused === 'true', x: (l+r)>>1, y: (t+b)>>1 }];
+        bounds: [l,t,r,b], field: attrs.class.endsWith('EditText'), focused: attrs.focused === 'true', x: (l+r)>>1, y: (t+b)>>1 }];
     });
     record(nodes.filter(n => n.label || n.focused || n.field).slice(0, 40));
     return nodes;
+  }
+  // Compose may put focus on a parent button and its label on a child Text node.
+  function focused(nodes, target) {
+    return nodes.some(({ focused, bounds: [l,t,r,b] }) =>
+      focused && target.x >= l && target.x < r && target.y >= t && target.y < b);
   }
   async function find(test) {
     for (let i = 0; i < 4; i++) {
@@ -62,7 +67,7 @@ export async function browse({ root, origin, requests, save }, mode, serial, avd
     await input('text', origin);
     if (/mInputShown=true/.test(await shell('dumpsys', 'input_method'))) await key('BACK');
     // Discovery can steal focus or move the manual controls. Never submit via Enter.
-    async function manualTarget() {
+    async function manualTarget(requireFocus = false) {
       const nodes = await dump();
       assert(nodes.some(n => n.label === 'Searching…'), 'Discovery populated or obscured the server list');
       const fields = nodes.filter(n => n.field);
@@ -71,11 +76,16 @@ export async function browse({ root, origin, requests, save }, mode, serial, avd
       const buttons = nodes.filter(n => n.label === 'Connect');
       assert.equal(buttons.length, 1);
       assert(buttons[0].y > fields[0].y, 'Unexpected manual Connect position');
+      if (requireFocus) assert(focused(nodes, buttons[0]), 'Manual Connect is not focused');
       return buttons[0];
     }
     const target = await manualTarget();
     assert.deepEqual(await manualTarget(), target, 'Connect target changed');
-    await tap(target);
+    if (tv) {
+      await key('DPAD_DOWN');
+      assert.deepEqual(await manualTarget(true), target, 'Manual Connect moved after focus');
+      await key('DPAD_CENTER');
+    } else await tap(target);
     let nodes;
     const card = await find(title);
     await shot('home');
@@ -86,7 +96,7 @@ export async function browse({ root, origin, requests, save }, mode, serial, avd
       await key('DPAD_LEFT');
       await wait(450);
       nodes = await dump();
-      if (nodes.some(n => n.focused && (title(n) || play(n)))) await key('DPAD_CENTER');
+      if (nodes.some(n => (title(n) || play(n)) && focused(nodes, n))) await key('DPAD_CENTER');
       else {
         record('Home focus unlabeled or outside card. Using card tap.');
         await tap(card);
@@ -99,7 +109,7 @@ export async function browse({ root, origin, requests, save }, mode, serial, avd
       if (!streaming()) {
         await shot('details');
         const action = nodes.find(play) ?? await find(play);
-        if (tv && action.focused) await key('DPAD_CENTER');
+        if (tv && focused(nodes, action)) await key('DPAD_CENTER');
         else await tap(action);
       }
     }
