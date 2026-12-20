@@ -31,7 +31,11 @@ export function subscribeProfileToken(listener: () => void): () => void {
     if (event.key !== tokenKey && event.key !== null) return;
     memoryOnly = false;
     // A profile changed in another tab. Drop the entire old in-memory query tree and route.
-    if(!switchingTabs){switchingTabs=true;window.location.replace('/');}
+    if (!switchingTabs) {
+      switchingTabs = true;
+      window.location.replace('/');
+    }
+    listener();
   };
   window.addEventListener(tokenChangedEvent, listener);
   window.addEventListener('storage', onStorage);

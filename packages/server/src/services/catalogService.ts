@@ -47,7 +47,7 @@ export class CatalogService {
   }
   private revision(scope:CatalogScope) { return this.capabilities(scope).catalogueRevision; }
 
-  async prepare() { await this.projection.drain(); }
+  async drainProjection() { await this.projection.drain(); }
 
   groups(scope:CatalogScope) {
     const {revision,personal}=this.installation.state(scope.profileId);

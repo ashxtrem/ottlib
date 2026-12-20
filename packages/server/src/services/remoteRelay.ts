@@ -13,7 +13,7 @@ export class RemoteRelay {
   private invites=new Map<string,InvitationRecord>();
   private grants=new Map<string,Grant>();
   constructor(private readonly policy:HouseholdPolicy,private readonly sessions:ProfileSessionRepository,
-    private readonly now:()=>number=Date.now) {}
+    private readonly now:()=>number=() => Date.now()) {}
 
   private actor(token:string) {
     const hash=sessionTokenHash(token);

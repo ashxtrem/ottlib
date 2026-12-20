@@ -21,7 +21,7 @@ export function registerNextPlaybackRoutes(app: FastifyInstance, next: NextPlayb
     if (query.decision) {
       reply.header('Cache-Control','no-store');
       const {intent} = queueQuerySchema.parse(request.query);
-      await next.prepare();
+      await next.drainProjection();
       const context = query.generation || !intent ? progress.decisionContext(id,profileId,query.generation) : next.capture(id,profileId,intent,shelfId);
       if (!context && query.generation) return reply.code(409).send({error:'PLAYBACK_SUPERSEDED'});
       const decision = next.decide(id,profileId,context ?? {intent:'single'});

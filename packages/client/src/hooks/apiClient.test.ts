@@ -63,6 +63,8 @@ describe('api', () => {
 
   it('notifies subscribers of a different tab and sends a captured token with its own request', async () => {
     setProfileToken('profile-a');
+    const replace = vi.fn();
+    Object.assign(window, { location: { replace } });
     const captured = getProfileToken();
     const observed: Array<string | null> = [];
     const unsubscribe = subscribeProfileToken(() => observed.push(getProfileToken()));
@@ -77,6 +79,7 @@ describe('api', () => {
     localStorage.removeItem('ottlib-profile-session');
     window.dispatchEvent(Object.assign(new Event('storage'), { key: 'ottlib-profile-session' }));
     expect(observed).toEqual(['profile-b', null]);
+    expect(replace).toHaveBeenCalledExactlyOnceWith('/');
     unsubscribe();
   });
 

@@ -21,7 +21,7 @@ export function registerCatalogRoutes(server:FastifyInstance,catalog:CatalogServ
     app.addHook('preHandler',async(request,reply)=>{
       reply.header('Cache-Control','private, no-store');
       viewerOf(request);
-      if (!['/api/capabilities','/api/artwork/:id/:kind/:width/:rev'].includes(request.routeOptions.url ?? '')) await catalog.prepare();
+      if (!['/api/capabilities','/api/artwork/:id/:kind/:width/:rev'].includes(request.routeOptions.url ?? '')) await catalog.drainProjection();
     });
     app.get('/api/capabilities',async r=>catalog.capabilities(scope(r)));
     if (!enabled) return;

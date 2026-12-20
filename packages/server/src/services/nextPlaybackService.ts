@@ -15,7 +15,7 @@ export class NextPlaybackService {
   public constructor(private readonly movies: MovieRepository, private readonly shelves: ShelfMovieRepository, private readonly progress: PlaybackProgressRepository, private readonly watches: WatchStateRepository, private readonly preferences?: ProfilePreferenceRepository,
     private readonly catalog?:CatalogRepository,private readonly projection?:CatalogProjection,private readonly restricted:(id:number)=>boolean=()=>false) {}
 
-  async prepare() { await this.projection?.drain(); }
+  async drainProjection() { await this.projection?.drain(); }
 
   private shelfDigest(ids: number[]) {
     return createHash('sha256').update(JSON.stringify(ids)).digest('hex');

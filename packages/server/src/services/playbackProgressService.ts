@@ -28,7 +28,7 @@ export class PlaybackProgressService {
 
     starts.pending += 1;
     try {
-      if (intent==='series' || intent==='resume') await this.nextPlayback?.prepare();
+      if (intent==='series' || intent==='resume') await this.nextPlayback?.drainProjection();
       const context = intent && this.nextPlayback?.capture(movieId,profileId,intent,shelfId);
       const source = await load();
       if (order > starts.activated && this.catalog?.edition(movieId) === timeline) {
@@ -88,7 +88,7 @@ export class PlaybackProgressService {
 
   public async prepareDecision(movieId:number,profile:number,update?:PlaybackProgressUpdate) {
     if (update && !this.reachedWatchedThreshold(update)) return;
-    if (this.generations?.context(movieId,profile)?.intent==='series') await this.nextPlayback?.prepare();
+    if (this.generations?.context(movieId,profile)?.intent==='series') await this.nextPlayback?.drainProjection();
   }
 
   private reachedWatchedThreshold(update: PlaybackProgressUpdate): boolean {
