@@ -52,14 +52,17 @@ export class NextPlaybackService {
       const index = ids.indexOf(id);
       if (index < 0) return { ...none, reason: 'removed', requiresConfirmation: true };
       changed = context.revision !== this.shelfDigest(ids);
+      const peers=new Set(this.catalog?.peers(id));
       for (const next of ids.slice(index+1)) {
+        if (next===id || peers.has(next)) continue;
         const candidate = this.movies.get(next,profile);
         if (candidate && !candidate.missing) { target = candidate; break; }
         gap = true;
       }
     } else if (context.intent === 'series') {
       const candidates=this.catalog?.successors(id,profile) ?? [];
-      const first=candidates.find(f=>!f.missing);
+      const currentEdition=this.catalog?.edition(id);
+      const first=candidates.find(f=>!f.missing && f.edition!==currentEdition);
       if (first) {
         const work=candidates.filter(f=>f.season===first.season && f.episode===first.episode);
         const resume=work.find(f=>f.position);
@@ -72,7 +75,8 @@ export class NextPlaybackService {
     } else if (context.intent === 'collection' && current.collection) {
       const group = this.movies.list(profile,{collection: current.collection.id,sort:'year'});
       const index = group.findIndex(movie => movie.id === id);
-      if (index >= 0) target = group.slice(index+1).find(movie => !movie.missing && (!movie.imdbId || movie.imdbId !== current.imdbId)) ?? null;
+      if (index >= 0) target = group.slice(index+1).find(movie => !movie.missing &&
+        !this.catalog?.verified(id,movie.id) && (!movie.imdbId || movie.imdbId !== current.imdbId)) ?? null;
     }
     changed ||= context.targetId !== undefined && context.targetId !== (target?.id ?? null);
     if (target && context.targetEdition && context.targetEdition!==this.catalog?.edition(target.id)) changed=true;

@@ -24,6 +24,12 @@ export function ensureCatalog(db: Database.Database, path: string) {
     }
     if (!(db.pragma('table_info(movies)') as {name:string}[]).some(c=>c.name==='directors_json'))
       db.exec('ALTER TABLE movies ADD COLUMN directors_json TEXT');
+    if (!(db.pragma('table_info(playback_history)') as {name:string}[]).some(c=>c.name==='displaced_origin'))
+      db.exec('ALTER TABLE playback_history ADD COLUMN displaced_origin TEXT');
+    if (db.prepare("SELECT 1 FROM sqlite_master WHERE name='displaced_viewer_state'").get() &&
+        !(db.pragma('table_info(displaced_viewer_state)') as {name:string}[]).some(c=>c.name==='old_evidence')) {
+      db.exec('ALTER TABLE displaced_viewer_state ADD COLUMN old_evidence TEXT; DROP TRIGGER IF EXISTS catalog_replacement');
+    }
     // Early catalogue builds used the same projection with the IMDb value inside its provider key.
     // Preserve IDs already published to clients when extending those databases.
     if (db.prepare("SELECT 1 FROM sqlite_master WHERE name='catalog_titles'").get() &&
@@ -69,7 +75,7 @@ export function ensureCatalog(db: Database.Database, path: string) {
       );
       CREATE TABLE IF NOT EXISTS displaced_viewer_state(
         id INTEGER PRIMARY KEY, movie_id INTEGER NOT NULL, profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
-        edition TEXT NOT NULL, title_id TEXT, old_identity TEXT, old_size INTEGER, old_mtime REAL,
+        edition TEXT NOT NULL, title_id TEXT, old_identity TEXT, old_size INTEGER, old_mtime REAL,old_evidence TEXT,
         position_ms INTEGER,duration_ms INTEGER,watched INTEGER,progress_at TEXT,watched_at TEXT,
         progress_device TEXT,watch_device TEXT,progress_shelf INTEGER,watch_shelf INTEGER,queue_context TEXT,
         archived_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -79,9 +85,17 @@ export function ensureCatalog(db: Database.Database, path: string) {
       WHEN old.canonical_path=new.canonical_path AND
         ((old.file_identity IS NOT NULL AND old.file_identity IS NOT new.file_identity) OR old.size<>new.size OR abs(old.mtime_ms-new.mtime_ms)>0.001)
       BEGIN
-        INSERT INTO displaced_viewer_state(movie_id,profile_id,edition,title_id,old_identity,old_size,old_mtime,
+        UPDATE playback_history SET displaced_origin=json_object(
+          'title',coalesce(old.title_override,old.metadata_title,old.parsed_title),
+          'edition',(SELECT coalesce(timeline,edition) FROM catalog_files WHERE movie_id=old.id),
+          'source',old.metadata_source,'providerId',old.provider_id,'imdbId',old.imdb_id,
+          'season',old.season,'episode',old.episode,'identity',old.file_identity,'size',old.size,'mtime',old.mtime_ms)
+        WHERE movie_id=old.id AND displaced_origin IS NULL;
+        INSERT INTO displaced_viewer_state(movie_id,profile_id,edition,title_id,old_identity,old_size,old_mtime,old_evidence,
           position_ms,duration_ms,watched,progress_at,watched_at,progress_device,watch_device,progress_shelf,watch_shelf,queue_context)
         SELECT old.id,v.id,coalesce(c.timeline,c.edition),c.title_id,old.file_identity,old.size,old.mtime_ms,
+          json_object('matched',old.metadata_status='matched','source',old.metadata_source,'providerId',old.provider_id,
+            'imdbId',old.imdb_id,'kind',old.metadata_media_type,'season',old.season,'episode',old.episode),
           p.position_ms,p.duration_ms,w.watched,p.updated_at,w.updated_at,p.device_id,w.device_id,p.shelf_id,w.shelf_id,p.queue_context
         FROM profiles v JOIN catalog_files c ON c.movie_id=old.id
           LEFT JOIN playback_progress p ON p.movie_id=old.id AND p.profile_id=v.id

@@ -99,6 +99,26 @@ describe('catalogue projection',()=>{
     expect((await save(2)).json().applied).toBe(false);
   });
 
+  it.each([true,false])('never requeues a verified peer on completion (another title %s)',async(another)=>{
+    const {app,db,add,get}=fixture();
+    add('same');add('same');
+    if (another) add('other');
+    db.exec('UPDATE movies SET duration_ms=1800000');
+    const review=await get('catalog/review');
+    const verified=await app.inject({method:'POST',url:'/api/catalog/identity',
+      payload:{action:'timeline',movieId:1,targetId:2,confirmed:true,expectedRevision:review.revision}});
+    expect(verified.statusCode).toBe(200);
+    const shelf=new ShelfRepository(db).create('Versions');
+    new ShelfMovieRepository(db).addMovies(shelf.id,another?[1,2,3]:[1,2]);
+    const {progressGeneration:generation}=await get('movies/1/playback?startProgress=1&intent=orderedShelf&shelfId='+shelf.id);
+    const decision=await get('movies/1/next?decision=details&generation='+generation);
+    expect(decision.target?.id ?? null).toBe(another?3:null);
+    const completed=await app.inject({method:'POST',url:'/api/movies/1/complete',payload:{order:{generation,sequence:1}}});
+    expect(completed.statusCode).toBe(200);
+    for (const id of [1,2]) expect(await get('movies/'+id)).toMatchObject({watched:true,resumePositionMs:null});
+    if (another) expect((await get('movies/3')).resumePositionMs).toBe(0);
+  });
+
   it('uses Play all even on TV episodes and prompts after the order changes',async()=>{
     const {app,db,add,get}=fixture();
     add('one',1);add('one',2);add('two');
@@ -146,6 +166,45 @@ describe('catalogue projection',()=>{
     expect(archive.matchesOriginal).toBe(false);
     const denied=await app.inject({method:'POST',url:'/api/movies/1/displaced-state',payload:{archiveId:archive.id,confirmed:true}});
     expect(denied.statusCode).toBe(409);
+    const second=await get('movies/1/playback?startProgress=1&intent=single');
+    const saved=await app.inject({method:'PUT',url:'/api/movies/1/progress',
+      payload:{order:{generation:second.progressGeneration,sequence:1},positionMs:80000,durationMs:500000}});
+    expect(saved.json().applied).toBe(true);
+    const sessions=db.prepare(`SELECT end_position_ms position,json_extract(displaced_origin,'$.title') title
+      FROM playback_history WHERE profile_id=? AND movie_id=1 ORDER BY id`).all(profileId);
+    expect(sessions).toEqual([{position:50000,title:'Atlas'},{position:80000,title:null}]);
+  });
+
+  it.each([
+    {projected:false,accepted:false},{projected:true,accepted:false},
+    {projected:false,accepted:true},{projected:true,accepted:true}
+  ])('recovers exact evidence with projected=$projected accepted=$accepted',async({projected,accepted})=>{
+    const {app,db,add,get,movies,root}=fixture();
+    add('one');
+    const scan=(fileIdentity:string)=>movies.upsertScanned({folderId:1,path:join(root,'item0.mp4'),filename:'item0.mp4',
+      title:'Atlas',year:2025,size:6,mtimeMs:1,fileIdentity,seenAt:'2026-01-01T00:00:00.000Z'});
+    scan('original');
+    if (!accepted) movies.markUnmatched(1);
+    if (projected) await get('catalog');
+    const {profileId}=await get('capabilities');
+    const save=await app.inject({method:'PUT',url:'/api/movies/1/progress',payload:{positionMs:60000,durationMs:500000}});
+    expect(save.statusCode).toBe(200);
+    scan('replacement');
+    const archive=new DisplacedViewerStateRepository(db);
+    expect(archive.list(profileId,1)[0].matchesOriginal).toBe(false);
+    scan('original');
+    if (accepted) {
+      expect(archive.list(profileId,1)[0].matchesOriginal).toBe(false);
+      movies.applyMetadata(1,{source:'tmdb',providerId:'one',mediaType:'movie',title:'Atlas',year:2025,
+        overview:null,posterFile:null,backdropFile:null,genres:[],cast:[],rating:null,runtime:null,imdbId:null});
+    }
+    const [entry]=archive.list(profileId,1);
+    expect(entry.matchesOriginal).toBe(true);
+    const result=await app.inject({method:'POST',url:'/api/movies/1/displaced-state',
+      payload:{archiveId:entry.id,confirmed:true}});
+    expect(result.statusCode).toBe(200);
+    expect((await get('movies/1')).resumePositionMs).toBe(60000);
+    expect(archive.list(profileId,1)).toEqual([]);
   });
 
   it('retains title membership through partial enrichment, conflicting IDs and an explicit merge',async()=>{

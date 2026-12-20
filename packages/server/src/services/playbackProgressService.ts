@@ -181,7 +181,8 @@ export class PlaybackProgressService {
       this.watches.set(movieId, profileId, true, deviceId);
       this.progress.clear(movieId, profileId);
       if (collectionId !== undefined) this.watches.setCollection(movieId, profileId, collectionId);
-      if (next && !next.watched && !this.progress.get(next.id,profileId)) {
+      if (next && next.id!==movieId && !this.catalog?.verified(movieId,next.id) &&
+          !next.watched && !this.progress.get(next.id,profileId)) {
         this.progress.queue(next.id, profileId, deviceId, next.mediaInfo?.durationMs ?? 1, !context && next.mediaType === 'tv' ? undefined : collectionId);
         if (context) this.progress.saveContext(next.id,profileId,{ ...context, targetId: undefined,targetEdition:undefined },collectionId);
         this.catalog?.mirror(next.id,profileId);
