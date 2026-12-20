@@ -22,6 +22,7 @@ function source(file:Source,kind:Art) {
 }
 export function variants(file:Source,episode=false) {
   const result: Record<string,string> = {};
+  if (file.missing) return result;
   for (const kind of ['poster','backdrop','still','fallback'] as const) {
     if ((kind==='still' && !episode) || (kind==='fallback' && file.backdrop)) continue;
     const name = source(file,kind);
