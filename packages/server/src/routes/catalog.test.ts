@@ -140,7 +140,7 @@ describe('catalogue projection',()=>{
     const first=await get('movies/1/playback?startProgress=1&intent=single');
     const save=(sequence:number)=>app.inject({method:'PUT',url:'/api/movies/1/progress',
       payload:{order:{generation:first.progressGeneration,sequence},positionMs:120000,durationMs:1800000}});
-    expect((await save(1)).json().applied).toBe(true);
+    expect((await save(1)).json()).toMatchObject({applied:true,resumePositionMs:120000});
     expect((await get('movies/2')).resumePositionMs).toBe(120000);
     await get('movies/2/playback?startProgress=1&intent=single');
     expect((await save(2)).json().applied).toBe(false);
@@ -202,14 +202,14 @@ describe('catalogue projection',()=>{
     const {profileId}=await get('capabilities');
     const {progressGeneration:generation}=await get('movies/1/playback?startProgress=1&intent=single');
     const save=(sequence:number)=>app.inject({method:'PUT',url:'/api/movies/1/progress',
-      payload:{order:{generation,sequence},positionMs:50000,durationMs:500000}});
-    expect((await save(1)).json().applied).toBe(true);
+      payload:{order:{generation,sequence},positionMs:150000,durationMs:500000}});
+    expect((await save(1)).json()).toMatchObject({applied:true,resumePositionMs:150000});
     movies.upsertScanned({folderId:1,path:join(root,'item0.mp4'),filename:'item0.mp4',title:'Replacement',
       year:null,size:999,mtimeMs:2,seenAt:'2026-01-02T00:00:00.000Z'});
     expect((await save(2)).json().applied).toBe(false);
     expect((await get('movies/1')).resumePositionMs).toBeNull();
     const [archive]=new DisplacedViewerStateRepository(db).list(profileId,1);
-    expect(archive.positionMs).toBe(50000);
+    expect(archive.positionMs).toBe(150000);
     expect(archive.matchesOriginal).toBe(false);
     const denied=await app.inject({method:'POST',url:'/api/movies/1/displaced-state',payload:{archiveId:archive.id,confirmed:true}});
     expect(denied.statusCode).toBe(409);
@@ -219,7 +219,7 @@ describe('catalogue projection',()=>{
     expect(saved.json().applied).toBe(true);
     const sessions=db.prepare(`SELECT end_position_ms position,json_extract(displaced_origin,'$.title') title
       FROM playback_history WHERE profile_id=? AND movie_id=1 ORDER BY id`).all(profileId);
-    expect(sessions).toEqual([{position:50000,title:'Atlas'},{position:80000,title:null}]);
+    expect(sessions).toEqual([{position:150000,title:'Atlas'},{position:80000,title:null}]);
   });
 
   it.each([
@@ -234,7 +234,7 @@ describe('catalogue projection',()=>{
     if (!accepted) movies.markUnmatched(1);
     if (projected) await get('catalog');
     const {profileId}=await get('capabilities');
-    const save=await app.inject({method:'PUT',url:'/api/movies/1/progress',payload:{positionMs:60000,durationMs:500000}});
+    const save=await app.inject({method:'PUT',url:'/api/movies/1/progress',payload:{positionMs:160000,durationMs:500000}});
     expect(save.statusCode).toBe(200);
     scan('replacement');
     const archive=new DisplacedViewerStateRepository(db);
@@ -250,7 +250,7 @@ describe('catalogue projection',()=>{
     const result=await app.inject({method:'POST',url:'/api/movies/1/displaced-state',
       payload:{archiveId:entry.id,confirmed:true}});
     expect(result.statusCode).toBe(200);
-    expect((await get('movies/1')).resumePositionMs).toBe(60000);
+    expect((await get('movies/1')).resumePositionMs).toBe(160000);
     expect(archive.list(profileId,1)).toEqual([]);
   });
 
@@ -273,11 +273,11 @@ describe('catalogue projection',()=>{
   it('offers a deliberate alternative to an unavailable cut without transferring progress',async()=>{
     const {app,db,add,get}=fixture();
     add('one');add('one');
-    await app.inject({method:'PUT',url:'/api/movies/1/progress',payload:{positionMs:45000,durationMs:180000}});
+    await app.inject({method:'PUT',url:'/api/movies/1/progress',payload:{positionMs:145000,durationMs:480000}});
     const editionId=(await get('catalog')).items[0].editionId;
     db.exec('UPDATE movies SET missing=1 WHERE id=1');
     const item=(await get('catalog')).items[0];
-    expect(item).toMatchObject({movieId:null,editionId,resumePositionMs:45000,requiresConfirmation:true,canPlay:false});
+    expect(item).toMatchObject({movieId:null,editionId,resumePositionMs:145000,requiresConfirmation:true,canPlay:false});
     expect((await get('titles/'+item.key+'/versions'))[0]).toMatchObject({movieId:2,resumePositionMs:null});
   });
 
