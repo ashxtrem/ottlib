@@ -33,8 +33,18 @@ export function writeTrackPick(storage: StorageLike, movieId: number, picked: Tr
  * The languages this title should start with (its own choice, then the last-chosen ones; read once per player so a pick
  * doesn't move the start), and `record` for the viewer's picks in the menus.
  */
-export function useTrackMemory(movieId: number) {
-  const [wanted] = useState(() => readRememberedLanguages(pageStorage(), movieId));
-  const record = useCallback((pick: TrackLanguages) => writeTrackPick(pageStorage(), movieId, pick), [movieId]);
+export function useTrackMemory(movieId: number,scope?:string|null,series?:string,defaults:TrackLanguages={}) {
+  const storage=pageStorage();
+  const scoped=(key:string)=>key+':'+scope;
+  const seriesKey=scoped('ottlib-series:'+series);
+  const [wanted] = useState(() => scope?rememberedLanguages(parseTrackChoices(read(storage,scoped(TRACK_CHOICES_KEY))),movieId,
+    {...defaults,...(series?parseTrackLanguages(read(storage,seriesKey)):{} )}):readRememberedLanguages(storage,movieId));
+  const record = useCallback((pick: TrackLanguages) => {
+    if(!scope) return writeTrackPick(pageStorage(),movieId,pick);
+    const value=parseTrackLanguages(JSON.stringify(pick));
+    const key=scoped(TRACK_CHOICES_KEY);
+    write(storage,key,JSON.stringify(recordTrackChoice(parseTrackChoices(read(storage,key)),movieId,value)));
+    if(series)write(storage,seriesKey,JSON.stringify({...parseTrackLanguages(read(storage,seriesKey)),...value}));
+  }, [movieId,scope,series]);
   return { wanted, record };
 }

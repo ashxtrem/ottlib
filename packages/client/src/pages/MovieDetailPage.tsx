@@ -5,6 +5,8 @@ import { MatchCandidateRow } from '../components/MatchCandidateRow';
 import { MovieActionButtons } from '../components/MovieActionButtons';
 import { MediaInfoPanel } from '../components/MediaInfoPanel';
 import { useMatchCandidates, useMovie, useMovieActions, useMovieDuplicates, useNextTitle } from '../hooks/useMovies';
+import { useCapabilities } from '../catalog/useCatalog';
+import { Displaced } from '../catalog/Review';
 import { NextTitlePanel } from '../components/NextTitlePanel';
 import { MovieShelfDialog } from '../components/MovieShelfDialog';
 import { useShelfActions, useShelves } from '../hooks/useShelves';
@@ -42,7 +44,10 @@ export function MovieDetailPage() {
   const [broken, setBroken] = useState<string[]>([]);
   const duplicates = useMovieDuplicates(id);
   const shelfId = getTitleOriginShelfId(useLocation().state);
-  const next = useNextTitle(id, shelfId);
+  const detailed=useCapabilities().caps?.features.queue===1;
+  const collectionEntry=useLocation().state?.intent==='collection';
+  const intent=movie.data?.resumePositionMs!=null?'resume':movie.data?.mediaType==='tv'?'series':collectionEntry?'collection':'single';
+  const next = useNextTitle(id, shelfId,detailed?intent:undefined);
   const actions = useMovieActions();
   const [override, setOverride] = useState<string>();
   const [manualCandidates, setManualCandidates] = useState<ManualMatchCandidate[] | null>(null);
@@ -112,7 +117,11 @@ export function MovieDetailPage() {
             <div className="mt-4"><MediaInfoPanel mediaInfo={item.mediaInfo} filePath={item.filePath} /></div>
             {canMaintain && <a href="#match-tools" className="mt-3 inline-block text-sm text-accent underline">Fix match or refresh metadata</a>}
           </MovieActionButtons>
-          {next.data && <NextTitlePanel current={item} next={next.data} shelfId={shelfId} />}
+          <Displaced id={item.id}/>
+          {next.data?.target && <NextTitlePanel current={item} next={next.data.target} shelfId={shelfId}
+            decision={next.data} intent={detailed?intent:undefined}
+            recheck={async ()=>{const result=await next.refetch();return result.isError?undefined:result.data;}}/>}
+          {!next.data?.target && next.data?.gap && <p>The next episode or file is missing.</p>}
           {item.overview && <p className="max-w-3xl leading-7 text-foreground/90">{item.overview}</p>}
           <BrowseFilterChips label="Genres" values={item.genres} parameter="genre" />
         </div>

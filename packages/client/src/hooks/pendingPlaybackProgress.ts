@@ -4,6 +4,7 @@ import { getProfileToken } from './profileSession';
 
 export interface ProgressViewer {
   origin: string;
+  scope?: string;
   profileId: number;
   token: string | null;
 }
@@ -13,10 +14,11 @@ type Pending = Save & { id: string; movieId: number };
 export type ProgressStatus = 'saved' | 'pending' | 'error';
 
 const pending = new Map<string, Pending>();
+const volatile = new Set<string>();
 const errors = new Set<string>();
 const inFlight = new Map<string, Promise<void>>();
 const listeners = new Set<() => void>();
-const prefix = (viewer: ProgressViewer) => `ottlib-progress-v1:${encodeURIComponent(viewer.origin)}:${viewer.profileId}:`;
+const prefix = (viewer: ProgressViewer) => `ottlib-progress-${viewer.scope?"v2":"v1"}:${encodeURIComponent(viewer.origin)}:${viewer.profileId}:${viewer.scope ? encodeURIComponent(viewer.scope)+":" : ""}`;
 const movieKey = (viewer: ProgressViewer, movieId: number) => `${prefix(viewer)}${movieId}:`;
 
 function notify() { listeners.forEach((listener) => listener()); }
@@ -44,6 +46,10 @@ function keys(start: string): string[] {
   return [...result].filter((key) => key.startsWith(start));
 }
 
+export function temporarySave(viewer: ProgressViewer,movieId:number) {
+  return [...volatile].some(k=>k.startsWith(movieKey(viewer,movieId)));
+}
+
 export function progressStatus(viewer: ProgressViewer, movieId: number): ProgressStatus {
   const saves = keys(movieKey(viewer, movieId)).filter((key) => read(key));
   if (saves.some((key) => errors.has(key))) return 'error';
@@ -55,6 +61,7 @@ function settle(key: string, item: Pending, failed: boolean): void {
   if (read(key)?.id !== item.id) return;
   if (failed) errors.add(key);
   else {
+    volatile.delete(key);
     pending.delete(key);
     errors.delete(key);
     try { localStorage.removeItem(key); } catch { /* In-memory entry was removed. */ }
@@ -67,7 +74,7 @@ function expiredSave(error: unknown): boolean {
 }
 
 function send(viewer: ProgressViewer, key: string, item: Pending): Promise<void> {
-  if (getProfileToken() !== viewer.token || location.origin !== viewer.origin) return Promise.resolve();
+  if (getProfileToken() !== viewer.token || location.origin !== viewer.origin) return Promise.reject(Error('Viewer changed'));
   const existing = inFlight.get(item.id);
   if (existing) return existing;
   const path = `/api/movies/${item.movieId}`;
@@ -76,10 +83,13 @@ function send(viewer: ProgressViewer, key: string, item: Pending): Promise<void>
     : api(`${path}/complete${item.shelfId === undefined ? '' : `?shelfId=${item.shelfId}`}`, {
       method: 'POST', body: item.order ? JSON.stringify({ order: item.order }) : undefined, keepalive: true
     }, viewer.token);
-  const saving = request.then(() => settle(key, item, false), (error: unknown) => {
+  const saving = request.then(result => {
+    settle(key,item,false);
+    if((result as PlaybackProgressResult | undefined)?.applied===false) throw Error('Playback superseded');
+  }, (error: unknown) => {
     const expired = expiredSave(error);
     settle(key, item, !expired);
-    if (!expired) throw error;
+    throw error;
   }).finally(() => inFlight.delete(item.id));
   inFlight.set(item.id, saving);
   return saving;
@@ -91,26 +101,32 @@ export function queueProgress(viewer: ProgressViewer, movieId: number, save: Sav
   const id = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
   const item = { ...save, movieId, id };
   errors.delete(key);
-  try { localStorage.setItem(key, JSON.stringify(item)); pending.delete(key); }
-  catch { pending.set(key, item); }
+  try { localStorage.setItem(key, JSON.stringify(item)); pending.delete(key); volatile.delete(key); }
+  catch { pending.set(key, item); volatile.add(key); }
   notify();
   return send(viewer, key, item);
 }
 
-export async function retryProgress(viewer: ProgressViewer, movieId?: number): Promise<void> {
+export async function retryProgress(viewer: ProgressViewer, movieId?: number, accepted?:()=>void): Promise<void> {
   const start = movieId === undefined ? prefix(viewer) : movieKey(viewer, movieId);
   await Promise.allSettled(keys(start).map(async (key) => {
     const item = read(key);
-    if (item) await send(viewer, key, item);
+    if (item) await send(viewer, key, item).then(accepted);
   }));
 }
 
-export async function recoverProgressBeforePlayback(viewer: ProgressViewer, movieId: number, waitMs = 2_000): Promise<boolean> {
+export async function recoverProgressBeforePlayback(viewer: ProgressViewer, movieId: number, waitMs = 2_000, accepted?:()=>void): Promise<boolean> {
   if (progressStatus(viewer, movieId) === 'saved') return true;
   let timeout: ReturnType<typeof setTimeout> | undefined;
-  await Promise.race([retryProgress(viewer, movieId), new Promise<void>((resolve) => { timeout = setTimeout(resolve, waitMs); })]);
+  await Promise.race([retryProgress(viewer, movieId, accepted), new Promise<void>((resolve) => { timeout = setTimeout(resolve, waitMs); })]);
   clearTimeout(timeout);
   return progressStatus(viewer, movieId) === 'saved';
+}
+
+export async function recoverTimeline(viewer:ProgressViewer, ids:number[], accepted:()=>void) {
+  const peers=[...new Set(ids)];
+  await Promise.all(peers.map(id=>recoverProgressBeforePlayback(viewer,id,2000,accepted)));
+  return peers.filter(id=>progressStatus(viewer,id)!=='saved');
 }
 
 export function discardPendingProgress(viewer: ProgressViewer, movieId: number): void {

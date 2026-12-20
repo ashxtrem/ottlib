@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore, type RefObject } from 'react';
 import type { PlaybackOrder } from '@ottlib/shared';
-import { progressStatus, queueProgress, retryProgress, subscribeProgress, type ProgressViewer, type ProgressStatus } from './pendingPlaybackProgress';
+import { refreshProgress } from './progressRefresh';
+import { useQueryClient } from '@tanstack/react-query';
+import { temporarySave, progressStatus, queueProgress, retryProgress, subscribeProgress, type ProgressViewer, type ProgressStatus } from './pendingPlaybackProgress';
 import { isRealVideoEnd, type EndGuard } from '../utils/playbackEnd';
 import { progressAction, progressBody, type ProgressTrigger } from '../utils/progressSchedule';
 
@@ -18,19 +20,24 @@ interface ProgressOptions {
 }
 
 /** Reports player events in capture order and persists the newest unsent event for this viewer. */
-export function usePlaybackProgress(video: HTMLVideoElement | null, { movieId, viewer, generation, fallbackDurationMs, shelfId, endGuard, scrubbing }: ProgressOptions): { complete: () => Promise<void>; status: ProgressStatus; retry: () => void } {
+export function usePlaybackProgress(video: HTMLVideoElement | null, { movieId, viewer, generation, fallbackDurationMs, shelfId, endGuard, scrubbing }: ProgressOptions): { complete: () => Promise<void>; status: ProgressStatus; temporary:boolean; retry: () => void } {
+  const client=useQueryClient();
+  const temporary=useSyncExternalStore(subscribeProgress,()=>!!viewer && temporarySave(viewer,movieId),()=>false);
+  const accepted=useCallback(()=>{
+    refreshProgress(client,'none');
+  },[client]);
   const guardRef = useRef(endGuard); guardRef.current = endGuard;
   const sequence = useRef(0);
   const completion = useRef<{ order?: PlaybackOrder } | null>(null);
   const order = useCallback(() => generation ? { generation, sequence: ++sequence.current } : undefined, [generation]);
-  const retry = useCallback(() => { if (viewer) void retryProgress(viewer, movieId); }, [viewer, movieId]);
+  const retry = useCallback(() => { if (viewer) void retryProgress(viewer, movieId,()=>refreshProgress(client)); }, [viewer, movieId,client]);
   const status = useSyncExternalStore(subscribeProgress, () => viewer ? progressStatus(viewer, movieId) : 'saved', () => 'saved' as const);
 
   const complete = useCallback(async () => {
     if (!viewer) throw new Error('Playback progress requires a current profile.');
     completion.current ??= { order: order() };
-    return queueProgress(viewer, movieId, { complete: true, shelfId, order: completion.current.order });
-  }, [movieId, viewer, shelfId, order]);
+    return queueProgress(viewer, movieId, { complete: true, shelfId, order: completion.current.order }).then(accepted);
+  }, [movieId, viewer, shelfId, order, accepted]);
   // Keeps the last known duration of this movie: a track switch renders the page without a source (null) while the
   // emptied element reports NaN, and the switch-time leave still needs a duration.
   const fallback = useRef<{ movieId: number; ms: number | null }>({ movieId, ms: fallbackDurationMs });
@@ -49,7 +56,7 @@ export function usePlaybackProgress(video: HTMLVideoElement | null, { movieId, v
       if (action === 'put') {
         lastSentAt = now;
         const update = { ...progressBody(positionMs, duration, shelfId), order: order() };
-        void queueProgress(viewer, movieId, { update }).catch(() => undefined);
+        void queueProgress(viewer, movieId, { update }).then(accepted).catch(() => undefined);
       } else if (action === 'complete') {
         void complete().catch(() => undefined);
       }
@@ -78,5 +85,5 @@ export function usePlaybackProgress(video: HTMLVideoElement | null, { movieId, v
     };
   }, [video, movieId, viewer, shelfId, scrubbing, order, complete]);
 
-  return { complete, status, retry };
+  return { complete, status, retry, temporary };
 }

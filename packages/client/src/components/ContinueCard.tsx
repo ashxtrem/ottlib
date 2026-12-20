@@ -33,7 +33,7 @@ export function ContinueCard({ movie, onToggleWatched }: { movie: MovieListItem;
         {progress !== undefined && <progress aria-label={movie.title + ' playback progress'} className="absolute inset-x-0 bottom-0 h-1.5 w-full accent-accent" max={100} value={progress} />}
       </div>
       <div className="flex justify-between gap-2 p-3 text-sm">
-        <Link className={'font-semibold text-accent ' + focusRing} to={open.playTo} aria-label={playLabel(position) + ' ' + movie.title}>{playLabel(position)}</Link>
+        <Link className={'font-semibold text-accent ' + focusRing} state={{intent:'resume'}} to={open.playTo} aria-label={playLabel(position) + ' ' + movie.title}>{playLabel(position)}</Link>
         <button type="button" aria-pressed={movie.watched} onClick={onToggleWatched} className={focusRing}>{movie.watched ? 'Mark unwatched' : 'Mark watched'}</button>
       </div>
     </article>

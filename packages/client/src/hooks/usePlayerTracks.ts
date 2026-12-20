@@ -87,15 +87,40 @@ export function usePlayerTracks({ video, source, reopen, restart, remembered, on
     if (start.change) restart(start.change);
   }, [source, remembered, restart, showText]);
 
+  const [pendingAudio,setAudio]=useState<number>();
+  const [pendingSubtitle,setSubtitle]=useState<SubtitleChoice>();
   const subtitleLanguage = useCallback((choice: SubtitleChoice): string | null | undefined => {
     if (choice.kind === 'off') return null;
     const language = choice.kind === 'text' ? text.find((subtitle) => subtitle.url === choice.url)?.language : burnIn.find((subtitle) => subtitle.order === choice.order)?.language;
     return language ?? undefined;
   }, [text, burnIn]);
 
+  useEffect(()=>{
+    if(!source || !video) return;
+    const save=()=>{
+      if(video.readyState<2) return;
+      if(pendingAudio!==undefined && pendingAudio===source.audioOrder) {
+        onPick({audio:audioTracks.find(a=>a.order===pendingAudio)?.language ?? undefined});
+        setAudio(undefined);
+      }
+      if(!pendingSubtitle) return;
+      const element=video.querySelector('track');
+      const success=pendingSubtitle.kind==='text'?ready && !!selected && subtitleRoute(selected.url)===subtitleRoute(pendingSubtitle.url) && element?.readyState===2:
+        pendingSubtitle.kind==='burn'?burning===pendingSubtitle.order:current.kind==='off';
+      if(success) {
+        onPick({subtitle:pendingSubtitle.kind==='text'?selected?.language ?? undefined:subtitleLanguage(pendingSubtitle)});
+        setSubtitle(undefined);
+      }
+    };
+    save();
+    video.addEventListener('loadeddata',save);
+    video.addEventListener('load',save,true);
+    return ()=>{video.removeEventListener('loadeddata',save);video.removeEventListener('load',save,true);};
+  },[video,source,ready,pendingAudio,pendingSubtitle,selected,burning,current.kind,audioTracks,subtitleLanguage,onPick]);
+
   const selectSubtitle = useCallback((choice: SubtitleChoice) => {
     // "Off" is remembered only when it turned a showing subtitle off (as TrackMemory.kt's turnedOff).
-    if (choice.kind !== 'off' || current.kind !== 'off') onPick({ subtitle: subtitleLanguage(choice) });
+    setSubtitle(choice);
     const audioOrder = source?.audioOrder;
     if (choice.kind === 'burn') {
       lastShown.current = choice;
@@ -109,13 +134,13 @@ export function usePlayerTracks({ video, source, reopen, restart, remembered, on
 
   /** A subtitle the finder just downloaded: show it, and reopen at the position so the new answer lists it. */
   const showDownloaded = useCallback((subtitle: SubtitleSource) => {
-    onPick({ subtitle: subtitle.language ?? undefined });
+    setSubtitle({kind:'text',url:subtitle.url});
     showText(subtitle.url);
     reopen({ audioOrder: source?.audioOrder });
   }, [source?.audioOrder, reopen, showText, onPick]);
 
   const selectAudio = useCallback((order: number) => {
-    onPick({ audio: audioTracks.find((track) => track.order === order)?.language ?? undefined });
+    setAudio(order);
     if (order !== source?.audioOrder) reopen({ audioOrder: order, burnSubtitleOrder: burning });
   }, [source?.audioOrder, burning, reopen, audioTracks, onPick]);
 

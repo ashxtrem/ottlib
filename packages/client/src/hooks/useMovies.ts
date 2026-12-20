@@ -1,3 +1,4 @@
+import type { NextDecision, QueueIntent } from '@ottlib/shared/catalog';
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import type { DeleteCopyResponse, DuplicateComparison, ManualMatchCandidate, RelinkCandidate, MatchCandidate, Movie, MovieFilterOptions, MovieListPage, Recommendation } from '@ottlib/shared';
 import { api } from './apiClient';
@@ -65,7 +66,7 @@ export function useConfirmRelink(id: number) {
     mutationFn: (path: string) => api<Movie>(`/api/movies/${id}/relink`, { method: 'POST', body: JSON.stringify({ path, confirmed: true }) }),
     onSuccess: (movie) => {
       client.setQueryData(['movie', String(id)], movie);
-      for (const key of ['movies', 'movie-relink', 'movie-duplicates', 'home-rows', 'unavailable-movie-count', 'shelf']) {
+      for (const key of ['catalog', 'movie-next', 'movies', 'movie-relink', 'movie-duplicates', 'home-rows', 'unavailable-movie-count', 'shelf']) {
         void client.invalidateQueries({ queryKey: [key] });
       }
       show('The moved file was relinked.', 'success');
@@ -79,9 +80,16 @@ export function useConfirmRelink(id: number) {
 export function useMovieRecommendations(id: string | undefined) {
   return useQuery({ queryKey: ['movie-recommendations', id], enabled: Boolean(id), staleTime: 5 * 60_000, queryFn: () => api<Recommendation[]>(`/api/movies/${id}/recommendations?limit=24`) });
 }
-/** The next episode, or the next title of the shelf it was opened from (null when there is none). */
-export function useNextTitle(id: string | undefined, shelfId?: number) {
-  return useQuery({ queryKey: ['movie-next', id, shelfId], enabled: Boolean(id), queryFn: () => api<Movie | null>(`/api/movies/${id}/next${shelfId === undefined ? '' : `?shelfId=${shelfId}`}`) });
+export function useNextTitle(id: string | undefined, shelfId?: number, intent?:QueueIntent) {
+  return useQuery<NextDecision>({
+    queryKey:['movie-next',id,shelfId,intent],enabled:Boolean(id),
+    queryFn:async ({signal})=>{
+      const url='/api/movies/'+id+'/next';
+      if(intent) return api<NextDecision>(url+'?decision=details&intent='+intent,{signal});
+      const target=await api<Movie|null>(url+(shelfId?'?shelfId='+shelfId:''),{signal});
+      return {target,reason:'legacy',requiresConfirmation:true,gap:false,autoplay:false};
+    }
+  });
 }
 export function useDeleteMovieFile() {
   const client = useQueryClient(); const { show } = useToast();
@@ -91,7 +99,7 @@ export function useDeleteMovieFile() {
       return result;
     }),
     onSuccess: () => {
-      ['movies', 'movie', 'movie-duplicates', 'movie-recommendations', 'movie-next', 'shelf', 'shelves', 'library-title-count', 'unavailable-movie-count', 'movie-filter-options', 'home-rows'].forEach((key) => { void client.invalidateQueries({ queryKey: [key] }); });
+      ['catalog', 'movies', 'movie', 'movie-duplicates', 'movie-recommendations', 'movie-next', 'shelf', 'shelves', 'library-title-count', 'unavailable-movie-count', 'movie-filter-options', 'home-rows'].forEach((key) => { void client.invalidateQueries({ queryKey: [key] }); });
       show('The file was deleted from disk.', 'success');
     },
     onError: (error) => {
@@ -102,7 +110,9 @@ export function useDeleteMovieFile() {
 }
 export function useMovieActions() {
   const client = useQueryClient(); const { show } = useToast();
-  const refresh = (id?: number) => { client.invalidateQueries({ queryKey: ['movies'] }); client.invalidateQueries({ queryKey: ['movie'] }); client.invalidateQueries({ queryKey: ['movie-duplicates'] }); client.invalidateQueries({ queryKey: ['shelf'] }); client.invalidateQueries({ queryKey: ['movie-filter-options'] }); if (id !== undefined) client.invalidateQueries({ queryKey: ['movie-candidates', String(id)] }); };
+  const refresh = (id?: number) => {
+    for(const key of ['catalog','movie-next','home-rows'])void client.invalidateQueries({queryKey:[key]});
+    client.invalidateQueries({ queryKey: ['movies'] }); client.invalidateQueries({ queryKey: ['movie'] }); client.invalidateQueries({ queryKey: ['movie-duplicates'] }); client.invalidateQueries({ queryKey: ['shelf'] }); client.invalidateQueries({ queryKey: ['movie-filter-options'] }); if (id !== undefined) client.invalidateQueries({ queryKey: ['movie-candidates', String(id)] }); };
   const watch = useMutation({
     mutationFn: ({ id, watched }: { id: number; watched: boolean; silent?: boolean }) => api<Movie>(`/api/movies/${id}/watch-state`, { method: 'PUT', body: JSON.stringify({ watched }) }),
     onMutate: async ({ id, watched }) => {
@@ -116,6 +126,7 @@ export function useMovieActions() {
       context?.previousMovieLists.forEach(([key, data]) => client.setQueryData(key, data)); context?.previousMovies.forEach(([key, data]) => client.setQueryData(key, data)); show(error.message, 'error');
     },
     onSuccess: (movie, variables) => {
+      for(const key of ['catalog','movie-next'])void client.invalidateQueries({queryKey:[key]});
       client.setQueriesData<Movie>({ queryKey: ['movie'] }, (current) => current?.id === movie.id ? movie : current);
       if (!variables.silent) show(variables.watched ? 'Marked as watched.' : 'Marked as unwatched.', 'success', {
         action: { label: 'Undo', onClick: () => watch.mutate({ id: movie.id, watched: !variables.watched, silent: true }) }
@@ -123,7 +134,7 @@ export function useMovieActions() {
     },
     onSettled: () => { void client.invalidateQueries({ queryKey: ['movies'], refetchType: 'active' }); void client.invalidateQueries({ queryKey: ['movie'], refetchType: 'active' }); void client.invalidateQueries({ queryKey: ['shelf'], refetchType: 'active' }); void client.invalidateQueries({ queryKey: ['home-rows'], refetchType: 'active' }); }
   });
-  const rematch = useMutation({ mutationFn: ({ id, title }: { id: number; title?: string }) => api<ManualMatchCandidate[]>(`/api/movies/${id}/rematch`, { method: 'POST', body: JSON.stringify({ title }) }), onError: (error) => show(error.message, 'error') });
+  const rematch = useMutation({ mutationFn: ({ id, title }: { id: number; title?: string }) => api<ManualMatchCandidate[]>(`/api/movies/${id}/rematch`, { method: 'POST', body: JSON.stringify({ title }) }), onSuccess:(_,variables)=>refresh(variables.id), onError: (error) => show(error.message, 'error') });
   const acceptCandidate = useMutation({ mutationFn: ({ id, candidateId, season, episode }: { id: number; candidateId: number; season?: number; episode?: number }) => api(`/api/movies/${id}/candidates/${candidateId}/accept`, { method: 'POST', body: JSON.stringify({ season, episode }) }), onSuccess: (_data, variables) => { refresh(variables.id); show('Match accepted and saved.', 'success'); }, onError: (error) => show(error.message, 'error') });
   const acceptManualCandidate = useMutation({ mutationFn: ({ id, candidate, season, episode }: { id: number; candidate: ManualMatchCandidate; season?: number; episode?: number }) => api(`/api/movies/${id}/manual-candidates/accept`, { method: 'POST', body: JSON.stringify({ candidate: { provider: candidate.provider, providerId: candidate.providerId, mediaType: candidate.mediaType, season: candidate.season, episode: candidate.episode }, season, episode }) }), onSuccess: (_data, variables) => { refresh(variables.id); show('Match accepted and saved.', 'success'); }, onError: (error) => show(error.message, 'error') });
   const rejectCandidates = useMutation({ mutationFn: (id: number) => api(`/api/movies/${id}/candidates/reject`, { method: 'POST' }), onSuccess: (_data, id) => { refresh(id); show('Suggestions dismissed.', 'success'); }, onError: (error) => show(error.message, 'error') });

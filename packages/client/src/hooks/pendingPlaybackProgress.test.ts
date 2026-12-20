@@ -27,6 +27,35 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); });
 
 describe('pending playback progress', () => {
+  it('gates a new generation on every timeline peer and refreshes only after accepted retry',async ()=>{
+    const playback=await import('./pendingPlaybackProgress');
+    vi.mocked(api).mockRejectedValue(new Error('offline'));
+    for(const id of [7,11])await expect(playback.queueProgress(viewer,id,update(1,5000))).rejects.toThrow();
+    const accepted=vi.fn();
+    expect(await playback.recoverTimeline(viewer,[4,7],accepted)).toEqual([7]);
+    expect(accepted).not.toHaveBeenCalled();
+    vi.mocked(api).mockResolvedValue({applied:true});
+    expect(await playback.recoverTimeline(viewer,[4,7,7],accepted)).toEqual([]);
+    expect(accepted).toHaveBeenCalledTimes(1);
+    expect(playback.progressStatus(viewer,11)).toBe('error');
+  });
+
+  it('isolates queued shelf completion across restores and rejects a superseded advancement', async () => {
+    const playback = await import('./pendingPlaybackProgress');
+    const original = {...viewer,scope:'installation/epoch/one'};
+    const completion = {complete:true as const,shelfId:8,order:{generation,sequence:4}};
+    vi.mocked(api).mockRejectedValueOnce(new Error('offline'));
+    await expect(playback.queueProgress(original,7,completion)).rejects.toThrow();
+    await playback.retryProgress({...viewer,scope:'installation/epoch/two'});
+    await playback.retryProgress(viewer);
+    expect(api).toHaveBeenCalledTimes(1);
+    vi.mocked(api).mockRejectedValueOnce(new ApiError('superseded',409,'PLAYBACK_SUPERSEDED'));
+    await expect(playback.queueProgress(original,7,completion)).rejects.toThrow('superseded');
+    expect(api).toHaveBeenLastCalledWith('/api/movies/7/complete?shelfId=8',
+      {method:'POST',body:JSON.stringify({order:completion.order}),keepalive:true},viewer.token);
+    expect(playback.progressStatus(original,7)).toBe('saved');
+  });
+
   it('blocks a fresh start when a pending save fails or times out, then opens only after recovery', async () => {
     const playback = await import('./pendingPlaybackProgress');
     vi.mocked(api).mockRejectedValueOnce(new Error('offline'));

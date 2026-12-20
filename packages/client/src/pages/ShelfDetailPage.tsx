@@ -1,3 +1,4 @@
+import { useCapabilities } from '../catalog/useCatalog';
 import { useMaintenanceStatus } from '../hooks/useMaintenanceStatus';
 import { createPortal } from 'react-dom';
 import { useEffect, useMemo, useState } from 'react';
@@ -18,6 +19,7 @@ import { filterShelfMovies, shelfMovieFilterOptions, shelfSortOptions, toShelfPo
 import { DelayedSkeleton, SkeletonPosterGrid } from '../components/Skeleton';
 
 export function ShelfDetailPage() {
+  const queue=useCapabilities().caps?.features.queue===1;
   const canMaintain = useMaintenanceStatus().data?.canMaintain === true;
   const { id } = useParams(); const { state: locationState } = useLocation(); const shelf = useShelf(id); const actions = useShelfActions(); const metadataRefresh = useMetadataRefresh(); const navigate = useNavigate();
   const [addOpen, setAddOpen] = useState(false); const [renameOpen, setRenameOpen] = useState(false); const [refreshDialogOpen, setRefreshDialogOpen] = useState(false); const [organizing, setOrganizing] = useState(false); const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set()); const [toolbarTarget, setToolbarTarget] = useState<HTMLElement | null>(null);
@@ -45,6 +47,9 @@ export function ShelfDetailPage() {
     {!organizing && toolbarTarget && createPortal(toolbar, toolbarTarget)}
     <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-5">
       <div><Link to="/shelves" className="text-sm text-accent hover:underline">← Back to shelves</Link><h1 className="mt-2 text-2xl font-bold">{item.name}</h1><p className="mt-1 text-sm text-muted">{organizing ? 'Drag titles to set the watch order.' : 'Browse, filter, select, and refresh titles in this collection.'}</p></div>
+      {queue && !organizing && movies.some(m=>!m.missing) && <Link className="rounded-lg bg-accent px-4 py-2 text-accent-foreground"
+        onClick={e=>{if(movies[0].missing && !confirm('The first file is unavailable. Start at the first available file?'))e.preventDefault();}}
+        to={movies.some(m=>!m.missing)?'/watch/'+movies.find(m=>!m.missing)!.id+'?intent=orderedShelf&shelf='+item.id:'#'}>Play all in shelf order</Link>}
       {canMaintain && <div className="flex flex-wrap gap-2"><button type="button" onClick={toggleOrganizer} className="rounded-lg border border-border-strong px-4 py-2 text-sm font-medium hover:bg-surface-raised">{organizing ? 'Browse shelf' : 'Organize shelf'}</button><button type="button" onClick={() => setAddOpen(true)} className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-accent-foreground hover:bg-accent-hover">Add titles</button><button type="button" onClick={() => setRenameOpen(true)} className="rounded-lg border border-border-strong px-4 py-2 text-sm hover:bg-surface-raised">Rename</button><button type="button" onClick={deleteShelf} disabled={actions.removeShelf.isPending} className="rounded-lg border border-error-border px-4 py-2 text-sm text-error hover:bg-error-soft/40 disabled:cursor-not-allowed disabled:opacity-60">Delete</button></div>}
     </div>
     {canMaintain && selectedIds.size > 0 && !organizing && <div className="fixed bottom-5 left-4 right-24 z-20 mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface p-3 text-sm shadow-lg"><span>{selectedIds.size} {selectedIds.size === 1 ? 'title' : 'titles'} selected</span><div className="flex items-center gap-3"><button type="button" onClick={() => setRefreshDialogOpen(true)} disabled={metadataRefresh.status.data?.status === 'running'} className="font-medium text-accent hover:underline disabled:cursor-not-allowed disabled:opacity-50">Refresh metadata</button><button type="button" onClick={() => setSelectedIds(new Set())} className="text-muted hover:text-foreground hover:underline">Clear selection</button></div></div>}
