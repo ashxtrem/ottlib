@@ -188,7 +188,7 @@ export function buildApp(db: Database.Database, appDataPath: string, port: numbe
   const projection = new CatalogProjection(catalogFiles, new CatalogTitleRepository(db), new CatalogSearchRepository(db));
   const catalogEnabled = process.env.OTTLIB_CATALOG !== '0';
   const editions = overrides.verifiedEditions ?? process.env.OTTLIB_VERIFIED_EDITIONS === '1';
-  const sameCut = (a:number,b:number) => catalogFiles.interchangeable(a,b,editions);
+  const sameCut = (a:number,b:number) => catalogFiles.interchangeable(a,b);
   const preferences = new ProfilePreferenceRepository(db);
   const profileRecords = new ProfileRepository(db); const profilePins = new ProfilePinCheck(); const profileSessionRecords = new ProfileSessionRepository(db); const profileSessions = new ProfileSessionService(profileRecords, profileSessionRecords, profilePins);
   const policy = new HouseholdPolicy(new ProfilePolicyRepository(db),profileRecords,profileSessionRecords,movies);

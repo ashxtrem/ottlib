@@ -42,6 +42,17 @@ function fixture() {
 const sessionId = (url: string) => url.split('/')[4];
 
 describe('TranscodeSessionService', () => {
+  it('rejects a stale session when the same movie ID now names a different file',async()=>{
+    const {service}=fixture();
+    try {
+      const id=sessionId((await service.open(input('remux',{sourceVersion:'old'}))).playlistUrl);
+      expect(service.playlist(7,id,undefined,'old')).toContain('#EXTM3U');
+      expect(()=>service.playlist(7,id,undefined,'new')).toThrow(SessionNotFoundError);
+      await expect(service.init(7,id,'new')).rejects.toThrow(SessionNotFoundError);
+      await expect(service.segment(7,id,0,'new')).rejects.toThrow(SessionNotFoundError);
+    } finally {await service.shutdown();}
+  });
+
   it('opens a session at the segment holding startMs, with a key-carrying playlist covering the whole film', async () => {
     const { service, runs } = fixture();
     const handle = await service.open(input('remux', { startMs: 61_000 }));

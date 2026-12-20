@@ -28,7 +28,7 @@ export function registerFrameRoutes(app: FastifyInstance, frames: FrameService):
     // `close` also fires after a finished response; only an unfinished one means the client went away.
     reply.raw.once('close', () => { if (!reply.raw.writableFinished) controller.abort(); });
     try {
-      const jpeg = await frames.frame(id, Number(t), clientKeyOf(request), controller.signal);
+      const jpeg = await frames.frame(id, Number(t), clientKeyOf(request), controller.signal,request.verifiedMedia);
       if (!jpeg) return reply.code(204).send();
       return reply.header('content-type', 'image/jpeg').header('cache-control', reply.getHeader('cache-control') ?? framePreviewConfig.cacheControl).send(jpeg);
     } catch (error) {

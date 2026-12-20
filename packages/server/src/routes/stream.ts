@@ -8,7 +8,7 @@ import { SubtitleFormatError } from '../services/subtitles/subripWebVtt.js';
 export function registerStreamRoutes(app: FastifyInstance, stream: StreamService, playback: PlaybackService): void {
   const serve = async (request: any, reply: any, includeBody: boolean) => {
     try {
-      const result = await stream.open(Number(request.params.id), request.headers.range, includeBody);
+      const result = await stream.open(Number(request.params.id), request.headers.range, includeBody, request.verifiedMedia);
       reply.code(result.statusCode).headers(result.headers); return result.stream ? reply.send(result.stream) : reply.send();
     } catch (error) {
       if (error instanceof RangeError) return reply.code(416).header('content-range', `bytes */${error.size}`).send();

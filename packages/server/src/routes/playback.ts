@@ -30,7 +30,7 @@ export function registerPlaybackRoutes(app: FastifyInstance, playback: PlaybackS
     const device = request.headers['x-device-id'];
     try {
       const id = Number((request.params as any).id);
-      const load = () => playback.source(id, profileId, parsed?.data, typeof device === 'string' ? device : undefined);
+      const load = () => playback.source(id, profileId, parsed?.data, typeof device === 'string' ? device : undefined, request.verifiedMedia);
       if (query.startProgress !== '1' || !progress) return await load();
       reply.header('Cache-Control', 'no-store');
       const { intent, shelfId } = queueQuerySchema.parse(query);

@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { fileIdentity,fileMtimeMs,type ScannedVersion } from './scanner/fileIdentity.js';
+import { lstatSync,mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -41,9 +42,9 @@ function gatedFfmpeg(output = 'WEBVTT\n\n') {
   return { binary, calls, release };
 }
 
-async function untilReady(service: EmbeddedSubtitleService, movie: ReturnType<typeof fixture>['movie'], order: number): Promise<EmbeddedVtt> {
+async function untilReady(service: EmbeddedSubtitleService, movie: ReturnType<typeof fixture>['movie'], order: number, expected?:ScannedVersion): Promise<EmbeddedVtt> {
   for (let attempt = 0; attempt < 400; attempt++) {
-    const result = await service.vtt(movie, order);
+    const result = await service.vtt(movie, order,expected);
     if (result.state === 'ready') return result;
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
@@ -51,6 +52,21 @@ async function untilReady(service: EmbeddedSubtitleService, movie: ReturnType<ty
 }
 
 describe('EmbeddedSubtitleService', () => {
+  it('never serves an older cut from the adult cache for a replacement with an earlier mtime',async()=>{
+    const ffmpeg=gatedFfmpeg('WEBVTT\n\nNew cut'); ffmpeg.release();
+    const {service,movie,cacheDir,db}=fixture([track(2,'SRT')],async()=>ffmpeg.binary);
+    try {
+      mkdirSync(cacheDir,{recursive:true});
+      writeFileSync(join(cacheDir,'1-2.vtt'),'WEBVTT\n\nUnrated');
+      utimesSync(movie.path,1700000000,1700000000);
+      const file=lstatSync(movie.path,{bigint:true});
+      const expected={identity:fileIdentity(file)!,mtimeMs:fileMtimeMs(file),size:Number(file.size)};
+      const ready=await untilReady(service,movie,2,expected);
+      expect(ready.state==='ready' && readFileSync(ready.path,'utf8')).toContain('New cut');
+      expect(ffmpeg.calls).toHaveLength(1);
+    } finally {db.close();}
+  });
+
   it('lists only the embedded text tracks and refuses any other order', async () => {
     const ffmpeg = gatedFfmpeg();
     const { service, movie, db } = fixture([track(1, 'AAC', 'audio'), track(2, 'SRT'), track(3, 'ASS'), track(4, 'MOV_TEXT'), track(5, 'PGS')], async () => ffmpeg.binary);

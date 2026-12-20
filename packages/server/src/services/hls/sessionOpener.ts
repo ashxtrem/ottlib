@@ -8,6 +8,7 @@ export interface HlsSessionInput {
   /** `remux` or `transcode`. */
   decision: PlaybackDecision;
   deviceId?: string;
+  sourceVersion?: string;
   /** Where the viewer starts; 0 when absent. */
   startMs?: number;
   /** Keyframe times (ms) for a remux; empty for a transcode. */

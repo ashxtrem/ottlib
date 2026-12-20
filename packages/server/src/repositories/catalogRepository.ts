@@ -28,7 +28,7 @@ export class CatalogRepository {
   }
   files(profile: number) {
     return this.db.prepare(`SELECT ${evidence},m.mtime_ms mtime,c.edition physicalEdition,c.title_id titleId,c.season,c.episode,COALESCE(m.metadata_year,m.parsed_year) year,
-      m.missing,m.video_height height,m.hdr_format hdr,m.overview,m.rating,m.duration_ms duration,m.poster_file poster,
+      m.missing,m.video_height height,m.hdr_format hdr,m.overview,m.rating,CASE WHEN m.media_probe_status='completed' THEN m.duration_ms END duration,m.poster_file poster,
       m.backdrop_file backdrop,m.collection_id collection,m.added_at added,p.position_ms position,w.watched,p.updated_at updated,
       l.sequence listed,m.size,m.runtime,t.languages,t.subtitles,CASE WHEN w.watched THEN w.updated_at END completedAt
       FROM catalog_files c JOIN movies m ON m.id=c.movie_id
@@ -51,18 +51,15 @@ export class CatalogRepository {
   assign(id:number,title:string,timeline:string|null) {
     this.db.prepare('UPDATE catalog_files SET manual_title=?,title_id=?,timeline=? WHERE movie_id=?').run(title,title,timeline,id);
   }
-  interchangeable(a:number,b:number,strict:boolean) {
-    const rows=this.db.prepare(`SELECT c.timeline,c.manual_title,c.title_id,c.season,c.episode,m.duration_ms,
-      EXISTS(SELECT 1 FROM identity_changes WHERE movie_id=c.movie_id) reviewed
-      FROM catalog_files c JOIN movies m ON m.id=c.movie_id WHERE c.movie_id IN (?,?)`).all(a,b) as {
-      timeline:string|null;manual_title:string|null;title_id:string|null;season:number|null;episode:number|null;
-      duration_ms:number|null;reviewed:number
+  interchangeable(a:number,b:number) {
+    const rows=this.db.prepare(`SELECT c.timeline,c.title_id,c.season,c.episode,m.duration_ms
+      FROM catalog_files c JOIN movies m ON m.id=c.movie_id WHERE c.movie_id IN (?,?) AND m.media_probe_status='completed'`).all(a,b) as {
+      timeline:string|null;title_id:string|null;season:number|null;episode:number|null;duration_ms:number|null
     }[];
     if (rows.length!==2) return false;
     const [left,right]=rows;
-    if (!strict && !rows.some(r=>r.reviewed || r.timeline || r.manual_title || r.duration_ms!==null)) return true;
     return Boolean(left.timeline && left.timeline===right.timeline && left.title_id && left.title_id===right.title_id &&
-      left.duration_ms && left.duration_ms===right.duration_ms && left.season===right.season && left.episode===right.episode);
+      left.duration_ms && left.duration_ms>0 && left.duration_ms===right.duration_ms && left.season===right.season && left.episode===right.episode);
   }
   verified(a:number,b:number) {
     const left=this.timeline(a);
