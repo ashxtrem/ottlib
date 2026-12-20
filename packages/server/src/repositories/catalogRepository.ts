@@ -19,8 +19,10 @@ export class CatalogRepository {
   transaction<T>(act: () => T) { return this.db.transaction(act)(); }
   pending() {
     return this.db.prepare(`SELECT ${evidence},m.season,m.episode,coalesce(m.metadata_year,m.parsed_year) year,
+      (SELECT id FROM catalog_titles WHERE id=c.title_id AND identity='file:'||c.edition
+        AND c.manual_title IS NULL AND c.timeline IS NULL) unresolvedTitle,
       (SELECT group_concat(DISTINCT language) FROM media_tracks WHERE movie_id=m.id AND track_type IN ('audio','subtitle')) languages FROM catalog_files c JOIN movies m ON m.id=c.movie_id
-      WHERE dirty=1 ORDER BY movie_id LIMIT 128`).all() as (Evidence & {year:number|null;languages:string|null})[];
+      WHERE dirty=1 ORDER BY movie_id LIMIT 128`).all() as (Evidence & {year:number|null;languages:string|null;unresolvedTitle:string|null})[];
   }
   project(id: number, title: string, season: number|null, episode: number|null, normalized: string) {
     this.db.prepare('UPDATE catalog_files SET title_id=COALESCE(manual_title,?),season=?,episode=?,normalized=?,dirty=0 WHERE movie_id=?')

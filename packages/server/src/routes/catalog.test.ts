@@ -254,6 +254,32 @@ describe('catalogue projection',()=>{
     expect(archive.list(profileId,1)).toEqual([]);
   });
 
+  it.each(['first match', 'replacement', 'different provider ID'])('guards My List during %s', async change => {
+    const { app, add, get, movies, root, db } = fixture();
+    add('initial');
+    if (change !== 'different provider ID') movies.markUnmatched(1);
+    const original = (await get('catalog')).items[0];
+    expect(original.kind).toBe(change === 'different provider ID' ? 'movie' : 'unresolved');
+    const list = 'profiles/current/list';
+    expect((await app.inject({ method: 'PUT', url: '/api/' + list + '/' + original.key })).statusCode).toBe(200);
+    const sequence = db.prepare('SELECT sequence FROM profile_list_items').pluck().get();
+    if (change === 'replacement') {
+      movies.upsertScanned({ folderId: 1, path: join(root, 'item0.mp4'), filename: 'item0.mp4',
+        title: 'Replacement', year: null, size: 999, mtimeMs: 2, seenAt: '2026-01-02T00:00:00.000Z' });
+    }
+    movies.applyMetadata(1, { source: 'tmdb', providerId: 'accepted', mediaType: 'movie', title: 'Atlas', year: 2025,
+      overview: null, posterFile: null, backdropFile: null, genres: [], cast: [], rating: null, runtime: null, imdbId: null });
+    const saved = await get(list);
+    const current = (await get('catalog')).items[0];
+    expect(current.key).not.toBe(original.key);
+    expect(current.kind).toBe('movie');
+    expect(current.inList).toBe(change === 'first match');
+    expect(saved.items).toEqual(change === 'first match' ? [expect.objectContaining({ key: current.key })] : []);
+    expect(db.prepare('SELECT sequence, title_id FROM profile_list_items').all()).toEqual([
+      { sequence, title_id: change === 'first match' ? current.key : original.key }
+    ]);
+  });
+
   it('retains title membership through partial enrichment, conflicting IDs and an explicit merge',async()=>{
     const {app,db,add,get}=fixture();
     add('one');add('one');

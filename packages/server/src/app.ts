@@ -185,7 +185,8 @@ export function buildApp(db: Database.Database, appDataPath: string, port: numbe
   const streams = new StreamService(playback);
   const playbackBusy = () => streams.active || hlsSessions.sessionCount()>0;
   const catalogFiles = new CatalogRepository(db);
-  const projection = new CatalogProjection(catalogFiles, new CatalogTitleRepository(db), new CatalogSearchRepository(db));
+  const profileLists = new ProfileListRepository(db);
+  const projection = new CatalogProjection(catalogFiles, new CatalogTitleRepository(db), new CatalogSearchRepository(db), profileLists);
   const catalogEnabled = process.env.OTTLIB_CATALOG !== '0';
   const editions = overrides.verifiedEditions ?? process.env.OTTLIB_VERIFIED_EDITIONS === '1';
   const sameCut = (a:number,b:number) => catalogFiles.interchangeable(a,b);
@@ -205,14 +206,14 @@ export function buildApp(db: Database.Database, appDataPath: string, port: numbe
   registerHousehold(app,policy,playHistory,new RemoteRelay(policy,profileSessionRecords),new MediaMarkers(movies),
     new MarkerTrial(movies,locate,playbackBusy),overrides.localMaintenanceOnly ?? false);
   const catalog = new CatalogService(catalogFiles, new InstallationRepository(db), projection, preferences,
-    new ProfileListRepository(db), new SavedFilterRepository(db), new CatalogFeed(shelfRecords, shelfMovies), progress, catalogEnabled, editions, policy.allowed,profileId=>{
+    profileLists, new SavedFilterRepository(db), new CatalogFeed(shelfRecords, shelfMovies), progress, catalogEnabled, editions, policy.allowed,profileId=>{
       const info=policy.features(profileId);
       if (pins.enabled()) info.features.accessPin=1;
       return info;
     });
   registerCatalogRoutes(app, catalog, new CatalogArtwork(catalogFiles, appDataPath, locate, playbackBusy, playback),
     overrides.localMaintenanceOnly ?? false, new CatalogIdentity(catalog, profileRecords, catalogFiles,
-      new CatalogTitleRepository(db), new IdentityChangeRepository(db),new ProfileListRepository(db),new DisplacedViewerStateRepository(db)), catalogEnabled);
+      new CatalogTitleRepository(db), new IdentityChangeRepository(db),profileLists,new DisplacedViewerStateRepository(db)), catalogEnabled);
   registerProfileRoutes(app, new ProfileService(profileRecords, profilePins, profileSessionRecords), profileSessions, new LocalResetService(profileRecords, pins), overrides.localMaintenanceOnly);
   registerLibraryRoutes(app, movies, progress, metadata, library, new LibraryDeletionService(movies, sameCut)); registerRecommendationRoutes(app, movies, new RecommendationService(movies, new RecommendationSignalRepository(db), () => settings.get())); registerPlaybackProgressRoutes(app, movies, progress); registerNextPlaybackRoutes(app, nextPlayback, progress, library); registerShelfRoutes(app, shelves); registerHideRoutes(app, new HideService(new HideRepository(db))); registerPlayRoutes(app, movies, playHistory); registerFolderRoutes(app, new FolderService(folders, movies)); registerSettingsRoutes(app, new SettingsService(settings, scheduler, backupScheduler));
   registerCollectionRoutes(app, new CollectionService(movies, new CollectionRepository(db), posters, () => settings.get()));

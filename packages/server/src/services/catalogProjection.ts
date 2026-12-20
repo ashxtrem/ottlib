@@ -2,6 +2,7 @@ import { setImmediate } from 'node:timers/promises';
 import { displayMovieTitle, filenameEpisode } from '../library/filenameEpisode.js';
 import type { CatalogRepository, Evidence } from '../repositories/catalogRepository.js';
 import type { CatalogTitleRepository } from '../repositories/catalogTitleRepository.js';
+import type { ProfileListRepository } from '../repositories/profileListRepository.js';
 import type { CatalogSearchRepository } from '../repositories/catalogSearchRepository.js';
 
 export const normalize = (value: string) => value.normalize('NFKD').replace(/\p{Mark}/gu,'')
@@ -32,7 +33,7 @@ function identify(file: Evidence) {
 
 export class CatalogProjection {
   constructor(private readonly files: CatalogRepository, private readonly titles: CatalogTitleRepository,
-    private readonly search: CatalogSearchRepository) {}
+    private readonly search: CatalogSearchRepository, private readonly lists: ProfileListRepository) {}
 
   async drain() {
     // Dirty rows are durable checkpoints. No scanner transaction can interleave the read and assignment.
@@ -45,7 +46,11 @@ export class CatalogProjection {
       for (const file of batch) {
         const { identity, season, episode } = identify(file);
         const title = normalize(displayMovieTitle(file));
-        this.files.project(file.id,this.titles.resolve(identity,identity.startsWith('file:')?undefined:file.imdb_id?.trim()),season,episode,title);
+        const unresolved = identity.startsWith('file:');
+        const titleId = this.titles.resolve(identity, unresolved ? undefined : file.imdb_id?.trim());
+        this.files.project(file.id, titleId, season, episode, title);
+        // Only the provisional identity of this unchanged edition can follow its first match.
+        if (file.unresolvedTitle && !unresolved) this.lists.transferOrphan(file.unresolvedTitle, titleId);
         this.search.index(file.id,normalize([title,file.title_override,file.metadata_title,file.parsed_title,file.year,file.languages,
           file.metadata_status==='matched'?file.cast_json:null,file.metadata_status==='matched'?file.directors_json:null,file.genres_json,
           file.imdb_id,file.collection_name,episode ? 's'+season+'e'+episode+' s'+String(season).padStart(2,'0')+'e'+String(episode).padStart(2,'0') : ''].join(' ')));

@@ -9,6 +9,7 @@ import { CatalogAuditRepository } from '../repositories/catalogAuditRepository.j
 import { CatalogRepository } from '../repositories/catalogRepository.js';
 import { CatalogSearchRepository } from '../repositories/catalogSearchRepository.js';
 import { CatalogTitleRepository } from '../repositories/catalogTitleRepository.js';
+import { ProfileListRepository } from '../repositories/profileListRepository.js';
 import { CatalogProjection } from '../services/catalogProjection.js';
 import { groupFiles, summarize } from '../services/catalogGrouping.js';
 
@@ -36,7 +37,7 @@ function seed(db:Database.Database) {
 }
 
 function project(db:Database.Database) {
-  return new CatalogProjection(new CatalogRepository(db),new CatalogTitleRepository(db),new CatalogSearchRepository(db));
+  return new CatalogProjection(new CatalogRepository(db),new CatalogTitleRepository(db),new CatalogSearchRepository(db),new ProfileListRepository(db));
 }
 
 function compare(db:Database.Database,profile:number) {
