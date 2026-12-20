@@ -25,9 +25,16 @@ export async function browse({ root, origin, requests, save, mediaStarts, unmatc
   const input = (...args) => shell('input', ...args.map(String));
   const key = (...args) => input('keyevent', ...args);
   const tap = node => input('tap', node.x, node.y);
-  const tree = '/sdcard/ottlib-qa-' + process.pid + '.xml';
+  let snapshot = 0;
   async function dump() {
-    await shell('uiautomator', 'dump', tree);
+    // During a cold launch Android can return success with no active accessibility root.
+    // Never act on XML left over from an earlier snapshot.
+    const tree = '/sdcard/ottlib-qa-' + process.pid + '-' + (++snapshot) + '.xml';
+    const result = await shell('uiautomator', 'dump', tree);
+    if (!result.includes(tree)) {
+      record('No fresh UI tree: ' + result);
+      return [];
+    }
     const xml = await shell('cat', tree);
     const nodes = [...xml.matchAll(/<node [^>]+>/g)].flatMap(([tag]) => {
       const attrs = Object.fromEntries([...tag.matchAll(/([\w-]+)="([^"]*)"/g)].map(m => [m[1], m[2]]));
