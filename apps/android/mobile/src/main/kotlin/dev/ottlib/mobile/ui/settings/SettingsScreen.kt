@@ -47,7 +47,7 @@ private enum class SettingsDialog { Audio, Subtitles, SkipBack, SkipForward, Pic
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(onOpenHidden: () -> Unit, onChangeServer: () -> Unit, onSwitchProfile: () -> Unit, onManageProfiles: () -> Unit) {
+internal fun SettingsScreen(scanner: PairingScanner, onOpenHidden: () -> Unit, onChangeServer: () -> Unit, onSwitchProfile: () -> Unit, onManageProfiles: () -> Unit) {
     val container = appContainer()
     val session by container.catalogSession.collectAsStateWithLifecycle()
     val profile by container.profileSession.state.collectAsStateWithLifecycle()
@@ -81,9 +81,9 @@ fun SettingsScreen(onOpenHidden: () -> Unit, onChangeServer: () -> Unit, onSwitc
                 }
 
                 session?.let { bound ->
-                androidx.compose.runtime.key(bound.viewer, bound.scope) { HouseholdSection(bound) }
-            }
-            SectionTitle("Playback")
+                    androidx.compose.runtime.key(bound.viewer, bound.scope) { HouseholdSection(bound, scanner) }
+                }
+                SectionTitle("Playback")
                 Setting("Automatic recovery", "Try server conversion once after a decoder failure", trailing = if (playback.autoRecover) "On" else "Off") {
                     viewModel.autoRecover(!playback.autoRecover)
                 }

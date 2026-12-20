@@ -12,6 +12,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -70,6 +74,17 @@ fun PlayerScreen(movieId: Long, fromStart: Boolean, onExit: () -> Unit, onNext: 
     val cover = startCover.takeUnless { firstFrameShown }
     val context = LocalContext.current
     val inPictureInPicture = rememberInPictureInPicture()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(inPictureInPicture, session?.scope, lifecycleOwner) {
+        if (!inPictureInPicture || session?.protectedMedia != true) return@LaunchedEffect
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive) {
+                // A failed check or a policy change invalidates the existing player through playbackAccess.
+                container.refreshMaintenance()
+                delay(30_000L)
+            }
+        }
+    }
     val notice by viewModel.notice.collectAsStateWithLifecycle()
     LaunchedEffect(notice) { notice?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() } }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (state is PlayerUiState.Ready) container.recovery.retry(manual = false) }

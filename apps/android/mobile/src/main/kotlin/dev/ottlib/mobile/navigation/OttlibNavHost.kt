@@ -40,12 +40,17 @@ import dev.ottlib.mobile.ui.settings.SettingsScreen
 @Composable
 fun OttlibNavHost() {
     val container = appContainer()
-    val permissions = container
-    androidx.lifecycle.compose.LifecycleResumeEffect(permissions) {
-        permissions.refreshMaintenance()
-        onPauseOrDispose { permissions.concealProtectedScreens() }
-    }
     val nav = rememberNavController()
+    // The player remains visible while paused in PiP. Conceal it only once the activity stops.
+    androidx.lifecycle.compose.LifecycleStartEffect(container) {
+        onStopOrDispose { container.concealProtectedScreens() }
+    }
+    androidx.lifecycle.compose.LifecycleResumeEffect(container) {
+        container.refreshMaintenance()
+        onPauseOrDispose {
+            if (nav.currentDestination?.route != Routes.PLAYER) container.concealProtectedScreens()
+        }
+    }
     SyncOutcomeToasts()
     FindMessageToasts()
     val entry by nav.currentBackStackEntryAsState()
@@ -53,6 +58,7 @@ fun OttlibNavHost() {
     // Follows the window, not the device: a bottom bar on the Fold's cover screen, a rail when unfolded.
     val layoutType = if (current == null) NavigationSuiteType.None else NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfo())
     val session by container.catalogSession.collectAsStateWithLifecycle()
+    val scanner = dev.ottlib.mobile.ui.settings.rememberPairingScanner(session)
     val grouped = session?.enabled == true
     val catalogNav = CatalogNavigation(
         open = { item, row ->
@@ -177,6 +183,7 @@ fun OttlibNavHost() {
             composable(Routes.SETTINGS) {
                 if (blocked(nav, false)) return@composable
                 SettingsScreen(
+                    scanner = scanner,
                     onOpenHidden = { nav.navigate(Routes.HIDDEN) },
                     onChangeServer = { nav.navigate(Routes.connect(autoConnect = false)) { popUpTo(nav.graph.id) { inclusive = true } } },
                     onSwitchProfile = switchProfile,

@@ -13,9 +13,6 @@ import dev.ottlib.core.presentation.catalog.CatalogSession
 import dev.ottlib.core.model.RemoteCommand
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
-import androidx.activity.compose.rememberLauncherForActivityResult
-import com.journeyapps.barcodescanner.ScanContract
-import com.journeyapps.barcodescanner.ScanOptions
 
 @Composable
 private fun Field(value: String, label: String, change: (String) -> Unit) {
@@ -23,14 +20,14 @@ private fun Field(value: String, label: String, change: (String) -> Unit) {
 }
 
 @Composable
-internal fun HouseholdSection(session: CatalogSession) {
+internal fun HouseholdSection(session: CatalogSession, scanner: PairingScanner) {
     val app = appContainer()
     val scope = rememberCoroutineScope()
     val controls = remember { HouseholdControls(app, session, scope) }
     LaunchedEffect(controls) { runCatching { controls.loadWake() } }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(16.dp)) {
         if (controls.historyEnabled) ViewingHistory(controls)
-        if (controls.pairing) RemoteSettings(controls)
+        if (controls.pairing) RemoteSettings(controls, session, scanner)
         if (!session.restricted) {
             var edit by remember { mutableStateOf(false) }
             Button(onClick = { edit = !edit }) { Text(stringResource(R.string.household_wake)) }
@@ -89,10 +86,11 @@ private fun ViewingHistory(c: HouseholdControls) {
 }
 
 @Composable
-private fun RemoteSettings(c: HouseholdControls) {
+private fun RemoteSettings(c: HouseholdControls, session: CatalogSession, scanner: PairingScanner) {
     var visible by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     Button(onClick = { visible = !visible }) { Text(stringResource(R.string.household_remote)) }
-    if (!visible) return
+    val scanned = scanner.state.pending(session)
+    if (!visible && !scanned) return
     LaunchedEffect(c) {
         while (isActive) {
             runCatching { c.refreshDevices() }.onFailure { c.devices = emptyList() }
@@ -104,14 +102,15 @@ private fun RemoteSettings(c: HouseholdControls) {
     var code by remember { mutableStateOf("") }
     val defaultName = stringResource(R.string.household_default_phone)
     var device by remember { mutableStateOf(defaultName) }
-    val scan = rememberLauncherForActivityResult(ScanContract()) { result ->
-        result.contents?.let {
+    LaunchedEffect(scanned) {
+        if (scanned) scanner.state.take(session)?.let {
+            visible = true
             val invite = c.readQr(it)
             if (invite == null) c.message = HouseholdNotice.Invalid
             else { name = invite.tvName; code = invite.code }
         }
     }
-    Button(onClick = { scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setBeepEnabled(false)) }) {
+    Button(onClick = { scanner.launch(session) }) {
         Text(stringResource(R.string.household_scan))
     }
     Field(name, stringResource(R.string.household_tv_name)) { name = it.take(60) }
