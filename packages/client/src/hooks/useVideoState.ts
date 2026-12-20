@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { isRealVideoEnd, type EndGuard } from '../utils/playbackEnd';
+import { playbackDuration, isRealVideoEnd, type EndGuard } from '../utils/playbackEnd';
 
 export interface VideoState {
   paused: boolean;
@@ -28,7 +28,7 @@ function bufferedEnd(video: HTMLVideoElement): number {
 }
 
 function read(video: HTMLVideoElement, fallbackDurationMs: number | null, endGuard: EndGuard, firstFrame: boolean): VideoState {
-  const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration * 1000 : fallbackDurationMs ?? Number.NaN;
+  const duration = playbackDuration(video.duration,endGuard,fallbackDurationMs);
   return { paused: video.paused, ended: video.ended && isRealVideoEnd(video, endGuard), positionMs: video.currentTime * 1000, durationMs: duration, bufferedMs: bufferedEnd(video), volume: video.volume, muted: video.muted, firstFrame };
 }
 

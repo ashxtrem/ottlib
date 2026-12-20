@@ -42,7 +42,7 @@ import { useTrackMemory } from '../hooks/useTrackMemory';
 import { useVideoState } from '../hooks/useVideoState';
 import { chooseHlsEngine, probeBrowserCaps, type PlaybackSwitch } from '../utils/browserCaps';
 import type { EndGuard } from '../utils/playbackEnd';
-import { canConvert, playbackProblem, type PlaybackFailure } from '../utils/playbackProblem';
+import { canConvert, recoveryPosition, playbackProblem, type PlaybackFailure } from '../utils/playbackProblem';
 import { SEEK_STEP_SECONDS, VOLUME_STEP } from '../utils/playerShortcuts';
 import { audioItems, subtitleItems } from '../utils/trackMenuItems';
 
@@ -133,10 +133,8 @@ function WatchPlayer({ file,intent, series, run, preferences, movieId, shelfId, 
   const [switchStartMs, setSwitchStartMs] = useState<number | null>(null);
   const [resumeAtMs, setResumeAtMs] = useState<number | null | undefined>(undefined);
   const leave = useLeaveWatch(movieId);
-  // Only hls sources can end falsely. The last false end's position lives as long as this player (a new movie mounts a fresh one).
-  const lastFalseEnd = useRef<number | null>(null);
   const endGuardMs = source?.kind === 'hls' ? source.durationMs ?? null : null;
-  const endGuard = useMemo<EndGuard>(() => ({ durationMs: endGuardMs, lastFalseEnd }), [endGuardMs]);
+  const endGuard = useMemo<EndGuard>(() => ({ durationMs: endGuardMs }), [endGuardMs]);
   const scrub = useScrub(video, source);
   useActivity(video,movieId,features?.history===1?playback.generation:null,viewer?.token ?? null);
   const { complete, status, retry, temporary } = usePlaybackProgress(video, { movieId, viewer, generation: playback.generation, fallbackDurationMs: source?.durationMs ?? null, shelfId, endGuard, scrubbing: scrub.scrubbingRef });
@@ -155,14 +153,14 @@ function WatchPlayer({ file,intent, series, run, preferences, movieId, shelfId, 
   const problem = playbackProblem(playback.error, source, failure);
   const startMs = switchStartMs ?? (fromStart ? 0 : source?.resumePositionMs ?? null);
 
-  const lastPosition=useRef(0);
+  const lastPosition=useRef<number|null>(null);
   if(state.positionMs>0)lastPosition.current=state.positionMs;
   const { switchTo } = playback;
   const reopen = useCallback((change: Omit<PlaybackSwitch, 'startMs'>) => {
-    const positionMs = video && video.readyState > 0 ? video.currentTime * 1000 : lastPosition.current || (switchStartMs ?? source?.resumePositionMs ?? 0);
+    const positionMs = recoveryPosition(video,lastPosition.current,startMs);
     setSwitchStartMs(positionMs);
     switchTo({ ...change, startMs: positionMs });
-  }, [video, switchStartMs, source?.resumePositionMs, switchTo]);
+  }, [video, startMs, switchTo]);
   useEffect(()=>{
     if(!source || !playback.expiresAtMs || !video || state.paused || state.ended)return;
     // Reopening mounts an autoplaying surface. Recheck the live element if pause races the timer.

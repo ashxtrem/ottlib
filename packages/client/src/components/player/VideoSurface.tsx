@@ -80,9 +80,6 @@ export function VideoSurface({ source, hlsEngine, startMs, onVideoElement, onPla
     const onEnded = () => {
       const guard = guardRef.current;
       if (isRealVideoEnd(video, guard)) return;
-      const positionMs = video.currentTime * 1000;
-      // Recorded after the other `ended` listeners have run, so they judge this event against the previous false end only.
-      setTimeout(() => { guard.lastFalseEnd.current = positionMs; }, 0);
       errorRef.current('media');
     };
     video.addEventListener('ended', onEnded);

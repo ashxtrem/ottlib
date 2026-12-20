@@ -2,6 +2,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import type { BrowsePage, BrowseItem, Season, TitleDetail, QueueIntent } from '@ottlib/shared/catalog';
 import { useCatalog, useEdit, useCapabilities } from './useCatalog';
 import { Art, ListButton, Status, button, primary, detailPath, minutes } from './Cards';
+import { editionKey, needsEditionCheck, selectedFile } from './edition';
 import { pageStorage } from '../utils/pageStorage';
 import { MarkerEditor } from '../household/Markers';
 import { useAdjacent } from './useAdjacent';
@@ -16,10 +17,16 @@ export function EpisodeList({series,season,cursor,next,player=false,disabled=fal
   series:string;season:Season;cursor:string;next:(cursor:string)=>void;player?:boolean;disabled?:boolean;currentEpisode?:number|null
 }) {
   const query=useCatalog<BrowsePage>('/api'+seriesPath(series,season.id)+(cursor?'?cursor='+encodeURIComponent(cursor):''),true,true);
+  const {scope,cacheable}=useCapabilities();
+  const destination=(item:BrowseItem)=>{
+    const key=scope && cacheable?editionKey(scope,item):null;
+    const saved=key?pageStorage().getItem(key):null;
+    return needsEditionCheck(item,saved)?detailPath(item):playerPath(item,item.movieId!,'series');
+  };
   const adjacent=useAdjacent('/api'+seriesPath(series,season.id),season,currentEpisode,query.data?.revision);
   return <div className="space-y-3">
     {adjacent?.map(item=>item.canPlay && item.movieId && !item.requiresConfirmation && !disabled && !query.offline &&
-      <Link key={item.key} replace={player} className={button} to={playerPath(item,item.movieId,'series')}>
+      <Link key={item.key} replace={player} className={button} to={destination(item)}>
         {item.episode!<currentEpisode!?'Previous':'Next'} · E{item.episode}
       </Link>)}
     {season.gaps.length>0 && <p>Missing episodes · {season.gaps.join(', ')}</p>}
@@ -31,7 +38,7 @@ export function EpisodeList({series,season,cursor,next,player=false,disabled=fal
         <span>{item.title}<small className="block text-muted">{[minutes(item.durationMs),item.watched?'Watched':'',item.resumePositionMs?'Resume '+minutes(item.resumePositionMs):'',item.available?'':'Unavailable'].filter(Boolean).join(' · ')}</small></span>
       </Link>
       {item.canPlay && item.movieId && !disabled && !query.offline && !item.requiresConfirmation &&
-        <Link replace={player} to={playerPath(item,item.movieId,'series')} className={button} onClick={e=>{
+        <Link replace={player} to={destination(item)} className={button} onClick={e=>{
           if(season.gaps.some(n=>n<(item.episode ?? 0) && (currentEpisode==null || n>currentEpisode)) &&
             !confirm('Earlier episodes are missing. Play this episode anyway?'))e.preventDefault();
         }}>Play E{item.episode}</Link>}
@@ -60,10 +67,9 @@ function Versions({detail,collection}:{detail:TitleDetail;collection:boolean}) {
   const missingResume=!item.canPlay && item.requiresConfirmation && item.editionId!=null && item.resumePositionMs!=null;
   const {scope,caps,owner,cacheable}=useCapabilities();
   const storage=pageStorage();
-  const key='ottlib-cut:'+scope+':'+(item.kind==='series'?item.movieId:item.key);
-  const saved=cacheable?storage.getItem(key):null;
-  const exact=versions.find(v=>String(v.movieId)===saved && v.available);
-  const chosen=item.resumePositionMs!=null?item.movieId:exact?.movieId ?? item.movieId;
+  const key=scope && cacheable?editionKey(scope,item):null;
+  const saved=key?storage.getItem(key):null;
+  const chosen=selectedFile(item,versions,saved);
 
   const intent=item.seriesId?'series':collection?'collection':'single';
   const selected=versions.find(v=>v.movieId===chosen);
@@ -72,7 +78,7 @@ function Versions({detail,collection}:{detail:TitleDetail;collection:boolean}) {
     <Link className={style} to={playerPath(item,id,mode)} onClick={e=>{
       if((item.requiresConfirmation || id!==item.movieId || (!!saved && Number(saved)!==id)) &&
         !confirm('Play this file separately? Progress may differ between editions.')) { e.preventDefault();return; }
-      if(cacheable)storage.setItem(key,String(id));
+      if(key)storage.setItem(key,String(id));
     }}>{label}</Link>;
   return <div className="space-y-3">
     <div className="flex flex-wrap items-center gap-2">
@@ -94,7 +100,7 @@ function Versions({detail,collection}:{detail:TitleDetail;collection:boolean}) {
         {item.canPlay && v.available && play(v.movieId,intent,'Play this file')}
         {missingResume && v.available && <button className={button} onClick={()=>{
           if(confirm('Your previous edition is unavailable. Play file #'+v.movieId+' with its own progress?')) {
-            if(cacheable)storage.setItem(key,String(v.movieId));
+            if(key)storage.setItem(key,String(v.movieId));
             navigate(playerPath(item,v.movieId,intent));
           }
         }}>Play alternate edition</button>}

@@ -1,5 +1,9 @@
 import type { PlaybackSource } from '@ottlib/shared';
 
+export function recoveryPosition(video:HTMLVideoElement|null,lastPosition:number|null,startMs:number|null){
+  return video && video.readyState>0?video.currentTime*1000:lastPosition ?? startMs ?? 0;
+}
+
 export function canConvert(source:PlaybackSource|null,attempted:boolean,supported:boolean) {
   return !!source && supported && !attempted && source.mode!=='transcode' && !source.reasons?.includes('ffmpeg-missing');
 }

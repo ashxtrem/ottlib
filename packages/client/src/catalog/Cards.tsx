@@ -54,7 +54,8 @@ export function Cards({page,row=false,rowId,offline=false,collection=false}:{pag
   </div>;
 }
 
-export function Status({query}:{query:{offline:boolean;updated:number;isPending:boolean;refetch:()=>unknown}}) {
+export function Status({query}:{query:{offline:boolean;updated:number;isPending:boolean;refreshing?:boolean;refetch:()=>unknown}}) {
+  if(query.offline && query.refreshing && !query.updated) return <p role="status">Connecting…</p>;
   if(query.offline) return <p role="status" className="my-3 text-muted">{query.updated?'Offline · Last refreshed '+new Date(query.updated).toLocaleString()+' · Reconnect to play or edit.':'Could not load this page.'}
     <button className={button} onClick={()=>query.refetch()}>Reconnect</button></p>;
   return query.isPending?<p role="status" data-loading-anchor>Loading…</p>:null;

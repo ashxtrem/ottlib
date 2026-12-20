@@ -1,3 +1,4 @@
+import { catalogPageKey, connectionGeneration, connectionReady, subscribeConnection } from './connection';
 import { clearSummaries, maxAge, readSummaries, saveSummary } from './summaries';
 import { useEffect,useMemo,useReducer,useSyncExternalStore } from 'react';
 import { useMutation, useQuery, useQueryClient, onlineManager } from '@tanstack/react-query';
@@ -17,14 +18,17 @@ export function mayCache(c:Capabilities | null | undefined,profilePin?:boolean) 
   return !!c && profilePin===false && !c.features.accessPin && !c.features.restricted && !c.features.protectedMedia;
 }
 
+type Verified=Capabilities & {connection:number};
+
 export function useCapabilities(monitor=false) {
   const profile = useCurrentProfile().data;
-  const query = useQuery<Capabilities|null>({
+  const query = useQuery<Verified|null>({
     queryKey: ['capabilities', profile?.profile.id],
     refetchInterval:query=>monitor && (query.state.data?.features.kids || query.state.data?.features.protectedMedia)?15000:false,
     enabled: !!profile, staleTime: 30_000, refetchOnReconnect:'always', refetchOnWindowFocus:'always',
     retry: (n,e) => n < 1 && (!(e instanceof ApiError) || e.status >= 500),
-    queryFn: async ({signal}):Promise<Capabilities|null> => {
+    queryFn: async ({signal}):Promise<Verified|null> => {
+      const connection=connectionGeneration();
       const response=await api('/api/capabilities',{signal},profile?.token).catch(error=>{
         if(error instanceof ApiError && error.status===404)return null;
         throw error;
@@ -47,7 +51,7 @@ export function useCapabilities(monitor=false) {
       if(!signal.aborted && !mayCache(result,profile?.profile.hasPin)) {
         clearSummaries();
       }
-      return result;
+      return {...result,connection};
     }
   });
   const denied = query.error && (!(query.error instanceof TypeError) &&
@@ -59,22 +63,22 @@ export function useCapabilities(monitor=false) {
     cacheable:mayCache(caps,profile?.profile.hasPin), catalog:caps?.features.catalog===1 && (!!caps.features.restricted || (import.meta as ImportMeta & {env?:Record<string,string>}).env?.VITE_CATALOG !== 'off') };
 }
 
-const subscribe=(notify:()=>void)=>onlineManager.subscribe(notify);
-const connected=()=>onlineManager.isOnline();
-
 export function useCatalog<T>(path:string,enabled=true,persist=false) {
   const client=useQueryClient();
-  const {scope,catalog,cacheable,isError,caps,refetch:reconnect}=useCapabilities();
+  const {scope,catalog,cacheable,isError,errorUpdatedAt,caps,refetch:reconnect}=useCapabilities();
+  const connection=useSyncExternalStore(subscribeConnection,connectionGeneration,connectionGeneration);
+  const verified=connectionReady(caps?.connection,isError);
   const profile=useCurrentProfile().data;
   const feature=path.startsWith('/api/home')?'home':path.startsWith('/api/search')?'search':
     path.startsWith('/api/profiles/current/')?path.split('/')[4].split('?')[0]:'catalog';
   const active=!!scope && catalog && enabled && caps?.features[feature]===1;
   const durable=active && persist && cacheable && !path.includes('?q=') && !path.includes('&q=');
   const query=useQuery<T>({
-    queryKey:['catalog',scope,path,cacheable],enabled:active && !isError,staleTime:10_000,retry:false,refetchOnReconnect:'always',
+    queryKey:catalogPageKey(scope,path,cacheable,connection,errorUpdatedAt),enabled:active && verified,staleTime:10_000,retry:false,refetchOnReconnect:'always',
     refetchInterval:path==='/api/home'?60_000:false,
     queryFn:async ({signal})=>{
       const data=await api<T>(path,{signal},profile?.token);
+      if(connection!==connectionGeneration())throw Error('Connection changed');
       if(durable && scope && !signal.aborted && profile?.token===getProfileToken()) {
         const current=client.getQueryData<Capabilities|null>(['capabilities',profile?.profile.id]);
         if(current && scopeOf(current)===scope && mayCache(current,profile?.profile.hasPin))saveSummary(scope,path,data);
@@ -82,8 +86,8 @@ export function useCatalog<T>(path:string,enabled=true,persist=false) {
       return data;
     }
   });
-  const online=useSyncExternalStore(subscribe,connected,connected);
-  const offline=!active || isError || query.isPaused || query.isError || !online;
+  const offline=!active || !verified || query.isPaused || query.isError ||
+    (query.isPending && (connection>0 || errorUpdatedAt>0));
   const blocked=(offline && !cacheable) || (query.error instanceof ApiError && query.error.status<500);
   const [,refresh]=useReducer((n:number)=>n+1,0);
   const fallback=offline && !blocked && durable && scope ? scope : null;
@@ -98,11 +102,13 @@ export function useCatalog<T>(path:string,enabled=true,persist=false) {
   const fresh=updated>0 && Date.now()<expires;
   const retry=async()=>{
     const check=await reconnect();
-    if(!check.isError && check.data && scopeOf(check.data)===scope && active)await query.refetch();
+    // On a new connection the enabled transition starts the page request.
+    if(verified && check.data && connectionReady(check.data.connection,check.isError) &&
+      scopeOf(check.data)===scope && active)await query.refetch();
   };
   return {...query,refetch:offline?retry:query.refetch,
     data:offline?(fresh?cached?.data as T:undefined):query.data,
-    offline,updated:offline?(fresh?updated:0):query.dataUpdatedAt};
+    refreshing:query.isFetching,offline,updated:offline?(fresh?updated:0):query.dataUpdatedAt};
 }
 
 export const personal='/api/profiles/current';
