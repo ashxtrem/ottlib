@@ -119,8 +119,16 @@ export class CatalogService {
     const term=normalize(query.q ?? '');
     if (!entries.length && term.length>=4 && term.length<=48 && !/^tt\d+$/.test(term) &&
         (!query.group || query.group==='title')) {
-      for (const g of pool.slice(0,2000)) {
-        if ((section!=='list' || g.item.inList) && matches(g,{...query,q:undefined}) && nearTitle(term,normalize(g.item.title)))
+      // A single edit leaves one end intact. Filter across the whole catalogue
+      // before spending the edit-comparison budget, irrespective of title ID order.
+      const half=Math.floor(term.length/2);
+      const prefix=term.slice(0,half),suffix=term.slice(-half);
+      let budget=2000;
+      for (const g of pool) {
+        const candidate=normalize(g.item.title);
+        if (Math.abs(candidate.length-term.length)>1 || !(candidate.startsWith(prefix) || candidate.endsWith(suffix))) continue;
+        if (budget--===0) break;
+        if ((section!=='list' || g.item.inList) && matches(g,{...query,q:undefined}) && nearTitle(term,candidate))
           entries.push({...g,item:{...g.item,reason:'Similar spelling'}});
         if (entries.length>=24) break;
       }

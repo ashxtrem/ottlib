@@ -8,6 +8,16 @@ export interface StreamResponse { statusCode: 200 | 206; headers: Record<string,
 export class RangeError extends Error { public constructor(public readonly size: number) { super('Requested range is not satisfiable'); } }
 
 export class StreamService {
+  private readers=0;
+  get active() { return this.readers>0; }
+
+  private read(path:string,range?:{start:number;end:number}) {
+    const stream=createReadStream(path,range);
+    this.readers++;
+    stream.once('close',()=>{this.readers--;});
+    return stream;
+  }
+
   public constructor(private readonly playback: PlaybackService) {}
   public async open(id: number, range: string | undefined, includeBody: boolean): Promise<StreamResponse> {
     const movie = await this.playback.movieFile(id); const details = await stat(movie.path); const size = details.size;
@@ -16,9 +26,9 @@ export class StreamService {
       'content-disposition': 'inline',
       'last-modified': details.mtime.toUTCString(), etag: `W/"${size}-${Math.floor(details.mtimeMs)}"`
     };
-    if (!range) return { statusCode: 200, headers: { ...headers, 'content-length': String(size) }, stream: includeBody ? createReadStream(movie.path) : undefined };
+    if (!range) return { statusCode: 200, headers: { ...headers, 'content-length': String(size) }, stream: includeBody ? this.read(movie.path) : undefined };
     const parsed = parseRange(range, size); headers['content-range'] = `bytes ${parsed.start}-${parsed.end}/${size}`; headers['content-length'] = String(parsed.end - parsed.start + 1);
-    return { statusCode: 206, headers, stream: includeBody ? createReadStream(movie.path, parsed) : undefined };
+    return { statusCode: 206, headers, stream: includeBody ? this.read(movie.path, parsed) : undefined };
   }
 }
 

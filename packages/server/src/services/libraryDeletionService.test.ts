@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
 import { createDatabase } from '../db/db.js';
+import { CatalogRepository } from '../repositories/catalogRepository.js';
 import { MovieRepository } from '../repositories/movieRepository.js';
 import { fileIdentity, fileMtimeMs } from './scanner/fileIdentity.js';
 import { LibraryDeletionService } from './libraryDeletionService.js';
@@ -23,7 +24,7 @@ function library(copies: string[]) {
     movies.applyMetadata(index + 1, { source: 'tmdb', providerId: '329865', mediaType: 'movie', title: 'Arrival', year: 2016, overview: null, posterFile: null, backdropFile: null, genres: ['Drama'], cast: [], rating: 7.9, runtime: 116, imdbId: 'tt2543164' });
     return path;
   });
-  return { movies, db, paths, directory, service: new LibraryDeletionService(movies) };
+  return { movies, db, paths, directory, service: new LibraryDeletionService(movies,(a,b)=>new CatalogRepository(db).interchangeable(a,b,false)) };
 }
 
 describe('LibraryDeletionService', () => {
@@ -179,6 +180,20 @@ describe('LibraryDeletionService', () => {
       expect(confirm.statusCode).toBe(200);
       expect((await app.inject({url})).json().deletableIds).toEqual([1,2]);
     } finally {await app.close();db.close();}
+  });
+
+  it('enforces cut evidence in legacy mode even after the reviewed files change',async()=>{
+    const {db,paths,service}=library(['One.mkv','Two.mkv']);
+    try {
+      db.exec('UPDATE movies SET duration_ms=100000+id');
+      expect((await service.eligibleCopies([1,2])).size).toBe(0);
+      expect(await service.deleteCopy(1)).toMatchObject({status:409});
+      db.exec('UPDATE movies SET duration_ms=100000');
+      expect(await service.deleteCopy(1)).toMatchObject({status:409});
+      db.exec("UPDATE catalog_files SET timeline='verified'; UPDATE movies SET duration_ms=NULL");
+      expect(await service.deleteCopy(1)).toMatchObject({status:409});
+      expect(paths.every(path=>existsSync(path))).toBe(true);
+    } finally {db.close();}
   });
 
   it('reports an unknown title', async () => {

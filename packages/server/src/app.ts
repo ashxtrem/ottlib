@@ -182,11 +182,13 @@ export function buildApp(db: Database.Database, appDataPath: string, port: numbe
   const embeddedSubtitles = new EmbeddedSubtitleService(mediaTracks, locate, appDataPath);
   const autoSkip = new AutoSkipRepository(db); const creditsResolver = new CreditsResolver(movies, autoSkip);
   const playback = new PlaybackService(movies, (id) => pins.streamQuery(id), subtitleLibrary, undefined, planner, embeddedSubtitles, creditsResolver, process.env.OTTLIB_MARKERS==='1');
+  const streams = new StreamService(playback);
+  const playbackBusy = () => streams.active || hlsSessions.sessionCount()>0;
   const catalogFiles = new CatalogRepository(db);
   const projection = new CatalogProjection(catalogFiles, new CatalogTitleRepository(db), new CatalogSearchRepository(db));
   const catalogEnabled = process.env.OTTLIB_CATALOG !== '0';
   const editions = overrides.verifiedEditions ?? process.env.OTTLIB_VERIFIED_EDITIONS === '1';
-  const sameCut = (a:number,b:number) => !editions || catalogFiles.verified(a,b);
+  const sameCut = (a:number,b:number) => catalogFiles.interchangeable(a,b,editions);
   const preferences = new ProfilePreferenceRepository(db);
   const profileRecords = new ProfileRepository(db); const profilePins = new ProfilePinCheck(); const profileSessionRecords = new ProfileSessionRepository(db); const profileSessions = new ProfileSessionService(profileRecords, profileSessionRecords, profilePins);
   const policy = new HouseholdPolicy(new ProfilePolicyRepository(db),profileRecords,profileSessionRecords,movies);
@@ -201,20 +203,20 @@ export function buildApp(db: Database.Database, appDataPath: string, port: numbe
   registerHouseholdGuard(app,policy);
   registerAuthRoutes(app, pins);
   registerHousehold(app,policy,playHistory,new RemoteRelay(policy,profileSessionRecords),new MediaMarkers(movies),
-    new MarkerTrial(movies,locate,()=>hlsSessions.sessionCount()>0),overrides.localMaintenanceOnly ?? false);
+    new MarkerTrial(movies,locate,playbackBusy),overrides.localMaintenanceOnly ?? false);
   const catalog = new CatalogService(catalogFiles, new InstallationRepository(db), projection, preferences,
     new ProfileListRepository(db), new SavedFilterRepository(db), new CatalogFeed(shelfRecords, shelfMovies), progress, catalogEnabled, editions, policy.allowed,profileId=>{
       const info=policy.features(profileId);
       if (pins.enabled()) info.features.accessPin=1;
       return info;
     });
-  registerCatalogRoutes(app, catalog, new CatalogArtwork(catalogFiles, appDataPath, locate, () => hlsSessions.sessionCount() > 0),
+  registerCatalogRoutes(app, catalog, new CatalogArtwork(catalogFiles, appDataPath, locate, playbackBusy, playback),
     overrides.localMaintenanceOnly ?? false, new CatalogIdentity(catalog, profileRecords, catalogFiles,
       new CatalogTitleRepository(db), new IdentityChangeRepository(db),new ProfileListRepository(db),new DisplacedViewerStateRepository(db)), catalogEnabled);
   registerProfileRoutes(app, new ProfileService(profileRecords, profilePins, profileSessionRecords), profileSessions, new LocalResetService(profileRecords, pins), overrides.localMaintenanceOnly);
   registerLibraryRoutes(app, movies, progress, metadata, library, new LibraryDeletionService(movies, sameCut)); registerRecommendationRoutes(app, movies, new RecommendationService(movies, new RecommendationSignalRepository(db), () => settings.get())); registerPlaybackProgressRoutes(app, movies, progress); registerNextPlaybackRoutes(app, nextPlayback, progress, library); registerShelfRoutes(app, shelves); registerHideRoutes(app, new HideService(new HideRepository(db))); registerPlayRoutes(app, movies, playHistory); registerFolderRoutes(app, new FolderService(folders, movies)); registerSettingsRoutes(app, new SettingsService(settings, scheduler, backupScheduler));
   registerCollectionRoutes(app, new CollectionService(movies, new CollectionRepository(db), posters, () => settings.get()));
-  registerScanRoutes(app, scanner, runs); registerStreamRoutes(app, new StreamService(playback), playback); registerPlaybackRoutes(app, playback, progress); registerEmbeddedSubtitleRoutes(app, playback, embeddedSubtitles);
+  registerScanRoutes(app, scanner, runs); registerStreamRoutes(app, streams, playback); registerPlaybackRoutes(app, playback, progress); registerEmbeddedSubtitleRoutes(app, playback, embeddedSubtitles);
   registerCreditsRoutes(app, new CreditsEditService(movies, autoSkip, creditsResolver));
   registerHlsRoutes(app, hlsSessions, new TranscodeInfoService(locate, encodersFor, encoderSetting));
   registerFrameRoutes(app, new FrameService(playback, movies, locate));

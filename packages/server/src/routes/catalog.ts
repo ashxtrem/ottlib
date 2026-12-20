@@ -63,9 +63,9 @@ export function registerCatalogRoutes(server:FastifyInstance,catalog:CatalogServ
       return reply.code(204).send();
     });
     app.get('/api/artwork/:id/:kind/:width/:rev',async(r,reply)=>{
-      const p=z.object({id:z.coerce.number().int().positive(),kind:z.enum(['poster','backdrop']),
+      const p=z.object({id:z.coerce.number().int().positive(),kind:z.enum(['poster','backdrop','still','fallback']),
         width:z.coerce.number().int().positive(),rev:z.string().regex(/^[a-f0-9]{16}$/)}).parse(r.params);
-      const image=await art.render(p.id,p.kind,p.width,p.rev);
+      const image=await art.render(p.id,p.kind,p.width,p.rev,scope(r).profileId);
       if (image===null) return reply.code(503).send({error:'BUSY'});
       if (!image) return reply.code(404).send({error:'UNAVAILABLE_ARTWORK'});
       return reply.type('image/jpeg').send(image);

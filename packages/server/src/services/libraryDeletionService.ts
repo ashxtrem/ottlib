@@ -45,7 +45,7 @@ function availableRow(movie: LibraryFileRow): boolean {
 export class LibraryDeletionService {
   private queue: Promise<unknown> = Promise.resolve();
 
-  public constructor(private readonly movies: MovieRepository, private readonly sameCut:(a:number,b:number)=>boolean = ()=>true) {}
+  public constructor(private readonly movies: MovieRepository, private readonly sameCut:(a:number,b:number)=>boolean) {}
 
   public async eligibleCopies(ids: number[]): Promise<Map<number, number[]>> {
     const candidates = await Promise.all(ids.map(async (id) => {

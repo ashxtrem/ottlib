@@ -80,7 +80,7 @@ export function summarize(files:CatalogFile[], canMaintain:boolean, episodes=fal
     season:series?null:selected.season ?? hint?.season ?? null,episode:series?null:selected.episode ?? hint?.episode ?? null,
     provenance:kind!=='unresolved'?'provider':hint?'filename':'unknown',
     posterUrl:art.poster?'/media/posters/'+encodeURIComponent(art.poster):null,
-    backdropUrl:art.backdrop?'/media/backdrops/'+encodeURIComponent(art.backdrop):null,artwork:variants(art),
+    backdropUrl:art.backdrop?'/media/backdrops/'+encodeURIComponent(art.backdrop):null,artwork:variants(art,kind==='episode'),
     overview:avoidSpoilers?null:selected.overview?.slice(0,600) ?? null,genres:JSON.parse(selected.genres_json),rating:selected.rating,
     available:available.length>0,watched,rewatch:!!selected.watched && !!selected.position,resumePositionMs:selected.position,
     durationMs:selected.duration,editionId:playable || missingCut?selected.edition:null,movieId:playable?selected.id:null,inList:!!selected.listed,
@@ -100,15 +100,18 @@ export function matches(group:Group,q:BrowseQuery,ids?:Set<number>) {
     if (q.maxRuntime && (f.runtime ?? Infinity)>q.maxRuntime || q.hdr!==undefined && !!f.hdr!==q.hdr || q.year && f.year!==q.year || q.minRating!==undefined && (f.rating ?? -1)<q.minRating ||
       q.collection && f.collection!==q.collection || q.genre && !JSON.parse(f.genres_json).includes(q.genre) ||
       q.director && (f.metadata_status!=='matched' || !JSON.parse(f.directors_json ?? '[]').includes(q.director)) ||
-      q.actor && !JSON.parse(f.cast_json).includes(q.actor) || q.quality && formatResolution(f.height)!==q.quality ||
+      q.actor && (f.metadata_status!=='matched' || !JSON.parse(f.cast_json).includes(q.actor)) || q.quality && formatResolution(f.height)!==q.quality ||
       q.audioLanguage && !f.languages?.split(',').includes(q.audioLanguage)) return false;
     if (!term) return !q.q;
-    if (/^tt\d+$/.test(term)) return f.imdb_id===term;
-    if (q.group==='director') return f.metadata_status==='matched' && normalize(f.directors_json ?? '').includes(term);
-    if (q.group==='actor') return normalize(f.cast_json).includes(term);
+    if (/^tt\d+$/.test(term)) return f.metadata_status==='matched' && f.imdb_id?.trim().toLowerCase()===term;
+    if (q.group==='director' || q.group==='actor') {
+      const names=q.group==='actor'?f.cast_json:f.directors_json;
+      return f.metadata_status==='matched' && (JSON.parse(names ?? '[]') as string[]).some(name=>normalize(name).includes(term));
+    }
     if (q.group==='collection') return normalize(f.collection_name ?? '').includes(term);
-    if (q.group==='title') return normalize(displayMovieTitle(f)).includes(term);
-    return ids?.has(f.id) || normalize(displayMovieTitle(f)).startsWith(term) ||
-      String(f.year)===term || normalize(f.languages ?? '').split(' ').includes(term);
+    const names=[displayMovieTitle(f),f.metadata_title,f.parsed_title];
+    if (q.group==='title') return names.some(name=>name && normalize(name).includes(term));
+    return ids?.has(f.id) || names.some(name=>name && normalize(name).startsWith(term)) ||
+      String(f.year)===term || normalize([f.languages,f.subtitles].join(' ')).split(' ').includes(term);
   });
 }
