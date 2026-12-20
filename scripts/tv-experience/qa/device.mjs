@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { promisify } from 'node:util';
 
-export async function browse({ root, origin, requests, save }, mode, serial, avd) {
+export async function browse({ root, origin, requests, save, unmatch }, mode, serial, avd) {
   assert.match(serial ?? '', /^emulator-\d+$/, 'Specify a disposable emulator serial');
   assert(avd, 'Specify the expected disposable AVD name');
   const adb = async (...args) => (await promisify(execFile)(process.env.ADB || 'adb', ['-s', serial, ...args],
@@ -102,7 +102,11 @@ export async function browse({ root, origin, requests, save }, mode, serial, avd
         record('Home focus unlabeled or outside card. Using card tap.');
         await tap(card);
       }
-    } else await tap(card);
+    } else {
+      // Hero text can repeat the card label, so prefer the tappable row below it.
+      const matches = (await dump()).filter(title);
+      await tap(matches.at(-1) ?? card);
+    }
     await wait(900);
     const streaming = () => requests.slice(start).some(r => /\/api\/(stream|hls)\//.test(r.route) && [200,206].includes(r.status));
     if (!streaming()) {
@@ -123,6 +127,22 @@ export async function browse({ root, origin, requests, save }, mode, serial, avd
     await shot('back');
     await find(title);
     record(await shell('dumpsys', 'meminfo', pkg).then(out => out.match(/TOTAL PSS:.*|TOTAL\s+\d+.*/g)));
+    await shell('am', 'force-stop', pkg);
+    unmatch();
+    const restart = requests.length;
+    await shell('am', 'start', '-W', '-n', pkg + '/.MainActivity');
+    await find(n => n.label.includes('Nothing on Home yet'));
+    await shot('unmatched-home');
+    nodes = await dump();
+    const files = nodes.find(n => n.label === 'All files');
+    assert(files, 'Missing All files action');
+    if (tv) {
+      assert(focused(nodes, files), 'Empty Home did not focus All files');
+      await key('DPAD_CENTER');
+    } else await tap(files);
+    await find(title);
+    await shot('unmatched-files');
+    assert(!requests.slice(restart).some(r => /\/api\/(stream|hls)\//.test(r.route)), 'Unexpected playback');
   } catch (error) {
     record(error.message);
     await shot('failure').catch(() => {});

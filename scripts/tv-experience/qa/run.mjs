@@ -74,7 +74,7 @@ try {
   await app.hlsSessions.start();
   const origin = await app.listen({ host: '127.0.0.1', port });
   console.log(origin);
-  const options = { origin, root, save, requests };
+  const options = { origin, root, save, requests, unmatch: () => movies.markUnmatched(1) };
   try {
     if (mode === 'metrics') await measure(options);
     else {

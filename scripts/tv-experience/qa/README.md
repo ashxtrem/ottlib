@@ -27,7 +27,7 @@ node $qa tv emulator-5580 TVAuditClone
 node $qa mobile emulator-5590 OttAuditClone
 ```
 
-The script installs once, creates a temporary adb reverse mapping without replacing other mappings, launches the app, enters the loopback URL, browses to Atlas QA, checks for media delivery and presses Back. It leaves the app installed and the emulator running. Use a fresh clone for another run. The mapping is removed in finally. A forced interruption can leave that mapping on the disposable clone.
+The script installs once, creates a temporary adb reverse mapping without replacing other mappings, launches the app, enters the loopback URL, browses to Atlas QA, checks for media delivery and presses Back. It then restarts the app with the same title marked unmatched, verifies the empty Home and All files route, and checks that no stream starts. It leaves the app installed and the emulator running. Use a fresh clone for another run. The mapping is removed in finally. A forced interruption can leave that mapping on the disposable clone.
 
 Inspect device.json, requests.json and PNGs for focus, actual video and the destination after Back. TV navigation sends Right and Left and uses Center for recognized focused controls. A tap fallback does not establish remote-only accessibility. Media delivery does not establish a decoded frame. A visible failure, missing focus or wrong Back target must be reported even when the script exits successfully.
 
