@@ -22,6 +22,24 @@ class CardTargetTest {
         assertEquals(CardTarget(1, 1, "recent" to second.key), cardTarget(rows, visible, null, 0, 0))
     }
 
+    @Test fun backToTopDoesNotRepeatInitialJumpPastTwoUnplayableRows() {
+        val visible = listOf(
+            listOf(movie.copy(available = false, canPlay = false)),
+            listOf(movie.copy(requiresConfirmation = true)),
+            listOf(second),
+        )
+        assertEquals(CardTarget(2, 0, "episodes" to second.key), cardTarget(rows, visible, null, 0, 0))
+        val top = requireNotNull(backToTopTarget(rows, visible))
+        assertEquals(CardTarget(0, 0, "continue" to movie.key), top)
+        assertEquals(top, cardTarget(rows, visible, top.identity, top.row, top.index))
+    }
+
+    @Test fun backToTopSkipsEmptyRows() {
+        assertEquals(CardTarget(1, 0, "recent" to movie.key),
+            backToTopTarget(rows, listOf(emptyList(), listOf(movie), listOf(second))))
+        assertNull(backToTopTarget(rows, rows.map { emptyList() }))
+    }
+
     @Test fun returnFollowsReorderedRowThenClampsRemovedSibling() {
         val visible = listOf(emptyList(), listOf(second, movie), listOf(movie))
         assertEquals(CardTarget(1, 0, "recent" to second.key), cardTarget(rows, visible, "recent" to second.key, 0, 7))

@@ -6,6 +6,13 @@ import kotlin.math.abs
 
 internal data class CardTarget(val row: Int, val index: Int, val identity: Pair<String, String>)
 
+// Back returns to the first populated row, even if none of its cards can play directly.
+internal fun backToTopTarget(rows: List<Section>, visible: List<List<BrowseItem>>): CardTarget? {
+    val row = visible.indexOfFirst { it.isNotEmpty() }
+    if (row < 0) return null
+    return CardTarget(row, 0, rows[row].id to visible[row].first().key)
+}
+
 internal fun cardTarget(
     rows: List<Section>,
     visible: List<List<BrowseItem>>,

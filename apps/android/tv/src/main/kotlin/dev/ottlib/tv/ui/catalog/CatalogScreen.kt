@@ -55,12 +55,17 @@ fun CatalogScreen(vm: CatalogViewModel, nav: CatalogNavigation, tab: TopDestinat
     var destination by remember(vm) { mutableStateOf<CardTarget?>(null) }
     val inRows = remember(vm) { mutableStateOf(false) }
 
-    val deep by remember(list) { derivedStateOf { list.firstVisibleItemIndex > 0 } }
+    val top = if (home) backToTopTarget(rows, visible) else null
+    val deep by remember(list, top?.row) {
+        derivedStateOf { list.firstVisibleItemIndex > (top?.row ?: 0) }
+    }
     BackHandler(deep) {
         scope.launch {
             list.scrollToItem(0)
-            if (home) {
-                vm.anchor = null
+            if (top != null) {
+                vm.anchor = top.identity
+                vm.anchorRow = top.row
+                vm.anchorIndex = top.index
                 restoring = true
             } else field.tryRequestFocus()
         }
