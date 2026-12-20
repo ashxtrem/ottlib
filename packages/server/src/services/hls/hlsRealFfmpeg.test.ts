@@ -33,6 +33,16 @@ function probeSegment(dir: string, init: string, segment: string): SegmentTimes 
   return { video: first(0)!, audio: first(1) };
 }
 
+interface PacketHash { stream_index: number; data_hash: string }
+
+function packetHashes(path: string): PacketHash[] {
+  const probe = spawnSync('ffprobe', [
+    '-v', 'error', '-show_packets', '-show_data_hash', 'sha256', '-show_entries', 'packet=stream_index,data_hash', '-of', 'json', path
+  ], { windowsHide: true, encoding: 'utf8', maxBuffer: 4_000_000 });
+  expect(probe.status, probe.stderr).toBe(0);
+  return JSON.parse(probe.stdout).packets;
+}
+
 describe.skipIf(!available)('HLS sessions with the real ffmpeg', () => {
   let dir = ''; let source = ''; let keyframes: number[] = [];
   const logs: string[] = [];
@@ -98,6 +108,49 @@ describe.skipIf(!available)('HLS sessions with the real ffmpeg', () => {
       // shift (e.g. the 83 ms B-frame delay) would show up well past that.
       expect(Math.abs(times.audio! - before.audio!), `audio drift ${index}`).toBeLessThanOrEqual(50);
     }
+  }, timeout);
+
+  it('copies MP4 video and the second AAC stream on the film timeline across seeks', async () => {
+    const filename = '音声.mp4';
+    const path = join(dir, filename);
+    const made = spawnSync('ffmpeg', [
+      '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=25:d=16',
+      '-f', 'lavfi', '-i', 'sine=f=440:d=16:sample_rate=48000',
+      '-f', 'lavfi', '-i', 'sine=f=880:d=16:sample_rate=48000',
+      '-map', '0:v', '-map', '1:a', '-map', '2:a', '-c:v', 'libx264', '-preset', 'ultrafast',
+      '-bf', '2', '-g', '50', '-sc_threshold', '0', '-c:a', 'aac', path
+    ], { windowsHide: true, encoding: 'utf8' });
+    expect(made.status, made.stderr).toBe(0);
+    const keys = (await readKeyframes(path, 'MP4')) ?? [];
+    expect(keys).toEqual([0, 2000, 4000, 6000, 8000, 10000, 12000, 14000]);
+    const packets = packetHashes(path);
+    const hashes = (stream: number) => new Set(packets.filter(p => p.stream_index === stream).map(p => p.data_hash));
+    const video = hashes(0);
+    const audio = hashes(2);
+    const base = input('remux', 10500);
+    const id = idOf((await service.open({
+      ...base, movie: { ...base.movie, filename, path }, keyframesMs: keys, audioChannels: 1,
+      decision: { ...base.decision, audioOrder: 2, audioCopy: true, reasons: ['audio-track'] },
+      mediaInfo: { ...base.mediaInfo, container: 'MP4', durationMs: 16000, width: 320, height: 180 }
+    })).playlistUrl);
+    try {
+      const init = await service.init(1, id);
+      for (const index of [5, 6, 0, 1]) {
+        const segment = await service.segment(1, id, index);
+        const times = probeSegment(dir, init, segment);
+        expect(Math.abs(times.video - keys[index])).toBeLessThanOrEqual(2);
+        expect(times.audio).not.toBeNull();
+        expect(Math.abs(times.audio! - keys[index])).toBeLessThan(125);
+        const fragment = join(dir, 'dual-fragment.mp4');
+        writeFileSync(fragment, Buffer.concat([readFileSync(init), readFileSync(segment)]));
+        const copied = packetHashes(fragment);
+        for (const [stream, expected] of [video, audio].entries()) {
+          const actual = copied.filter(p => p.stream_index === stream);
+          expect(actual.length).toBeGreaterThan(1);
+          expect(actual.every(p => p.data_hash && expected.has(p.data_hash))).toBe(true);
+        }
+      }
+    } finally { await service.close(1, id); }
   }, timeout);
 
   it('transcode: 4 s segments on the film timeline, also after a restart', async () => {
