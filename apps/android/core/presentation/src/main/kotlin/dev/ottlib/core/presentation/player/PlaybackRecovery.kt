@@ -36,6 +36,7 @@ class PlaybackRecovery(
     private val store: PendingPlaybackStore,
     private val appScope: CoroutineScope,
     val owner: () -> PlaybackOwner?,
+    val resolveOwner: suspend (WatchViewer) -> PlaybackOwner? = { viewer -> owner()?.takeIf { it.viewer == viewer } },
     private val publishedReplay: suspend (PlaybackOwner, PendingPlayback, SaveResult) -> Unit = { _, _, _ -> },
 ) {
     // Keep retries for a slow, unrelated title from holding up foreground playback.

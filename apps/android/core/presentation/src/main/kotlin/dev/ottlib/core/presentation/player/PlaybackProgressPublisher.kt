@@ -30,6 +30,11 @@ class PlaybackProgressPublisher(
         session
     }
 
+    /** An acknowledged retry belongs to the existing local playback if one is open. */
+    internal fun replay(viewer: WatchViewer, movieId: Long): Session = synchronized(lock) {
+        titles[movieId]?.session?.takeIf { it.viewer == viewer } ?: start(viewer, movieId)
+    }
+
     fun clear() = synchronized(lock) {
         titles.clear()
         publisher.clear()

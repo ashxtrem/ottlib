@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
+import androidx.compose.ui.res.stringResource
+import dev.ottlib.mobile.R
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -61,11 +63,12 @@ internal fun VoiceSearch(update: (String) -> Unit) {
             ?.firstOrNull()?.let { update(it.take(128)) }
     }
     var available by remember { mutableStateOf(intent.resolveActivity(context.packageManager) != null) }
-    if (available) OutlinedButton(onClick = { runCatching { launcher.launch(intent) }.onFailure { available = false } }) { Text("Voice") }
+    if (available) OutlinedButton(onClick = { runCatching { launcher.launch(intent) }.onFailure { available = false } }) { Text(stringResource(R.string.catalog_voice)) }
 }
 
 @Composable
 internal fun FilterMenu(vm: CatalogViewModel, nav: CatalogNavigation, close: () -> Unit) {
+    val strings = androidx.compose.ui.platform.LocalContext.current
     val current = vm.options.rules
     val focus = remember { FocusRequester() }
     var name by remember { mutableStateOf(vm.filters.find { it.id == vm.options.filterId }?.name.orEmpty()) }
@@ -89,7 +92,7 @@ internal fun FilterMenu(vm: CatalogViewModel, nav: CatalogNavigation, close: () 
             Entry(rating, "Minimum rating (0–10)") { rating = it.take(4) }
             ActionButton(CatalogAction("Preview", valid) { vm.change(vm.options.copy(rules = rules, seek = null)); close() })
             Entry(name, "Filter name") { name = it.take(100) }
-            ActionButton(CatalogAction(if (vm.options.filterId == null) "Save on Home" else "Update saved filter",
+            ActionButton(CatalogAction(if (vm.options.filterId == null) strings.getString(R.string.catalog_save_filter) else strings.getString(R.string.catalog_update_filter),
                 vm.live && name.isNotBlank() && valid) {
                 vm.change(vm.options.copy(rules = rules, seek = null))
                 vm.save(name.trim())
@@ -98,7 +101,7 @@ internal fun FilterMenu(vm: CatalogViewModel, nav: CatalogNavigation, close: () 
             vm.discoveryActions(nav).forEach { action ->
                 ActionButton(action.copy(run = { action.run(); close() }))
             }
-            OutlinedButton(onClick = close) { Text("Back") }
+            OutlinedButton(onClick = close) { Text(stringResource(R.string.catalog_back)) }
         }
 
     }

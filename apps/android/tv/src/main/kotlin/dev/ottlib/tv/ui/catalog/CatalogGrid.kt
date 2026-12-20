@@ -4,6 +4,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.res.stringResource
+import dev.ottlib.tv.R
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -56,10 +58,10 @@ internal fun CatalogGrid(vm: CatalogViewModel, nav: CatalogNavigation, field: Fo
                     quickActions = { menu(item.title, vm.actions(item, null, nav)) }) {
                     vm.anchor = id to item.key
                     vm.anchorIndex = i
-                    if (i >= entries.size - 10) vm.load(id, true)
+                    if (i >= entries.size - 10 && vm.errors[id] == null) vm.load(id, true)
                 }
             }
         }
-        if (page?.nextCursor != null) item { OutlinedButton(onClick = { vm.load(id, true) }) { Text("More") } }
+        if (page?.nextCursor != null) item { OutlinedButton(onClick = { vm.load(id, true) }) { Text(stringResource(R.string.catalog_more)) } }
     }
 }

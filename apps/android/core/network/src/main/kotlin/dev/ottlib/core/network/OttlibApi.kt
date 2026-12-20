@@ -77,6 +77,8 @@ class OttlibApi(
     private val baseUrl: () -> HttpUrl?,
 ) {
     val catalog = CatalogApi(client, ::watchViewer, ::changed)
+    private val progressChanges = MutableSharedFlow<WatchViewer>(extraBufferCapacity = 8)
+    val progressAccepted = progressChanges.asSharedFlow()
     private val removals = MutableSharedFlow<Pair<WatchViewer, Long>>(extraBufferCapacity = 16)
     val removedFiles = removals.asSharedFlow()
     private val clears = MutableSharedFlow<Pair<WatchViewer, Long>>(extraBufferCapacity = 16)
@@ -180,8 +182,8 @@ class OttlibApi(
         return OttlibJson.decodeFromString(body)
     }
 
-    suspend fun recommendations(id: Long, limit: Int = 24): List<Recommendation> =
-        get(url("/api/movies/$id/recommendations").newBuilder().addQueryParameter("limit", limit.toString()).build())
+    suspend fun recommendations(id: Long, limit: Int = 24, viewer: WatchViewer? = null): List<Recommendation> =
+        get(url("/api/movies/$id/recommendations", viewer).newBuilder().addQueryParameter("limit", limit.toString()).build(), viewer)
     suspend fun filterOptions(viewer: WatchViewer? = null): MovieFilterOptions = get(url("/api/movies/filter-options", viewer), viewer)
     suspend fun shelves(viewer: WatchViewer? = null): List<ShelfSummary> = get(url("/api/shelves", viewer), viewer)
     suspend fun shelf(id: Long, viewer: WatchViewer? = null): ShelfDetail = get(url("/api/shelves/$id", viewer), viewer)
@@ -265,7 +267,10 @@ class OttlibApi(
     suspend fun saveProgress(id: Long, update: PlaybackProgressUpdate, viewer: WatchViewer = requireWatchViewer()): PlaybackProgressResult {
         val payload = OttlibJson.encodeToString(PlaybackProgressUpdate.serializer(), update)
         return send<PlaybackProgressResult>("PUT", viewer.origin.resolve("/api/movies/$id/progress")!!, payload, viewer)
-            .also { if (it.applied && it.watched) watched(viewer, id, true, it.resumePositionMs) }
+            .also {
+                if (it.applied && it.watched) watched(viewer, id, true, it.resumePositionMs)
+                else if (it.applied && viewer == watchViewer()) progressChanges.tryEmit(viewer)
+            }
     }
     suspend fun refreshWatchState(id: Long, viewer: WatchViewer) {
         val current = movie(id, viewer)

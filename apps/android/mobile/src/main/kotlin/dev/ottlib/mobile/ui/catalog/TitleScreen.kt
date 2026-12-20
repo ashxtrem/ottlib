@@ -3,6 +3,8 @@ package dev.ottlib.mobile.ui.catalog
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.res.stringResource
+import dev.ottlib.mobile.R
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -17,12 +19,18 @@ import dev.ottlib.mobile.ui.components.*
 
 @Composable
 fun TitleScreen(vm: CatalogViewModel, source: String?, nav: CatalogNavigation, back: () -> Unit) {
+    val strings = androidx.compose.ui.platform.LocalContext.current
+    androidx.lifecycle.compose.LifecycleResumeEffect(vm) {
+        vm.resume()
+        onPauseOrDispose { vm.pause() }
+    }
     val detail = vm.detail
     val season = vm.selected
     val focus = remember { FocusRequester() }
     val compact = windowWidth() == WindowWidth.Compact
     var menu by remember { mutableStateOf<Pair<String, List<CatalogAction>>?>(null) }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val episodeState = rememberLazyListState()
+    val titleContent: LazyListScope.() -> Unit = {
         if (detail != null) {
             val item = detail.item
             item {
@@ -35,7 +43,7 @@ fun TitleScreen(vm: CatalogViewModel, source: String?, nav: CatalogNavigation, b
                     }
                     val art = if (compact) item.artwork["poster240"] ?: item.posterUrl
                         else item.artwork["backdrop960"] ?: item.backdropUrl ?: item.posterUrl
-                    if (art != null) AsyncImage(appContainer().api.resolve(art), null, Modifier.width(if (compact) 88.dp else 218.dp)
+                    if (art != null && (compact || detail.seasons.isEmpty())) AsyncImage(appContainer().api.resolve(art), null, Modifier.width(if (compact) 88.dp else 218.dp)
                         .height(132.dp), contentScale = ContentScale.Fit)
                 }
             }
@@ -50,10 +58,10 @@ fun TitleScreen(vm: CatalogViewModel, source: String?, nav: CatalogNavigation, b
             if (detail.versions.isNotEmpty() && (detail.versions.size > 1 || item.requiresConfirmation || !item.canPlay)) item {
                 Text("Versions · choose a file to play", style = MaterialTheme.typography.titleMedium)
                 vm.versionActions(detail, source, nav).forEach { action ->
-                    ActionButton(action.copy(run = { menu = "Play this version? Progress may differ across cuts." to listOf(action) }))
+                    ActionButton(action.copy(run = { menu = strings.getString(R.string.catalog_select_version) to listOf(action) }))
                 }
             }
-            if (detail.seasons.isNotEmpty()) item {
+            if (compact && detail.seasons.isNotEmpty()) item {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(5.dp)) {
                     items(detail.seasons, key = { it.id }) { option ->
                         OutlinedButton(onClick = { vm.season(option) }) {
@@ -64,6 +72,8 @@ fun TitleScreen(vm: CatalogViewModel, source: String?, nav: CatalogNavigation, b
             }
         }
         items(vm.retryActions()) { action -> ActionButton(action) }
+    }
+    val episodeContent: LazyListScope.() -> Unit = {
         if (season != null) {
             item {
                 Text(season.summary(), style = MaterialTheme.typography.titleMedium)
@@ -75,33 +85,64 @@ fun TitleScreen(vm: CatalogViewModel, source: String?, nav: CatalogNavigation, b
             items(vm.visible(season.id), key = { it.key }) { episode ->
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     PosterCard(episode.poster(appContainer().api), { vm.open(episode, null, nav.open) },
-                        Modifier.width(if (compact) 132.dp else 208.dp), wide = true)
+                        Modifier.width(if (compact) 132.dp else 140.dp), wide = true)
                     Column(Modifier.weight(1f)) {
                         Text(episode.meta(), maxLines = 2)
                         if (!compact) episode.overview?.let { Text(it, maxLines = 3) }
                         ActionButton(vm.actions(episode, null, nav).first())
-                        TextButton(onClick = { menu = episode.title to vm.actions(episode, null, nav) }) { Text("More") }
+                        TextButton(onClick = { menu = episode.title to vm.actions(episode, null, nav) }) { Text(stringResource(R.string.catalog_more)) }
                     }
                 }
             }
             if (vm.pages[season.id]?.nextCursor != null) item {
-                OutlinedButton(onClick = { vm.load(season.id, true) }) { Text("More episodes") }
+                OutlinedButton(onClick = { vm.load(season.id, true) }) { Text(stringResource(R.string.catalog_episodes)) }
             }
         }
+    }
+    val closeContent: LazyListScope.() -> Unit = {
         item {
-            OutlinedButton(onClick = back, modifier = if (detail == null || !vm.live) Modifier.focusRequester(focus) else Modifier) { Text("Back") }
+            OutlinedButton(onClick = back, modifier = if (detail == null || !vm.live) Modifier.focusRequester(focus) else Modifier) { Text(stringResource(R.string.catalog_back)) }
         }
     }
 
+
+    if (compact || detail == null || detail.seasons.isEmpty()) {
+        LazyColumn(Modifier.fillMaxSize(), state = episodeState, contentPadding = PaddingValues(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            titleContent()
+            episodeContent()
+            closeContent()
+        }
+    } else {
+        Row(Modifier.fillMaxSize()) {
+            LazyColumn(Modifier.weight(0.42f), contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                titleContent()
+                items(detail.seasons, key = { it.id }) { option ->
+                    FilterChip(selected = option == season, onClick = { vm.season(option) },
+                        label = { Text(option.summary()) }, modifier = Modifier.fillMaxWidth())
+                }
+                closeContent()
+            }
+            LazyColumn(Modifier.weight(0.58f), state = episodeState, contentPadding = PaddingValues(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                episodeContent()
+            }
+        }
+    }
     menu?.let { Menu(it.first, it.second) { menu = null } }
 }
 
 @Composable
 internal fun EpisodePicker(vm: CatalogViewModel, current: Long, play: (Long) -> Unit, close: () -> Unit) {
+    androidx.lifecycle.compose.LifecycleResumeEffect(vm) {
+        vm.resume()
+        onPauseOrDispose { vm.pause() }
+    }
     val focus = remember { FocusRequester() }
     val season = vm.selected
     Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        OutlinedButton(onClick = close, modifier = Modifier.focusRequester(focus)) { Text("Back to playback") }
+        OutlinedButton(onClick = close, modifier = Modifier.focusRequester(focus)) { Text(stringResource(R.string.catalog_back_playback)) }
         vm.detail?.let { title ->
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(title.seasons) { option -> OutlinedButton(onClick = { vm.season(option) }) { Text(option.label()) } }

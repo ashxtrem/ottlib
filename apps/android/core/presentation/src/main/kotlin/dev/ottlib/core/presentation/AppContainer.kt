@@ -42,6 +42,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -108,16 +109,23 @@ class AppContainer(context: Context, val continueWatching: ContinueWatchingPubli
         val viewer = api.watchViewer() ?: return null
         val scope = RecentSearchScope.of(viewer.origin, profileSession.state.value) ?: return null
         if (negotiated.value != viewer) return null
-        val identity = catalogSession.value?.takeIf { it.viewer == viewer }?.scope
+        val identity = catalogSession.value?.takeIf { it.viewer == viewer }?.viewerScope
         return dev.ottlib.core.presentation.player.PlaybackOwner(viewer, identity ?: "${viewer.origin.scheme}://$scope")
     }
     val playbackPreferences = PlaybackPreferences(context) { playbackOwner()?.scope }
     val recovery = dev.ottlib.core.presentation.player.PlaybackRecovery(
         api, dev.ottlib.core.data.PendingPlaybackStore(context), appScope, ::playbackOwner,
+        resolveOwner = { expected ->
+            if (expected == api.watchViewer() && negotiated.value != expected) {
+                refreshMaintenance()
+                kotlinx.coroutines.withTimeoutOrNull(8_000L) { negotiated.first { it == expected } }
+            }
+            playbackOwner()?.takeIf { it.viewer == expected }
+        },
     ) { owner, event, saved ->
         val viewer = owner.viewer
         if (owner == playbackOwner()) {
-            val publisher = progressPublisher.start(viewer, event.movieId)
+            val publisher = progressPublisher.replay(viewer, event.movieId)
             if (event.complete) {
                 val target = if (catalogSession.value?.capabilities?.supports("queue") == true)
                     runCatching {
@@ -158,8 +166,17 @@ class AppContainer(context: Context, val continueWatching: ContinueWatchingPubli
                 if (viewer != api.watchViewer()) return@collectLatest
                 val profile = profileSession.state.value.current
                 if (capabilities != null && profile != null && capabilities.profileId != profile.id) return@collectLatest
-                catalogSession.value = capabilities?.let { CatalogSession(viewer, it, profile?.hasPin == false &&
+                val session = capabilities?.let { CatalogSession(viewer, it, profile?.hasPin == false &&
+                    connection.serverInfo.value?.authRequired == false &&
                     it.features.keys.none { feature -> feature in setOf("accessPin", "protectedMedia", "restricted") }) }
+                if (session != null && profile != null && session.viewerScope != catalogSession.value?.viewerScope) {
+                    val old = "${ProfileSessionStore.origin(viewer.origin)}/${profile.id}"
+                    try { trackChoices.adoptScope(old, session.viewerScope) }
+                    catch (error: kotlinx.coroutines.CancellationException) { throw error }
+                    catch (_: java.io.IOException) { /* Retry migration at next connection. */ }
+                }
+                if (viewer != api.watchViewer() || profile != profileSession.state.value.current) return@collectLatest
+                catalogSession.value = session
                 negotiated.value = viewer
                 recovery.reconnect()
             }

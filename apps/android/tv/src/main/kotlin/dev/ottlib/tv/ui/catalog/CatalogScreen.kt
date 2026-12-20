@@ -4,6 +4,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.res.stringResource
+import dev.ottlib.tv.R
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -22,6 +24,11 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun CatalogScreen(vm: CatalogViewModel, nav: CatalogNavigation, tab: TopDestination, navigate: (TopDestination) -> Unit) {
+    val strings = androidx.compose.ui.platform.LocalContext.current
+    androidx.lifecycle.compose.LifecycleResumeEffect(vm) {
+        vm.resume()
+        onPauseOrDispose { vm.pause() }
+    }
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val field = remember { FocusRequester() }
@@ -32,7 +39,7 @@ fun CatalogScreen(vm: CatalogViewModel, nav: CatalogNavigation, tab: TopDestinat
     var filters by remember { mutableStateOf(false) }
     val rows = vm.sections
     val fallback = rows.firstOrNull { vm.visible(it.id).isNotEmpty() }?.id
-    var restoring by remember { mutableStateOf(vm.anchor != null) }
+    var restoring by remember { mutableStateOf(home || vm.anchor != null) }
     val returnKey = vm.anchor?.first
     val destination = if (returnKey != null && rows.any { it.id == returnKey } && vm.visible(returnKey).isNotEmpty())
         returnKey else rows.getOrNull(vm.anchorRow)?.id?.takeIf { vm.visible(it).isNotEmpty() } ?: fallback
@@ -43,10 +50,11 @@ fun CatalogScreen(vm: CatalogViewModel, nav: CatalogNavigation, tab: TopDestinat
     LaunchedEffect(Unit) {
         if (!restoring) field.tryRequestFocus()
     }
-    LaunchedEffect(restoring, destination, vm.loading.size) {
+    LaunchedEffect(restoring, destination, vm.loading.size, vm.hidden) {
         if (!home && !search) return@LaunchedEffect
         if (restoring && destination != null) list.scrollToItem(rows.indexOfFirst { it.id == destination })
-        else if (restoring && vm.loading.isEmpty() && vm.hidden != null) {
+        else if (restoring && vm.loading.isEmpty() && vm.hidden != null && (!home || rows.isEmpty() ||
+            rows.take(3).all { vm.pages[it.id] != null || vm.errors[it.id] != null })) {
             restoring = false
             field.tryRequestFocus()
         }
@@ -60,20 +68,20 @@ fun CatalogScreen(vm: CatalogViewModel, nav: CatalogNavigation, tab: TopDestinat
                     vm.change(vm.options.copy(text = it.take(128)))
                 }
                 VoiceSearch { vm.change(vm.options.copy(text = it)) }
-                OutlinedButton(onClick = { filters = true }) { Text("Filters") }
+                OutlinedButton(onClick = { filters = true }) { Text(stringResource(R.string.catalog_filters)) }
             }
             if (vm.options.text.isBlank()) RecentChips(vm.recents, { vm.change(vm.options.copy(text = it)) }, vm::forget, first, field)
         }
         LazyRow(contentPadding = PaddingValues(horizontal = ScreenPadding, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (!search) item {
                 OutlinedButton(onClick = {
-                    if (home) menu = "Customize Home" to vm.homeActions() else filters = true
+                    if (home) menu = strings.getString(R.string.catalog_customize) to vm.homeActions() else filters = true
                 }, modifier = Modifier.focusRequester(field)) {
-                    Text(if (home) "Customize Home" else "Filters · ${vm.options.sort}")
+                    Text(if (home) strings.getString(R.string.catalog_customize) else "Filters · ${vm.options.sort}")
                 }
             }
             items(vm.retryActions()) { ActionButton(it) }
-            if (home) item { OutlinedButton(onClick = nav.files) { Text("All files") } }
+            if (home) item { OutlinedButton(onClick = nav.files) { Text(stringResource(R.string.catalog_files)) } }
             if (!home && !search && vm.screen != "list" && vm.options.sort == "title") {
                 item { OutlinedButton(onClick = {
                     menu = "Jump to" to (listOf("All") + ('A'..'Z').map(Char::toString)).map { letter ->
@@ -89,7 +97,7 @@ fun CatalogScreen(vm: CatalogViewModel, nav: CatalogNavigation, tab: TopDestinat
                 SectionRow(vm, nav, row, index, restoring && row.id == destination,
                     { restoring = false }, { label, actions -> menu = label to actions })
             }
-            if (rows.isEmpty() && !search) item { Text(if (vm.loading.isEmpty()) "No titles yet" else "Loading…", Modifier.padding(ScreenPadding)) }
+            if (rows.isEmpty() && !search) item { Text(if (vm.loading.isEmpty()) strings.getString(R.string.catalog_empty) else "Loading…", Modifier.padding(ScreenPadding)) }
         }
     }
     menu?.let { Menu(it.first, it.second) { menu = null } }
@@ -105,8 +113,9 @@ private fun SectionRow(vm: CatalogViewModel, nav: CatalogNavigation, row: Sectio
     val focus = remember { FocusRequester() }
     val home = vm.screen == "home"
     val wide = row.id == "continue" || row.id == "episode"
-    val index = items.indexOfFirst { it.key == vm.anchor?.second }.takeIf { it >= 0 } ?: vm.anchorIndex.coerceAtMost(items.lastIndex)
-    LaunchedEffect(row.id) { if (page == null) vm.load(row.id) }
+    val index = if (home && vm.anchor == null) items.indexOfFirst { it.canPlay && !it.requiresConfirmation }.coerceAtLeast(0).coerceAtMost(items.lastIndex)
+        else items.indexOfFirst { it.key == vm.anchor?.second }.takeIf { it >= 0 } ?: vm.anchorIndex.coerceAtMost(items.lastIndex)
+    LaunchedEffect(row.id) { if (page == null && vm.errors[row.id] == null) vm.load(row.id) }
     LaunchedEffect(restore, index) {
         if (restore && index >= 0) {
             list.scrollToItem(index)
@@ -117,8 +126,8 @@ private fun SectionRow(vm: CatalogViewModel, nav: CatalogNavigation, row: Sectio
     }
     Row(Modifier.padding(horizontal = ScreenPadding), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("${row.title} · ${page?.total ?: "…"}", style = MaterialTheme.typography.titleMedium)
-        if (home) OutlinedButton(onClick = { menu(row.title, vm.rowActions(row, nav)) }) { Text("Row options") }
-        if (vm.errors[row.id] != null) OutlinedButton(onClick = { vm.load(row.id) }) { Text("Retry") }
+        if (home) OutlinedButton(onClick = { menu(row.title, vm.rowActions(row, nav)) }) { Text(stringResource(R.string.catalog_options)) }
+        if (vm.errors[row.id] != null) OutlinedButton(onClick = { vm.retry(row.id) }) { Text(stringResource(R.string.catalog_retry)) }
     }
     if (items.isEmpty() && page != null && page.nextCursor == null) Text("No visible titles", Modifier.padding(start = ScreenPadding))
     LazyRow(state = list, contentPadding = PaddingValues(horizontal = ScreenPadding, vertical = 8.dp),
@@ -143,16 +152,17 @@ private fun SectionRow(vm: CatalogViewModel, nav: CatalogNavigation, row: Sectio
             }
         }
         if (page?.nextCursor != null && row.id != "suggest") item {
-            OutlinedButton(onClick = { vm.load(row.id, true) }) { Text("More") }
+            OutlinedButton(onClick = { vm.load(row.id, true) }) { Text(stringResource(R.string.catalog_more)) }
         }
     }
 }
 
 @Composable
 private fun Hero(item: BrowseItem?) {
-    var art by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(item?.key) {
-        art = null
+    val cinematic = LocalBrowse.current.cinematic
+    var art by remember(cinematic, item?.key) { mutableStateOf<String?>(null) }
+    LaunchedEffect(cinematic, item?.key, item?.artwork) {
+        if (!cinematic) return@LaunchedEffect
         delay(250)
         art = item?.artwork?.get("backdrop960") ?: item?.backdropUrl
     }

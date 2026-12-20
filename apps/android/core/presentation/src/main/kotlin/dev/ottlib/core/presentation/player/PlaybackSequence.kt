@@ -47,7 +47,7 @@ class PlaybackSequence(
     }
 }
 
-internal fun NextDecision.mayAdvance() = target != null && !target.missing && autoplay && !gap && !requiresConfirmation
+internal fun NextDecision.mayAdvance() = target?.missing == false && autoplay && !gap && !requiresConfirmation
 
 internal fun NextDecision.explanation() = when {
     gap -> "Some titles are unavailable. Check the next available title."

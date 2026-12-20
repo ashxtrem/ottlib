@@ -78,7 +78,7 @@ fun PlayerScreen(movieId: Long, fromStart: Boolean, onExit: () -> Unit, onNext: 
                 androidx.compose.foundation.layout.Column(Modifier.align(androidx.compose.ui.Alignment.Center)) {
                     androidx.compose.material3.Text(current.message, color = Color.White)
                     androidx.compose.material3.Button(onClick = { viewModel.recover(false) }, modifier = Modifier.focusRequester(focus)) { androidx.compose.material3.Text("Retry") }
-                    androidx.compose.material3.Button(onClick = { viewModel.recover(true) }) { androidx.compose.material3.Text("Discard pending save") }
+                    if (current.canDiscard) androidx.compose.material3.Button(onClick = { viewModel.recover(true) }) { androidx.compose.material3.Text("Discard pending save") }
                     androidx.compose.material3.Button(onClick = onExit) { androidx.compose.material3.Text("Back") }
                 }
                 LaunchedEffect(Unit) { focus.requestFocus() }
@@ -91,7 +91,15 @@ fun PlayerScreen(movieId: Long, fromStart: Boolean, onExit: () -> Unit, onNext: 
             is PlayerUiState.Failed -> ErrorMessage(current.message, actionLabel = "Back", onAction = onExit)
             PlayerUiState.Ended -> {
                 LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.cancelAutoPlay() }
+                val hidden by container.hiddenTitles.keys.collectAsStateWithLifecycle(initialValue = null)
+                val related by androidx.compose.runtime.produceState(
+                    emptyList<dev.ottlib.core.model.Recommendation>(), nextMovie, hidden,
+                ) {
+                    val excluded = hidden
+                    value = if (nextMovie == null && excluded != null) viewModel.related(excluded) else emptyList()
+                }
                 PlaybackEnded(
+                    related = related,
                     next = nextMovie,
                     posterUrl = container.api.resolve(nextMovie?.posterUrl),
                     warning = nextWarning,

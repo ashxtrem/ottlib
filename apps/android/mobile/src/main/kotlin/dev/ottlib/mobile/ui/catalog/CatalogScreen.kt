@@ -8,6 +8,8 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.res.stringResource
+import dev.ottlib.mobile.R
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
@@ -20,6 +22,11 @@ import dev.ottlib.mobile.ui.search.RecentSearches
 
 @Composable
 fun CatalogScreen(vm: CatalogViewModel, nav: CatalogNavigation, switch: () -> Unit) {
+    val strings = androidx.compose.ui.platform.LocalContext.current
+    androidx.lifecycle.compose.LifecycleResumeEffect(vm) {
+        vm.resume()
+        onPauseOrDispose { vm.pause() }
+    }
     val width = windowWidth()
     val search = vm.screen == "search"
     val home = vm.screen == "home"
@@ -38,9 +45,9 @@ fun CatalogScreen(vm: CatalogViewModel, nav: CatalogNavigation, switch: () -> Un
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(vm.retryActions()) { ActionButton(it) }
             if (home) {
-                item { OutlinedButton(onClick = { menu = "Customize Home" to vm.homeActions() }) { Text("Customize Home") } }
-                item { OutlinedButton(onClick = nav.files) { Text("All files") } }
-                item { OutlinedButton(onClick = switch) { Text("Profile") } }
+                item { OutlinedButton(onClick = { menu = strings.getString(R.string.catalog_customize) to vm.homeActions() }) { Text(stringResource(R.string.catalog_customize)) } }
+                item { OutlinedButton(onClick = nav.files) { Text(stringResource(R.string.catalog_files)) } }
+                item { OutlinedButton(onClick = switch) { Text(stringResource(R.string.catalog_profile)) } }
             } else {
                 if (!search && vm.screen != "list") {
                     items(listOf("movie", "series", "unresolved")) { kind ->
@@ -48,7 +55,7 @@ fun CatalogScreen(vm: CatalogViewModel, nav: CatalogNavigation, switch: () -> Un
                             label = { Text(when (kind) { "movie" -> "Movies"; "series" -> "Series"; else -> "Unmatched" }) })
                     }
                 }
-                item { OutlinedButton(onClick = { filters = true }) { Text("Filters") } }
+                item { OutlinedButton(onClick = { filters = true }) { Text(stringResource(R.string.catalog_filters)) } }
                 if (!search && vm.options.sort == "title" && vm.screen != "list") item {
                     OutlinedButton(onClick = {
                         menu = "Jump to" to (listOf("All") + ('A'..'Z').map(Char::toString)).map { letter ->
@@ -63,26 +70,26 @@ fun CatalogScreen(vm: CatalogViewModel, nav: CatalogNavigation, switch: () -> Un
                 if (home) item { Feature(vm, nav) }
                 items(vm.sections, key = { it.id }) { row ->
                     val page = vm.pages[row.id]
-                    LaunchedEffect(row.id) { if (page == null) vm.load(row.id) }
+                    LaunchedEffect(row.id) { if (page == null && vm.errors[row.id] == null) vm.load(row.id) }
                     Row {
                         Text("${row.title} · ${page?.total ?: "…"}", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                         if (home) TextButton(onClick = { menu = row.title to vm.rowActions(row, nav) }) { Text("Options") }
-                        if (vm.errors[row.id] != null) TextButton(onClick = { vm.load(row.id) }) { Text("Retry") }
+                        if (vm.errors[row.id] != null) TextButton(onClick = { vm.retry(row.id) }) { Text(stringResource(R.string.catalog_retry)) }
                     }
                     val wide = row.id == "continue" || row.id == "episode"
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(vm.visible(row.id), key = { it.key }) { item ->
                             Column(Modifier.width(if (wide) 212.dp else width.posterWidth)) {
                                 PosterCard(item.poster(appContainer().api), { vm.open(item, row.id, nav.open) }, Modifier.fillMaxWidth(), wide)
-                                if (home) TextButton(onClick = { vm.hero = item }) { Text("Preview") }
+                                if (home) TextButton(onClick = { vm.hero = item }) { Text(stringResource(R.string.catalog_preview)) }
                             }
                         }
                         if (page?.nextCursor != null && row.id != "suggest") item {
-                            OutlinedButton(onClick = { vm.load(row.id, true) }) { Text("More") }
+                            OutlinedButton(onClick = { vm.load(row.id, true) }) { Text(stringResource(R.string.catalog_more)) }
                         }
                     }
                 }
-                if (home && vm.sections.isEmpty()) item { Text(if (vm.loading.isEmpty()) "No titles yet" else "Loading…") }
+                if (home && vm.sections.isEmpty()) item { Text(if (vm.loading.isEmpty()) strings.getString(R.string.catalog_empty) else "Loading…") }
             }
         } else {
             val page = vm.pages[vm.screen]
@@ -94,7 +101,7 @@ fun CatalogScreen(vm: CatalogViewModel, nav: CatalogNavigation, switch: () -> Un
                         PosterCard(item.poster(appContainer().api), { vm.open(item, null, nav.open) }, Modifier.fillMaxWidth())
                     }
                     if (page?.nextCursor != null) item(span = { GridItemSpan(maxLineSpan) }) {
-                        OutlinedButton(onClick = { vm.load(vm.screen, true) }) { Text("Load more") }
+                        OutlinedButton(onClick = { vm.load(vm.screen, true) }) { Text(stringResource(R.string.catalog_more_items)) }
                     }
                 }
             }

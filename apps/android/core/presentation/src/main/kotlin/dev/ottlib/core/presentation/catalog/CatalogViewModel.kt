@@ -47,6 +47,8 @@ class CatalogViewModel(
     private val recentsKey = session.scope
     private var epoch = 0
     private val jobs = mutableMapOf<String, Job>()
+    private val appendConflict = mutableSetOf<String>()
+    private val appending = mutableSetOf<String>()
     private val presets = mutableMapOf<String?, BrowseOptions>()
     var options by mutableStateOf(BrowseOptions(FilterRules(kind = screen.takeIf { it == "movie" || it == "series" })))
         private set
@@ -82,15 +84,52 @@ class CatalogViewModel(
                 hidden = titles.flatMap { listOf(it.key, "m:${it.id}") }.toSet()
             }
         }
-        viewModelScope.launch { app.librarySync.outcomes.collect { refresh() } }
+        refresh()
+        viewModelScope.launch { app.librarySync.outcomes.collect { invalidate() } }
+        viewModelScope.launch { app.api.progressAccepted.collect { if (it == viewer) invalidate() } }
+        viewModelScope.launch {
+            var revision = session.capabilities.catalogueRevision
+            app.catalogSession.collect { latest ->
+                if (latest?.scope == session.scope && latest.viewer == viewer && latest.capabilities.catalogueRevision != revision) {
+                    revision = latest.capabilities.catalogueRevision
+                    invalidate()
+                }
+            }
+        }
         viewModelScope.launch {
             app.api.libraryRevision.collect {
                 if (observedRevision != it) {
                     cacheWritesAllowed = false
                     observedRevision = it
+                    invalidate()
                 }
-                refresh()
             }
+        }
+    }
+
+    private var resumed = false
+    private var hasResumed = false
+    private var invalidated = false
+    private var refreshJob: Job? = null
+
+    fun resume() {
+        resumed = true
+        if (hasResumed || invalidated) invalidate()
+        hasResumed = true
+    }
+
+    fun pause() {
+        resumed = false
+        refreshJob?.cancel()
+    }
+
+    private fun invalidate() {
+        invalidated = true
+        if (!resumed) return
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch {
+            delay(180)
+            if (resumed && invalidated && session.scope == app.catalogSession.value?.scope) refresh()
         }
     }
 
@@ -125,8 +164,8 @@ class CatalogViewModel(
             catch (e: Exception) {
                 if (ticket == epoch) {
                     if (e is ApiException && e.statusCode == 409 && pages[id]?.nextCursor != null) {
-                        pages.remove(id)
-                        refresh()
+                        appending.remove(id)
+                        if (appendConflict.add(id)) refresh() else errors[id] = "The library changed"
                     } else errors[id] = "Could not load this section"
                 }
             } finally { if (ticket == epoch && isActive) loading.remove(id) }
@@ -134,7 +173,10 @@ class CatalogViewModel(
     }
 
     private suspend inline fun <reified T> summary(name: String, crossinline request: suspend () -> T): T {
-        val cache = app.catalogSession.value?.takeIf { it.viewer == viewer && it.scope == session.scope && it.cacheAllowed }
+        val cache = app.catalogSession.value?.takeIf {
+            it.viewer == viewer && it.scope == session.scope && it.cacheAllowed &&
+                app.connection.serverInfo.value?.authRequired == false && app.profileSession.state.value.current?.hasPin == false
+        }
         val scope = session.scope + cache?.capabilities?.catalogueRevision + "/" + name
         if (cache != null && cacheRevision != cache.capabilities.catalogueRevision) {
             cacheRevision = cache.capabilities.catalogueRevision
@@ -163,6 +205,7 @@ class CatalogViewModel(
     }
 
     fun refresh(reset: Boolean = false) {
+        invalidated = false
         epoch++
         jobs.values.toList().forEach { it.cancel() }
         jobs.clear()
@@ -176,8 +219,13 @@ class CatalogViewModel(
                 pages.keys.toList().filterNot { it in retained }.forEach { pages.remove(it) }
                 sections = home.rows.map { Section(it.id, it.title, "home/rows/${it.id}") }
                 home.rows.forEach { row ->
-                    row.page?.let { pages[row.id] = it }
-                    if (row.page == null && pages.containsKey(row.id)) load(row.id)
+                    val page = row.page
+                    val previous = pages[row.id]
+                    if (previous != null && (page == null || previous.items.size > page.items.size)) load(row.id)
+                    else if (page != null) {
+                        pages[row.id] = page
+                        if (anchor?.first == row.id) hero = page.items.find { it.key == anchor?.second }
+                    }
                 }
             }
             launchTask("prefs") { prefs = api.preferences(viewer) }
@@ -212,18 +260,32 @@ class CatalogViewModel(
         load(value.id)
     }
 
+    fun retry(id: String) {
+        if (sections.none { it.id == id }) refresh() else load(id, id in appending)
+    }
+
     fun load(id: String, append: Boolean = false) {
         val row = sections.find { it.id == id } ?: return
         if (loading[id] == true) return
         val prior = if (append) pages[id] else null
         val cursor = if (append) prior?.nextCursor ?: return else null
+        if (append) appending.add(id) else appending.remove(id)
         launchTask(id) {
             if (screen == "search") delay(if (id == "suggest") 180 else 360)
             val query = row.query + ("cursor" to cursor)
             val page = if (screen == "search" || append) api.page(viewer, row.path, query)
             else summary<BrowsePage>(row.path + query.toSortedMap()) { api.page(viewer, row.path, query) }
-            val entries = (prior?.items.orEmpty() + page.items).distinctBy { it.key }
-            pages[id] = page.copy(items = entries)
+            val entries = (prior?.items.orEmpty() + page.items).toMutableList()
+            // Rebuild the previously browsed window before replacing a deep focus anchor.
+            val previousSize = if (append || cached != null) 0 else pages[id]?.items?.size ?: 0
+            var tail = page
+            while (entries.size < previousSize && tail.nextCursor != null && tail.items.isNotEmpty()) {
+                tail = api.page(viewer, row.path, row.query + ("cursor" to tail.nextCursor))
+                entries.addAll(tail.items)
+            }
+            appendConflict.remove(id)
+            appending.remove(id)
+            pages[id] = tail.copy(items = entries.distinctBy { it.key })
             if (hero != null) {
                 entries.find { it.key == hero?.key }?.let { hero = it }
             }

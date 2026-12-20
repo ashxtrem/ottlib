@@ -14,6 +14,25 @@ class TrackChoiceStore(private val context: Context) {
     private fun key(scope: String) = stringPreferencesKey("track_choices/$scope")
     private fun series(scope: String, show: String) = stringPreferencesKey("series_tracks/${scope.length}/$scope/$show")
 
+    /** Move the server/profile key claimed by ProfileSession once an installation is verified. */
+    suspend fun adoptScope(previous: String, scope: String) {
+        if (previous == scope) return
+        context.ottlibPreferences.edit { prefs ->
+            val stored = prefs.remove(key(previous))
+            if (stored != null) {
+                val merged = TrackChoices.decode(stored)
+                TrackChoices.decode(prefs[key(scope)]).forEach { (id, track) -> TrackChoices.update(merged, id, track) }
+                prefs[key(scope)] = TrackChoices.encode(merged)
+            }
+            val prefix = "series_tracks/${previous.length}/$previous/"
+            for (name in prefs.asMap().keys.map { it.name }.filter { it.startsWith(prefix) }) {
+                val old = prefs.remove(stringPreferencesKey(name)) ?: continue
+                val destination = series(scope, name.removePrefix(prefix))
+                if (prefs[destination] == null) prefs[destination] = old
+            }
+        }
+    }
+
     suspend fun get(movieId: Long, scope: String, show: String?): TrackChoice? {
         val preferences = context.ottlibPreferences.data.first()
         val exact = TrackChoices.decode(preferences[key(scope)])[movieId]

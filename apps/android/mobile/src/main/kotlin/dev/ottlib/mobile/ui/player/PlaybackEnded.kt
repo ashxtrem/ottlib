@@ -22,7 +22,7 @@ import dev.ottlib.core.presentation.player.nextLabel
 import dev.ottlib.core.presentation.theme.OttlibColors
 
 @Composable
-fun PlaybackEnded(next: Movie?, posterUrl: String?, warning: String?, error: String?, autoPlay: AutoPlayState, onRetry: () -> Unit, onCancelAutoPlay: () -> Unit, onPlay: (Long) -> Unit, onDetails: (Long) -> Unit, onClose: () -> Unit) {
+fun PlaybackEnded(related: List<dev.ottlib.core.model.Recommendation>, next: Movie?, posterUrl: String?, warning: String?, error: String?, autoPlay: AutoPlayState, onRetry: () -> Unit, onCancelAutoPlay: () -> Unit, onPlay: (Long) -> Unit, onDetails: (Long) -> Unit, onClose: () -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) {
         Text("Playback finished", color = OttlibColors.Foreground)
         if (next == null && warning != null) Text(warning, color = OttlibColors.Muted)
@@ -41,5 +41,13 @@ fun PlaybackEnded(next: Movie?, posterUrl: String?, warning: String?, error: Str
             Button(onClick = onRetry) { Text("Retry saving") }
         }
         OutlinedButton(onClick = onClose) { Text("Close") }
+        if (next == null && related.isNotEmpty()) {
+            Text(androidx.compose.ui.res.stringResource(dev.ottlib.mobile.R.string.catalog_related), color = OttlibColors.Foreground)
+            related.forEach { suggestion ->
+                OutlinedButton(onClick = { onDetails(suggestion.movie.id) }) {
+                    Text("${suggestion.movie.title} · ${suggestion.reason}")
+                }
+            }
+        }
     }
 }

@@ -97,7 +97,10 @@ fun CatalogViewModel.discoveryActions(nav: CatalogNavigation): List<CatalogActio
 
 fun CatalogViewModel.retryActions() = buildList {
     if (cached != null) add(CatalogAction("Cached · ${java.util.Date(cached!!)} · Reconnect") { reconnect() })
-    if (errors.isNotEmpty()) add(CatalogAction("Refresh failed · Retry") { refresh() })
+    for (id in errors.keys) {
+        val label = sections.find { it.id == id }?.title ?: id
+        add(CatalogAction("$label · Retry") { retry(id) })
+    }
     undo?.let { (key, addBack) ->
         add(CatalogAction("Undo list change", live && !busy) { list(key, addBack, false) })
     }

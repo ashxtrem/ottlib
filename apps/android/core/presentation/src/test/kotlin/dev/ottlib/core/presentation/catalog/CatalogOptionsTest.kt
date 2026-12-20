@@ -6,6 +6,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CatalogOptionsTest {
+    @Test fun permissionChangesInvalidateOnlyTheBrowseScope() {
+        val api = dev.ottlib.core.network.OttlibApi(okhttp3.OkHttpClient()) {
+            okhttp3.HttpUrl.Builder().scheme("http").host("localhost").build()
+        }
+        val viewer = checkNotNull(api.watchViewer())
+        val caps = dev.ottlib.core.model.Capabilities("first", "epoch", 1, "policy", "revision",
+            dev.ottlib.core.model.CatalogPermissions(false, true), mapOf("catalog" to 1))
+        val original = CatalogSession(viewer, caps, true)
+        val changed = CatalogSession(viewer, caps.copy(policyRevision = "new"), false)
+        assertNotEquals(original.scope, changed.scope)
+        assertEquals(original.viewerScope, changed.viewerScope)
+        assertNotEquals(original.viewerScope, CatalogSession(viewer, caps.copy(dataEpoch = "restored"), true).viewerScope)
+    }
+
     @Test fun searchSeparatesDirectorAndActorWithSharedFilters() {
         val search = BrowseOptions(FilterRules(audioLanguage = "Hindi", quality = "4K"), text = "Action")
         val sections = search.sections("search")

@@ -43,7 +43,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 sealed interface PlayerUiState {
-    data class Pending(val message: String) : PlayerUiState
+    data class Pending(val message: String, val canDiscard: Boolean = true) : PlayerUiState
     data object Loading : PlayerUiState
     data class Ready(val player: ExoPlayer, val title: String, val controls: PlayerControls, val controller: dev.ottlib.core.player.PlaybackController) : PlayerUiState
     data class Failed(val message: String) : PlayerUiState
@@ -147,13 +147,13 @@ class PlayerViewModel(
         if (!valid) { player?.pause(); state.value = PlayerUiState.Ended }
         return valid
     }
-    private val owner = recovery.owner()
-    private val playbackViewer = owner?.viewer
+    private var owner = recovery.owner()
+    private val playbackViewer = owner?.viewer ?: api.watchViewer()
     val notice = MutableStateFlow<String?>(null)
     @Volatile private var superseded = false
     private var lastSequence = 0L
     private val sequenceLock = Any()
-    private val publication = playbackViewer?.let { progressPublisher.start(it, movieId) }
+    private var publication: PlaybackProgressPublisher.Session? = null
     private var progressGeneration: String? = null
     private var progressReporter: ProgressReporter? = null
     private var completionOrder: PlaybackOrder? = null
@@ -269,7 +269,13 @@ class PlayerViewModel(
         startup = viewModelScope.launch {
             try {
                 val viewer = checkNotNull(playbackViewer) { "No Ottlib server selected" }
-                val user = checkNotNull(owner)
+                val user = owner ?: recovery.resolveOwner(viewer)
+                if (user == null) {
+                    state.value = PlayerUiState.Pending("Could not verify this profile with the server. Retry to reconnect.", canDiscard = false)
+                    return@launch
+                }
+                check(user == recovery.owner()) { "Viewer changed" }
+                owner = user
                 when (recovery.flush(user, movieId, discard)) {
                     SaveStatus.StorageError -> {
                         state.value = PlayerUiState.Pending("Cannot read saved progress. Check device storage and retry.")
@@ -282,6 +288,7 @@ class PlayerViewModel(
                     else -> Unit
                 }
                 check(user == recovery.owner()) { "Viewer changed" }
+                publication = progressPublisher.start(viewer, movieId)
                 val loaded = api.movie(movieId, viewer).also { movie = it }
                 check(user == recovery.owner())
                 queue = sequence.context(loaded, entry, fromStart)
@@ -365,6 +372,12 @@ class PlayerViewModel(
     private fun startAutoPlay() {
         val upcoming = next.value ?: return
         if (automatic && ended && completionSaved && !superseded && completion.value == null) countdown.start(upcoming.id, autoPlaySeconds)
+    }
+
+    suspend fun related(hidden: Set<String>): List<dev.ottlib.core.model.Recommendation> {
+        val viewer = playbackViewer ?: return emptyList()
+        if (movie?.mediaType == "tv" || owner != recovery.owner() || superseded) return emptyList()
+        return api.relatedTitles(viewer, movieId, hidden)
     }
 
     fun cancelAutoPlay() = countdown.cancel()
