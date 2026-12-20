@@ -81,7 +81,7 @@ fun CatalogScreen(vm: CatalogViewModel, nav: CatalogNavigation, switch: () -> Un
                         items(vm.visible(row.id), key = { it.key }) { item ->
                             Column(Modifier.width(if (wide) 212.dp else width.posterWidth)) {
                                 PosterCard(item.poster(appContainer().api), { vm.open(item, row.id, nav.open) }, Modifier.fillMaxWidth(), wide)
-                                if (home) TextButton(onClick = { vm.hero = item }) { Text(stringResource(R.string.catalog_preview)) }
+                                if (home) TextButton(onClick = { vm.preview(row.id, item.key) }) { Text(stringResource(R.string.catalog_preview)) }
                             }
                         }
                         if (page?.nextCursor != null && row.id != "suggest") item {
@@ -113,7 +113,7 @@ fun CatalogScreen(vm: CatalogViewModel, nav: CatalogNavigation, switch: () -> Un
 
 @Composable
 private fun Feature(vm: CatalogViewModel, nav: CatalogNavigation) {
-    val item = vm.hero ?: vm.sections.firstNotNullOfOrNull { vm.visible(it.id).firstOrNull() } ?: return
+    val (source, item) = vm.featured() ?: return
     val compact = windowWidth() == WindowWidth.Compact
     val art = item.artwork[if (compact) "backdrop480" else "backdrop960"] ?: item.backdropUrl
     if (art != null) AsyncImage(appContainer().api.resolve(art), null,
@@ -122,6 +122,6 @@ private fun Feature(vm: CatalogViewModel, nav: CatalogNavigation) {
     Text(item.meta(), color = OttlibColors.Accent, maxLines = 2)
     item.overview?.let { Text(it, maxLines = 2) }
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(vm.actions(item, vm.sections.find { row -> vm.visible(row.id).any { it.key == item.key } }?.id, nav)) { ActionButton(it) }
+        items(vm.actions(item, source, nav)) { ActionButton(it) }
     }
 }

@@ -61,7 +61,7 @@ fun CatalogScreen(vm: CatalogViewModel, nav: CatalogNavigation, tab: TopDestinat
     }
     Column(Modifier.fillMaxSize()) {
         TopNavigation(tab, navigate)
-        if (home) Hero(vm.hero ?: fallback?.let { vm.visible(it).firstOrNull() })
+        if (home) Hero(vm.featured()?.second)
         if (search) {
             Row(Modifier.fillMaxWidth().padding(horizontal = ScreenPadding), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Entry(vm.options.text, "Titles, people, IMDb ID or language", Modifier.weight(1f).focusRequester(field)) {
@@ -147,7 +147,7 @@ private fun SectionRow(vm: CatalogViewModel, nav: CatalogNavigation, row: Sectio
                     vm.anchor = row.id to item.key
                     vm.anchorIndex = i
                     vm.anchorRow = rowIndex
-                    vm.hero = item
+                    vm.preview(row.id, item.key)
                 }
             }
         }

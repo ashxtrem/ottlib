@@ -71,7 +71,24 @@ class CatalogViewModel(
     var anchor by mutableStateOf<Pair<String, String>?>(null)
     var anchorIndex = 0
     var anchorRow = 0
-    var hero by mutableStateOf<BrowseItem?>(null)
+    private var previewKey by mutableStateOf<Pair<String, String>?>(null)
+
+    fun preview(rowId: String, itemKey: String) {
+        previewKey = rowId to itemKey
+    }
+
+    /** Resolve against current visibility and keep the source row for playback intent. */
+    fun featured(): Pair<String, BrowseItem>? {
+        previewKey?.let { (row, key) ->
+            if (sections.any { it.id == row }) {
+                visible(row).find { it.key == key }?.let { return row to it }
+            }
+        }
+        return sections.firstNotNullOfOrNull { row ->
+            visible(row.id).firstOrNull()?.let { row.id to it }
+        }
+    }
+
     private var observedRevision = app.api.libraryRevision.value
     private var cacheRevision = session.capabilities.catalogueRevision
     private var cacheWritesAllowed = true
@@ -144,7 +161,7 @@ class CatalogViewModel(
         if (value == options) return
         options = value
         anchor = null
-        hero = null
+        previewKey = null
         refresh(reset = true)
     }
 
@@ -224,7 +241,6 @@ class CatalogViewModel(
                     if (previous != null && (page == null || previous.items.size > page.items.size)) load(row.id)
                     else if (page != null) {
                         pages[row.id] = page
-                        if (anchor?.first == row.id) hero = page.items.find { it.key == anchor?.second }
                     }
                 }
             }
@@ -249,7 +265,7 @@ class CatalogViewModel(
         cached = null
         detail = null
         selected = null
-        hero = null
+        previewKey = null
         prefs = null
         refresh(reset = true)
     }
@@ -286,9 +302,6 @@ class CatalogViewModel(
             appendConflict.remove(id)
             appending.remove(id)
             pages[id] = tail.copy(items = entries.distinctBy { it.key })
-            if (hero != null) {
-                entries.find { it.key == hero?.key }?.let { hero = it }
-            }
         }
     }
 
