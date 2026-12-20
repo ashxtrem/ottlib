@@ -36,13 +36,22 @@ internal fun HouseholdSection(session: CatalogSession) {
             var edit by remember { mutableStateOf(false) }
             Button(onClick = { edit = !edit }) { Text(stringResource(R.string.household_wake)) }
             if (edit) {
-                Text("Send a wake packet only when requested for ${session.viewer.origin.host}. Enable Wake-on-LAN on the server first.")
-                Field(controls.mac, "Server MAC (00:11:22:33:44:55)") { controls.mac = it.take(17) }
+                Text(stringResource(R.string.household_wake_help, session.viewer.origin.host))
+                Field(controls.mac, stringResource(R.string.household_mac)) { controls.mac = it.take(17) }
                 Button(onClick = { controls.saveWake(controls.mac) }) { Text(stringResource(R.string.household_save_wake)) }
                 Button(onClick = { controls.saveWake("") }) { Text(stringResource(R.string.household_disable_wake)) }
             }
         }
-        if (controls.message.isNotEmpty()) Text(controls.message)
+        controls.message?.let { message ->
+            Text(when (message) {
+                HouseholdNotice.WakeOff -> stringResource(R.string.household_wake_off)
+                HouseholdNotice.WakeSaved -> stringResource(R.string.household_wake_saved)
+                HouseholdNotice.Connected -> stringResource(R.string.household_connected, controls.connectedName)
+                HouseholdNotice.Cleared -> stringResource(R.string.household_cleared)
+                HouseholdNotice.Invalid -> stringResource(R.string.household_failed)
+                HouseholdNotice.Failed -> stringResource(R.string.household_failed)
+            })
+        }
     }
 }
 
@@ -57,17 +66,17 @@ private fun ViewingHistory(c: HouseholdControls) {
     }) { Text(stringResource(R.string.household_history)) }
     if (!visible) return
     c.history?.let { page ->
-        Text("${page.total} entries · ${page.completed} completed · ${page.viewedMs / 60000} min · ${page.handoffs} handoffs")
+        Text(stringResource(R.string.household_totals, page.total, page.completed, page.viewedMs / 60000, page.handoffs))
         if (c.offset > 0) Button(onClick = { c.page(c.offset - 30) }) { Text(stringResource(R.string.household_previous)) }
         androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(page.items.size) { index ->
             val row = page.items[index]
             val result = when {
-                row.method != "android_app" -> "Handoff · ${row.method}"
-                row.completed -> "Completed · ${formatPosition(row.viewedMs)}"
+                row.method != "android_app" -> stringResource(R.string.household_handoff, row.method)
+                row.completed -> stringResource(R.string.household_completed, formatPosition(row.viewedMs))
                 else -> formatPosition(row.viewedMs)
             }
-            Text("${row.startedAt.take(10)} · ${row.title} · $result",
+            Text(stringResource(R.string.household_row, row.startedAt.take(10), row.title, result),
                 Modifier.width(240.dp).focusable().padding(6.dp))
             }
         }
@@ -91,8 +100,9 @@ private fun RemoteSettings(c: HouseholdControls) {
         }
     }
     Text(stringResource(R.string.household_pair))
-    var name by remember { mutableStateOf("Living room") }
-    Field(name, "TV name") { name = it.take(60) }
+    val defaultName = stringResource(R.string.household_default_tv)
+    var name by remember { mutableStateOf(defaultName) }
+    Field(name, stringResource(R.string.household_tv_name)) { name = it.take(60) }
     Button(onClick = { c.invite(name) }, enabled = name.isNotBlank()) { Text(stringResource(R.string.household_phone)) }
     c.invitation?.let { invite ->
         LaunchedEffect(invite) {
@@ -105,11 +115,11 @@ private fun RemoteSettings(c: HouseholdControls) {
             val pixels = IntArray(480 * 480) { if (matrix[it % 480, it / 480]) android.graphics.Color.BLACK else android.graphics.Color.WHITE }
             android.graphics.Bitmap.createBitmap(pixels, 480, 480, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
         }
-        Text("${invite.tvName} · ${invite.code} · valid for 90 seconds")
-        androidx.compose.foundation.Image(bitmap, "Pairing QR code", Modifier.size(200.dp))
+        Text(stringResource(R.string.household_code, invite.tvName, invite.code))
+        androidx.compose.foundation.Image(bitmap, stringResource(R.string.household_qr), Modifier.size(200.dp))
     }
     c.devices.forEach { device ->
-        Text("${device.tvName} · ${device.deviceName} · expires ${java.util.Date(device.expiresAtMs)}")
-        Button(onClick = { c.revoke(device.id) }) { Text("Disconnect ${device.deviceName}") }
+        Text(stringResource(R.string.household_device, device.tvName, device.deviceName, java.util.Date(device.expiresAtMs)))
+        Button(onClick = { c.revoke(device.id) }) { Text(stringResource(R.string.household_disconnect, device.deviceName)) }
     }
 }

@@ -64,14 +64,20 @@ private class PlaybackDatabase(context: Context) : SQLiteOpenHelper(context, "pe
 }
 
 /** One application instance. Keep failed writes in memory until durable storage works again. */
-class PendingPlaybackStore internal constructor(private val disk: PlaybackDisk) {
+interface PendingPlaybackQueue {
+    suspend fun list(scope: String): List<PendingPlayback>
+    suspend fun stage(event: PendingPlayback): Boolean
+    suspend fun remove(event: PendingPlayback)
+}
+
+class PendingPlaybackStore internal constructor(private val disk: PlaybackDisk) : PendingPlaybackQueue {
     constructor(context: Context) : this(PlaybackDatabase(context))
     private val mutex = Mutex()
     private val memory = mutableMapOf<Triple<String, Long, String>, PendingPlayback>()
 
     private suspend fun <T> access(block: () -> T) = mutex.withLock { withContext(Dispatchers.IO) { block() } }
 
-    suspend fun list(scope: String) = access {
+    override suspend fun list(scope: String) = access {
         val rows = disk.list(scope).associateBy { it.key }.toMutableMap()
         for (event in memory.values.filter { it.scope == scope }) {
             val current = rows[event.key]
@@ -80,7 +86,7 @@ class PendingPlaybackStore internal constructor(private val disk: PlaybackDisk) 
         rows.values.toList()
     }
 
-    suspend fun stage(event: PendingPlayback): Boolean = access {
+    override suspend fun stage(event: PendingPlayback): Boolean = access {
         val previous = memory[event.key]
         if (previous != null && previous != event && !event.replaces(previous)) return@access false
         memory[event.key] = event
@@ -96,7 +102,7 @@ class PendingPlaybackStore internal constructor(private val disk: PlaybackDisk) 
         true
     }
 
-    suspend fun remove(event: PendingPlayback) = access {
+    override suspend fun remove(event: PendingPlayback) = access {
         disk.remove(event)
         if (memory[event.key] == event) memory.remove(event.key)
     }

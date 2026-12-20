@@ -68,7 +68,7 @@ class SettingsViewModel(
 
     fun changeServer(onDone: () -> Unit) {
         viewModelScope.launch {
-            connection.forget()
+            connection.disconnect()
             onDone()
         }
     }

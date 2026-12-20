@@ -83,7 +83,9 @@ class PlayerViewModel(
     private val recovery: PlaybackRecovery,
     private val catalog: dev.ottlib.core.presentation.catalog.CatalogSession?,
     private val hidden: dev.ottlib.core.data.HiddenTitleStore,
+    access: kotlinx.coroutines.flow.Flow<Pair<dev.ottlib.core.network.WatchViewer, String?>?>,
 ) : ViewModel() {
+    val invalidated = MutableStateFlow(false)
     private val state = MutableStateFlow<PlayerUiState>(PlayerUiState.Loading)
     val uiState: StateFlow<PlayerUiState> = state.asStateFlow()
     private val currentProblem = MutableStateFlow<PlaybackProblem?>(null)
@@ -284,17 +286,23 @@ class PlayerViewModel(
                 }
             }
         }
+        viewModelScope.launch {
+            access.first { it == null || it.first != playbackViewer || it.second != catalog?.scope }
+            superseded = true
+            releasePlayback()
+            invalidated.value = true
+        }
         autoPlayStreak.playerOpened()
-        start()
+        if (!invalidated.value) start()
     }
 
     fun recover(discard: Boolean) {
         if (state.value !is PlayerUiState.Pending) return
         state.value = PlayerUiState.Loading
-        start(discard)
+        start(discard, manual = true)
     }
 
-    private fun start(discard: Boolean = false) {
+    private fun start(discard: Boolean = false, manual: Boolean = false) {
         cover.newItem()
         startup = viewModelScope.launch {
             try {
@@ -310,12 +318,12 @@ class PlayerViewModel(
                 seasonId = file?.seasonId
                 if (file != null) seriesKey = file.titleId.takeIf { seasonId != null }
                 // Only server-authorized verified equivalents share progress. Distinct cuts are independent.
-                for (peer in (file?.peerMovieIds.orEmpty() + movieId).distinct()) when (recovery.flush(user, peer, discard)) {
+                for (peer in (file?.peerMovieIds.orEmpty() + movieId).distinct()) when (recovery.flush(user, peer, discard, manual)) {
                     SaveStatus.StorageError -> {
                         state.value = PlayerUiState.Pending("Cannot read saved progress. Check device storage and retry.")
                         return@launch
                     }
-                    SaveStatus.Pending -> {
+                    SaveStatus.Blocked, SaveStatus.Pending -> {
                         state.value = PlayerUiState.Pending("Progress for this title is waiting to sync. Retry or discard it before starting again.")
                         return@launch
                     }
@@ -562,13 +570,12 @@ class PlayerViewModel(
                 completion.value = notice.value
                 return@withLock false
             }
-            activity()
             val order = completionOrder
             if (order == null) api.complete(movieId, collectionId, viewer)
             else {
                 val update = PlaybackProgressUpdate(0, 0, collectionId, order)
                 val user = checkNotNull(owner)
-                val status = recovery.save(user, PendingPlayback(user.scope, movieId, update, true)).status
+                val status = recovery.save(user, PendingPlayback(user.scope, movieId, update, true), ::activity).status
                 if (!accepted(status)) {
                     completion.value = notice.value ?: "Waiting to save watched status."
                     return@withLock false
@@ -620,6 +627,7 @@ class PlayerViewModel(
     private fun accepted(status: SaveStatus): Boolean {
         notice.value = when (status) {
             SaveStatus.StorageError -> "Device storage failed. Progress is only in memory. Retry in Settings."
+            SaveStatus.Blocked -> "This profile cannot save this title. Retry in Settings after access is restored."
             SaveStatus.Pending -> "Progress waiting to sync. Retry or discard in Settings."
             SaveStatus.Missing, SaveStatus.Superseded -> {
                 superseded = true

@@ -28,9 +28,19 @@ import dev.ottlib.mobile.ui.components.LoadingMessage
 fun PlayerScreen(movieId: Long, fromStart: Boolean, onExit: () -> Unit, onNext: (Long) -> Unit, onDetails: (Long) -> Unit) {
     val container = appContainer()
     val viewModel = viewModel(key = "player-$movieId-$fromStart") {
-        PlayerViewModel(container.api, container.playerFactory(container.api.watchViewer()), container.playbackPreferences, container.pictureModes, container.trackChoices, container.progressPublisher, container.appScope, movieId, fromStart, container.playbackSequence, container.autoPlayStreak, container.recovery, container.catalogSession.value, container.hiddenTitles)
+        PlayerViewModel(container.api, container.playerFactory(container.api.watchViewer()), container.playbackPreferences, container.pictureModes, container.trackChoices, container.progressPublisher, container.appScope, movieId, fromStart, container.playbackSequence, container.autoPlayStreak, container.recovery, container.catalogSession.value, container.hiddenTitles, container.playbackAccess)
+    }
+    val invalidated by viewModel.invalidated.collectAsStateWithLifecycle()
+    if (invalidated) {
+        LaunchedEffect(viewModel) { onExit() }
+        return
     }
     val session by container.catalogSession.collectAsStateWithLifecycle()
+    val checking by container.checkingPolicy.collectAsStateWithLifecycle()
+    if (checking && session?.protectedMedia == true) {
+        LaunchedEffect(viewModel) { viewModel.pauseForBackground() }
+        return
+    }
     val episodes: (@Composable (() -> Unit) -> Unit)? = viewModel.seriesKey?.let { key ->
         session?.takeIf { it.enabled }?.let { bound ->
             val picker: @Composable (() -> Unit) -> Unit = { close ->
@@ -62,11 +72,11 @@ fun PlayerScreen(movieId: Long, fromStart: Boolean, onExit: () -> Unit, onNext: 
     val inPictureInPicture = rememberInPictureInPicture()
     val notice by viewModel.notice.collectAsStateWithLifecycle()
     LaunchedEffect(notice) { notice?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() } }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (state is PlayerUiState.Ready) container.recovery.retry() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (state is PlayerUiState.Ready) container.recovery.retry(manual = false) }
     val openExternally = {
-        val url = viewModel.streamUrl.takeUnless { session?.protectedMedia == true }
+        val url = viewModel.streamUrl.takeIf { container.api.watchViewer()?.let(container::mayHandoff) == true }
         if (url != null && openInExternalPlayer(context, url, viewModel.title)) onExit()
-        else Toast.makeText(context, if (session?.protectedMedia == true) "Protected media requires the built-in player" else "No other video player is installed", Toast.LENGTH_LONG).show()
+        else Toast.makeText(context, if (session?.protectedMedia == true) dev.ottlib.mobile.R.string.household_protected else dev.ottlib.mobile.R.string.household_no_player, Toast.LENGTH_LONG).show()
     }
 
     FullscreenEffect(inPictureInPicture)

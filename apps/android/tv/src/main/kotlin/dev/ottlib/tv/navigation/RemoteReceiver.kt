@@ -11,6 +11,7 @@ import dev.ottlib.core.presentation.catalog.CatalogSession
 import kotlinx.coroutines.*
 
 internal class RemoteReceiver {
+    var release: (() -> Unit)? = null
     var transport: ((RemoteCommand) -> Unit)? = null
     var search by mutableStateOf<String?>(null)
 }
@@ -24,6 +25,7 @@ internal fun rememberRemote(app: AppContainer, nav: NavHostController, session: 
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (isActive) {
                 delay(1100)
+                if (app.checkingPolicy.value) continue
                 val entry = nav.currentBackStackEntry ?: continue
                 val route = entry.destination.route
                 if (route in listOf(null, Routes.CONNECT, Routes.PROFILES)) continue
@@ -31,11 +33,12 @@ internal fun rememberRemote(app: AppContainer, nav: NavHostController, session: 
                     val commands = app.api.catalog.household.receive(session.viewer).commands
                     for (command in commands) {
                         ensureActive()
-                        if (nav.currentBackStackEntry != entry || app.catalogSession.value?.scope != session.scope ||
+                        if (app.checkingPolicy.value || nav.currentBackStackEntry != entry || app.catalogSession.value?.scope != session.scope ||
                             session.viewer != app.api.watchViewer() || entry.lifecycle.currentState != Lifecycle.State.RESUMED) break
                         when (command.action) {
                             "choose" -> {
                                 val id = command.movieId ?: continue
+                                if (route == Routes.PLAYER) (remote.release ?: continue).invoke()
                                 app.playbackSequence.clear()
                                 nav.navigate(Routes.player(id, false)) {
                                     if (route == Routes.PLAYER) popUpTo(Routes.PLAYER) { inclusive = true }
@@ -43,6 +46,7 @@ internal fun rememberRemote(app: AppContainer, nav: NavHostController, session: 
                                 nav.currentBackStackEntry?.savedStateHandle?.set("directCardStart", true)
                             }
                             "text" -> if (session.enabled || !session.restricted) {
+                                if (route == Routes.PLAYER) (remote.release ?: continue).invoke()
                                 remote.search = command.text
                                 if (route != Routes.SEARCH) nav.navigate(Routes.SEARCH) {
                                     if (route == Routes.PLAYER) popUpTo(Routes.PLAYER) { inclusive = true }

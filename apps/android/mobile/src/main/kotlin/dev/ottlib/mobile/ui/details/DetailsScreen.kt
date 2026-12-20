@@ -1,6 +1,7 @@
 package dev.ottlib.mobile.ui.details
 
 import android.widget.Toast
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -66,6 +67,10 @@ fun DetailsScreen(
     val canMaintain by container.canMaintain.collectAsStateWithLifecycle()
     val findAvailable = handoff && canMaintain
     val context = LocalContext.current
+    val handoffScope = androidx.compose.runtime.rememberCoroutineScope()
+    val viewer by container.negotiated.collectAsStateWithLifecycle()
+    val policy by container.catalogSession.collectAsStateWithLifecycle()
+    val external = viewer?.takeUnless { policy?.protectedMedia == true }
     var menuOpen by rememberSaveable(movieId) { mutableStateOf(false) }
     var metadataOpen by rememberSaveable(movieId) { mutableStateOf(false) }
     LifecycleResumeEffect(viewModel) {
@@ -87,9 +92,14 @@ fun DetailsScreen(
                     onOpenMovie = onOpenMovie,
                     onClearProgress = viewModel::clearProgress,
                     onManageMetadata = if (canMaintain) ({ metadataOpen = true }) else null,
-                    onPlayElsewhere = {
-                        val url = viewModel.streamUrl()
-                        if (url == null || !openInExternalPlayer(context, url, current.value.title)) Toast.makeText(context, "No other video player is installed", Toast.LENGTH_LONG).show()
+                    onPlayElsewhere = if (external == null) null else {
+                        handoffScope.launch {
+                            val active = external ?: return@launch
+                            if (!container.mayHandoff(active)) return@launch
+                            val url = viewModel.streamUrl(active)
+                            if (!container.mayHandoff(active)) return@launch
+                            if (url == null || !openInExternalPlayer(context, url, current.value.title)) Toast.makeText(context, dev.ottlib.mobile.R.string.household_no_player, Toast.LENGTH_LONG).show()
+                        }
                     },
                     extras = DetailsExtras(logoUrl, ratings, castMembers, collection),
                     onOpenActor = onOpenActor,
@@ -141,7 +151,7 @@ class DetailsActions(
     val onToggleWatched: () -> Unit,
     val onClearProgress: () -> Unit,
     val onManageMetadata: (() -> Unit)?,
-    val onPlayElsewhere: () -> Unit,
+    val onPlayElsewhere: (() -> Unit)?,
     val recommendations: List<dev.ottlib.core.presentation.details.RecommendedPoster>,
     val onOpenMovie: (Long) -> Unit,
     val extras: DetailsExtras = DetailsExtras(),

@@ -106,7 +106,7 @@ fun ConnectScreen(autoConnect: Boolean, onConnected: (ConnectOutcome) -> Unit) {
         }
         state.connecting?.let { Text("Connecting to $it…", style = MaterialTheme.typography.bodyLarge, color = OttlibColors.Accent) }
         if (state.wakeHost != null && state.connecting == null) Button(onClick = viewModel::wake) {
-                Text(if (state.waking) androidx.compose.ui.res.stringResource(dev.ottlib.tv.R.string.household_cancel_wake) else "Wake ${state.wakeHost}")
+                Text(if (state.waking) androidx.compose.ui.res.stringResource(dev.ottlib.tv.R.string.household_cancel_wake) else androidx.compose.ui.res.stringResource(dev.ottlib.tv.R.string.household_wake_host, state.wakeHost.orEmpty()))
             }
             state.error?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = OttlibColors.Error) }
     }

@@ -102,7 +102,7 @@ fun SettingsScreen(onNavigate: (TopDestination) -> Unit, onOpenHidden: () -> Uni
                 trailingContent = { Text(if (playback.autoRecover) "On" else "Off") })
             if (diskError) Text("Cannot store progress reliably. Check device storage.")
             if (pending.isNotEmpty() || diskError) {
-                androidx.tv.material3.Button(onClick = container.recovery::retry) { Text("Retry pending saves (${pending.size})") }
+                androidx.tv.material3.Button(onClick = { container.recovery.retry() }) { Text("Retry pending saves (${pending.size})") }
                 pending.forEach { row ->
                     androidx.tv.material3.Button(onClick = { container.recovery.discard(row) }) {
                         Text("Discard ${if (row.complete) "completion" else "progress"} for title #${row.movieId}")

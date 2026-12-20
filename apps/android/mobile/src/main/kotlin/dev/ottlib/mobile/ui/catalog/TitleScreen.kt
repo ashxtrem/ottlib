@@ -55,6 +55,11 @@ fun TitleScreen(vm: CatalogViewModel, source: String?, nav: CatalogNavigation, b
                     }
                 }
             }
+            if (vm.live && item.available && item.canPlay && !item.requiresConfirmation) {
+                item.movieId?.let { id ->
+                    item { PlayOnTv(id, item.caption(), vm.session) }
+                }
+            }
             if (detail.versions.isNotEmpty() && (detail.versions.size > 1 || item.requiresConfirmation || !item.canPlay)) item {
                 Text("Versions · choose a file to play", style = MaterialTheme.typography.titleMedium)
                 vm.versionActions(detail, source, nav).forEach { action ->

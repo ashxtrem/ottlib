@@ -9,6 +9,8 @@ import kotlinx.serialization.json.Json
 import java.time.LocalDate
 import java.time.ZoneId
 
+enum class HouseholdNotice { Failed, WakeOff, WakeSaved, Connected, Cleared, Invalid }
+
 class HouseholdControls(private val app: AppContainer, private val session: CatalogSession, private val scope: CoroutineScope) {
     private val api = app.api.catalog.household
     private val viewer = session.viewer
@@ -18,7 +20,8 @@ class HouseholdControls(private val app: AppContainer, private val session: Cata
     var devices by mutableStateOf(emptyList<RemoteDevice>())
     var history by mutableStateOf<History?>(null)
     var offset by mutableIntStateOf(0)
-    var message by mutableStateOf("")
+    var message by mutableStateOf<HouseholdNotice?>(null)
+    var connectedName by mutableStateOf("")
     var mac by mutableStateOf("")
     var busy by mutableStateOf(false)
     private var range: Pair<Long?, Long?> = null to null
@@ -26,17 +29,29 @@ class HouseholdControls(private val app: AppContainer, private val session: Cata
     private fun task(block: suspend () -> Unit) {
         if (busy || session.scope != app.catalogSession.value?.scope) return
         busy = true
-        message = ""
+        message = null
         scope.launch {
             try { block() }
             catch (e: CancellationException) { throw e }
-            catch (_: Exception) { message = "Request failed. Check the details, profile and server connection." }
+            catch (_: Exception) { message = HouseholdNotice.Failed }
             finally { busy = false }
         }
     }
 
+    suspend fun pairedDevices(): List<RemoteDevice> {
+        check(pairing && app.catalogSession.value?.scope == session.scope)
+        return api.devices(viewer).devices.filter { it.expiresAtMs > System.currentTimeMillis() }
+    }
+
+    suspend fun choose(device: RemoteDevice, id: Long) {
+        check(id > 0 && pairedDevices().any { it.id == device.id })
+        check(!app.api.movie(id, viewer).missing)
+        check(app.catalogSession.value?.scope == session.scope && app.negotiated.value == viewer)
+        api.send(viewer, device.id, RemoteCommand("choose", movieId = id))
+    }
+
     suspend fun refreshDevices() {
-        if (pairing) devices = api.devices(viewer).devices
+        if (pairing) devices = pairedDevices()
     }
 
     suspend fun loadWake() { mac = app.wake.read(viewer.origin).orEmpty() }
@@ -44,7 +59,7 @@ class HouseholdControls(private val app: AppContainer, private val session: Cata
         check(viewer == app.api.watchViewer())
         app.wake.save(viewer.origin, value.trim())
         mac = value.trim()
-        message = if (mac.isBlank()) "Wake disabled" else "Saved. Use Wake on the connection screen."
+        message = if (mac.isBlank()) HouseholdNotice.WakeOff else HouseholdNotice.WakeSaved
     }
 
     fun invite(name: String) = task {
@@ -54,7 +69,8 @@ class HouseholdControls(private val app: AppContainer, private val session: Cata
     fun confirm(name: String, code: String, device: String) = task {
         api.confirm(viewer, name.trim(), code.trim(), device.trim())
         refreshDevices()
-        message = "Connected to $name"
+        connectedName = name
+        message = HouseholdNotice.Connected
     }
 
     fun qr(value: Invitation) = Json.encodeToString(value)
@@ -81,6 +97,6 @@ class HouseholdControls(private val app: AppContainer, private val session: Cata
     fun clear() = task {
         api.clear(viewer)
         history = null
-        message = "History cleared. Watched status and My List are unchanged."
+        message = HouseholdNotice.Cleared
     }
 }

@@ -19,15 +19,16 @@ internal fun blocked(nav: NavHostController, legacy: Boolean): Boolean {
     val app = appContainer()
     val session by app.catalogSession.collectAsStateWithLifecycle()
     val viewer by app.negotiated.collectAsStateWithLifecycle()
+    val checking by app.checkingPolicy.collectAsStateWithLifecycle()
     val selected = viewer
     val bound = session
     val restricted = bound?.restricted == true
-    if (selected != null && selected == app.api.watchViewer() && (bound == null || bound.viewer == selected) &&
+    if (!checking && selected != null && selected == app.api.watchViewer() && (bound == null || bound.viewer == selected) &&
         (!restricted || (!legacy && bound?.enabled == true))) return false
     val focus = remember { FocusRequester() }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center,
         horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
-        Text(if (restricted) "This profile needs secure catalogue browsing." else "Checking profile access…")
+        Text(stringResource(if (restricted) R.string.household_secure else R.string.household_checking))
         Button(onClick = app::refreshMaintenance, modifier = Modifier.focusRequester(focus)) { Text(stringResource(R.string.household_retry)) }
         Button(onClick = {
             nav.navigate(Routes.connect(false)) { popUpTo(nav.graph.id) { inclusive = true } }

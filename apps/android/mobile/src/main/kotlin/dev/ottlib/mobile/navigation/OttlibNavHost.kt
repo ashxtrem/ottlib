@@ -43,7 +43,7 @@ fun OttlibNavHost() {
     val permissions = container
     androidx.lifecycle.compose.LifecycleResumeEffect(permissions) {
         permissions.refreshMaintenance()
-        onPauseOrDispose { }
+        onPauseOrDispose { permissions.concealProtectedScreens() }
     }
     val nav = rememberNavController()
     SyncOutcomeToasts()
@@ -206,7 +206,10 @@ fun OttlibNavHost() {
                 Routes.PLAYER,
                 arguments = listOf(navArgument("id") { type = NavType.LongType }, navArgument("fromStart") { type = NavType.BoolType; defaultValue = false }),
             ) { backStackEntry ->
-                if (blocked(nav, false)) return@composable
+                if (container.negotiated.collectAsStateWithLifecycle().value == null) {
+                    LaunchedEffect(Unit) { if (nav.currentBackStackEntry == backStackEntry) nav.popBackStack() }
+                    return@composable
+                }
                 val origin = if (backStackEntry.savedStateHandle.get<Boolean>("directCardStart") == true) Routes.PLAYER else Routes.DETAILS
                 PlayerScreen(
                     movieId = backStackEntry.arguments!!.getLong("id"),

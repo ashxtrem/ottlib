@@ -44,7 +44,7 @@ fun OttlibNavHost(deepLinkMovieId: MutableStateFlow<dev.ottlib.tv.LaunchTarget?>
     val permissions = appContainer()
     androidx.lifecycle.compose.LifecycleResumeEffect(permissions) {
         permissions.refreshMaintenance()
-        onPauseOrDispose { }
+        onPauseOrDispose { permissions.concealProtectedScreens() }
     }
     val nav = rememberNavController()
     SyncOutcomeToasts()
@@ -265,7 +265,10 @@ fun OttlibNavHost(deepLinkMovieId: MutableStateFlow<dev.ottlib.tv.LaunchTarget?>
             Routes.PLAYER,
             arguments = listOf(navArgument("id") { type = NavType.LongType }, navArgument("fromStart") { type = NavType.BoolType; defaultValue = false }),
         ) { entry ->
-            if (blocked(nav, false)) return@composable
+            if (container.negotiated.collectAsStateWithLifecycle().value == null) {
+                LaunchedEffect(Unit) { if (nav.currentBackStackEntry == entry) nav.popBackStack() }
+                return@composable
+            }
             // A card can open the player directly, even from another title’s recommendations.
             val origin = if (entry.savedStateHandle.get<Boolean>("directCardStart") == true) Routes.PLAYER else Routes.DETAILS
             PlayerScreen(

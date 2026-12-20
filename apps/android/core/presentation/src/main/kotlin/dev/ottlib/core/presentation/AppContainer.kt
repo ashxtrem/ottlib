@@ -107,6 +107,19 @@ class AppContainer(context: Context, val continueWatching: ContinueWatchingPubli
     val summaries = dev.ottlib.core.data.SummaryCache(context)
     val catalogSession = MutableStateFlow<CatalogSession?>(null)
     val negotiated = MutableStateFlow<WatchViewer?>(null)
+    val checkingPolicy = MutableStateFlow(false)
+    fun concealProtectedScreens() {
+        if (catalogSession.value?.protectedMedia == true) checkingPolicy.value = true
+    }
+
+    val playbackAccess = combine(negotiated, catalogSession) { viewer, session ->
+        if (viewer == null || viewer != api.watchViewer()) null
+        else viewer to session?.scope
+    }.distinctUntilChanged()
+
+    fun mayHandoff(viewer: WatchViewer): Boolean =
+        viewer == api.watchViewer() && viewer == negotiated.value && !checkingPolicy.value &&
+            catalogSession.value?.protectedMedia != true
 
     private fun playbackOwner(): dev.ottlib.core.presentation.player.PlaybackOwner? {
         val viewer = api.watchViewer() ?: return null
@@ -163,7 +176,8 @@ class AppContainer(context: Context, val continueWatching: ContinueWatchingPubli
                 val capabilities = try { api.catalog.capabilities(viewer) }
                 catch (error: kotlinx.coroutines.CancellationException) { throw error }
                 catch (error: dev.ottlib.core.network.ApiException) {
-                    if (error.statusCode != 404 || catalogSession.value?.protectedMedia == true) {
+                    if (error.statusCode != 404 || catalogSession.value?.protectedMedia == true ||
+                        runCatching { profileTokens.wasProtected(viewer.origin) }.getOrDefault(true)) {
                         negotiated.value = null
                         catalogSession.value = null
                         progressPublisher.clear()
@@ -195,11 +209,28 @@ class AppContainer(context: Context, val continueWatching: ContinueWatchingPubli
                     catch (_: java.io.IOException) { /* Retry migration at next connection. */ }
                 }
                 if (viewer != api.watchViewer() || profile != profileSession.state.value.current) return@collectLatest
+                if (session != null) {
+                    try {
+                        profileTokens.verifiedPolicy(viewer.origin, session.capabilities.installationId, session.protectedMedia)
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (_: Exception) {
+                        negotiated.value = null
+                        catalogSession.value = null
+                        return@collectLatest
+                    }
+                }
+                if (viewer != api.watchViewer()) return@collectLatest
                 catalogSession.value = session
                 if (session?.protectedMedia == true) progressPublisher.clear()
                 negotiated.value = viewer
-                recovery.reconnect()
+                checkingPolicy.value = false
             }
+        }
+        // A 403 refreshes capabilities. Only a change of playback owner starts a reconnect loop.
+        appScope.launch {
+            combine(negotiated, catalogSession) { _, _ -> playbackOwner() }
+                .distinctUntilChanged()
+                .collectLatest { recovery.reconnect() }
         }
         appScope.launch {
             combine(activeViewer, permissionRevision) { viewer, revision -> viewer to revision }

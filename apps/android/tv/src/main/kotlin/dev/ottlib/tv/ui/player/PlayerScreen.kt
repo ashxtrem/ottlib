@@ -28,9 +28,19 @@ import dev.ottlib.tv.ui.components.LoadingMessage
 internal fun PlayerScreen(remote: dev.ottlib.tv.navigation.RemoteReceiver, movieId: Long, fromStart: Boolean, onExit: () -> Unit, onNext: (Long) -> Unit, onDetails: (Long) -> Unit) {
     val container = appContainer()
     val viewModel = viewModel(key = "player-$movieId-$fromStart") {
-        PlayerViewModel(container.api, container.playerFactory(container.api.watchViewer()), container.playbackPreferences, container.pictureModes, container.trackChoices, container.progressPublisher, container.appScope, movieId, fromStart, container.playbackSequence, container.autoPlayStreak, container.recovery, container.catalogSession.value, container.hiddenTitles)
+        PlayerViewModel(container.api, container.playerFactory(container.api.watchViewer()), container.playbackPreferences, container.pictureModes, container.trackChoices, container.progressPublisher, container.appScope, movieId, fromStart, container.playbackSequence, container.autoPlayStreak, container.recovery, container.catalogSession.value, container.hiddenTitles, container.playbackAccess)
+    }
+    val invalidated by viewModel.invalidated.collectAsStateWithLifecycle()
+    if (invalidated) {
+        LaunchedEffect(viewModel) { onExit() }
+        return
     }
     val session by container.catalogSession.collectAsStateWithLifecycle()
+    val checking by container.checkingPolicy.collectAsStateWithLifecycle()
+    if (checking && session?.protectedMedia == true) {
+        LaunchedEffect(viewModel) { viewModel.pauseForBackground() }
+        return
+    }
     val episodes: (@Composable (() -> Unit) -> Unit)? = viewModel.seriesKey?.let { key ->
         session?.takeIf { it.enabled }?.let { bound ->
             val picker: @Composable (() -> Unit) -> Unit = { close ->
@@ -49,6 +59,7 @@ internal fun PlayerScreen(remote: dev.ottlib.tv.navigation.RemoteReceiver, movie
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     androidx.lifecycle.compose.LifecycleResumeEffect(remote, state) {
         val ready = state as? PlayerUiState.Ready
+        remote.release = viewModel::releasePlayback
         remote.transport = { command ->
             when (command.action) {
                 "play" -> ready?.player?.play()
@@ -60,7 +71,7 @@ internal fun PlayerScreen(remote: dev.ottlib.tv.navigation.RemoteReceiver, movie
                 else -> Unit
             }
         }
-        onPauseOrDispose { remote.transport = null }
+        onPauseOrDispose { remote.transport = null; remote.release = null }
     }
     val problem by viewModel.problem.collectAsStateWithLifecycle()
     val nextMovie by viewModel.nextMovie.collectAsStateWithLifecycle()
@@ -74,11 +85,11 @@ internal fun PlayerScreen(remote: dev.ottlib.tv.navigation.RemoteReceiver, movie
     val context = LocalContext.current
     val notice by viewModel.notice.collectAsStateWithLifecycle()
     LaunchedEffect(notice) { notice?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() } }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (state is PlayerUiState.Ready) container.recovery.retry() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (state is PlayerUiState.Ready) container.recovery.retry(manual = false) }
     val openExternally = {
-        val url = viewModel.streamUrl.takeUnless { session?.protectedMedia == true }
+        val url = viewModel.streamUrl.takeIf { container.api.watchViewer()?.let(container::mayHandoff) == true }
         if (url != null && openInExternalPlayer(context, url, viewModel.title)) onExit()
-        else Toast.makeText(context, if (session?.protectedMedia == true) "Protected media requires the built-in player" else "No other video player is installed", Toast.LENGTH_LONG).show()
+        else Toast.makeText(context, if (session?.protectedMedia == true) dev.ottlib.tv.R.string.household_protected else dev.ottlib.tv.R.string.household_no_player, Toast.LENGTH_LONG).show()
     }
 
     // Outside the Ended branch so it fires during playback; the player stays paused with its controls up on return.

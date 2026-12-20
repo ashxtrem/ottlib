@@ -89,7 +89,7 @@ fun SettingsScreen(onOpenHidden: () -> Unit, onChangeServer: () -> Unit, onSwitc
                 }
                 if (diskError) Text("Cannot store progress reliably. Check device storage.")
                 if (pending.isNotEmpty() || diskError) {
-                    androidx.compose.material3.Button(onClick = container.recovery::retry) { Text("Retry pending saves (${pending.size})") }
+                    androidx.compose.material3.Button(onClick = { container.recovery.retry() }) { Text("Retry pending saves (${pending.size})") }
                     pending.forEach { row ->
                         androidx.compose.material3.Button(onClick = { container.recovery.discard(row) }) {
                             Text("Discard ${if (row.complete) "completion" else "progress"} for title #${row.movieId}")
