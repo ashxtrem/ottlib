@@ -39,7 +39,18 @@ private const val OPEN = "open"
 @Composable
 fun HiddenTitlesScreen(onOpenMovie: (Long) -> Unit) {
     val container = appContainer()
-    val viewModel = viewModel { HiddenTitlesViewModel(container.hiddenTitles, container.api) }
+    val scope by container.hiddenScopes.collectAsStateWithLifecycle(initialValue = null)
+    val owner = scope ?: return
+    androidx.compose.runtime.key(owner) {
+        HiddenList(owner, onOpenMovie)
+    }
+}
+
+@Composable
+private fun HiddenList(owner: String, onOpenMovie: (Long) -> Unit) {
+    val container = appContainer()
+    val viewModel = viewModel(key = "hidden-$owner") { HiddenTitlesViewModel(container.hiddenTitles.bind(owner), container.api) }
+    val unassigned by container.hiddenTitles.hasUnassigned.collectAsStateWithLifecycle(initialValue = false)
     val items by viewModel.items.collectAsStateWithLifecycle()
     var chosen by remember { mutableStateOf<PosterItem?>(null) }
     val firstPoster = remember { FocusRequester() }
@@ -56,6 +67,11 @@ fun HiddenTitlesScreen(onOpenMovie: (Long) -> Unit) {
             }
             if ((items?.size ?: 0) > 1) OutlinedButton(onClick = viewModel::unhideAll) { Text("Unhide all") }
         }
+        if (unassigned) Text(
+            "Older hides are saved separately because their server is unknown. Hide those titles again on this server.",
+            color = OttlibColors.Muted,
+            modifier = Modifier.padding(horizontal = ScreenPadding, vertical = 4.dp),
+        )
         val current = items
         if (current != null && current.isEmpty()) EmptyMessage("Nothing is hidden. Choose Hide on a title's page to keep it out of your lists.")
         else if (current != null) PosterGrid(current, allowCardActions = false, onOpen = { chosen = it }, focusRequester = firstPoster)
@@ -66,7 +82,7 @@ fun HiddenTitlesScreen(onOpenMovie: (Long) -> Unit) {
             poster.title,
             listOf(Choice("Unhide", UNHIDE), Choice("Open details", OPEN)),
             UNHIDE,
-            onSelect = { if (it == UNHIDE) viewModel.unhide(poster.hideKey) else onOpenMovie(poster.id) },
+            onSelect = { if (it == UNHIDE) viewModel.unhide(poster.hideKey) else if (viewModel.canOpen(poster)) onOpenMovie(poster.id) },
             onDismiss = { chosen = null },
         )
     }

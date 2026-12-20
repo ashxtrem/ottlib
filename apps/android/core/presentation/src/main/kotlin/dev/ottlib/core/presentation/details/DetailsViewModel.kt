@@ -41,7 +41,7 @@ class DetailsViewModel(
         backgroundScope: CoroutineScope,
         movieId: Long,
         sequence: PlaybackSequence,
-        hiddenTitles: HiddenTitleStore,
+        hiddenTitles: HiddenTitleStore.Bound,
     ) : this(api, continueWatching, backgroundScope, movieId, sequence, hiddenTitles.keys, hiddenTitles::hide, hiddenTitles::unhide)
 
     private val state = MutableStateFlow<LoadState<Movie>>(LoadState.Loading)

@@ -18,7 +18,7 @@ class OttlibApplication : Application(), AppContainerOwner, SingletonImageLoader
 
     override fun onCreate() {
         super.onCreate()
-        container = AppContainer(this, continueWatching = WatchNextPublisher(this), installedApp = InstalledApp(BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME, apkPrefix = "ottlib-tv-"))
+        container = AppContainer(this, groupedBrowse = BuildConfig.GROUPED_BROWSE, continueWatching = WatchNextPublisher(this), installedApp = InstalledApp(BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME, apkPrefix = "ottlib-tv-"))
     }
 
     /** Posters and backdrops are served by the Ottlib server over the same client (and device header). */

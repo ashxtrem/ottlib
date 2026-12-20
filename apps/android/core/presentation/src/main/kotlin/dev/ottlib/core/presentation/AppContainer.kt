@@ -52,7 +52,7 @@ import java.util.concurrent.TimeUnit
  * Manual dependency wiring shared by the TV and phone apps. Each app supplies what differs between form factors
  * ([continueWatching], and [InstalledApp] for self-updates).
  */
-class AppContainer(context: Context, val continueWatching: ContinueWatchingPublisher, installedApp: InstalledApp) {
+class AppContainer(context: Context, val continueWatching: ContinueWatchingPublisher, installedApp: InstalledApp, private val groupedBrowse: Boolean) {
     /** Outlives screens: used for work that must finish after a screen closes (final progress save). */
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -60,7 +60,6 @@ class AppContainer(context: Context, val continueWatching: ContinueWatchingPubli
     val deviceIdentity = DeviceIdentity(context)
     val pictureModes = PictureModeStore(context)
     val trackChoices = TrackChoiceStore(context)
-    val hiddenTitles = HiddenTitleStore(context)
     val recentSearches = RecentSearchStore(context)
     val authTokens = AuthTokenStore(context)
     val profileTokens = ProfileSessionStore(context)
@@ -107,6 +106,17 @@ class AppContainer(context: Context, val continueWatching: ContinueWatchingPubli
     val summaries = dev.ottlib.core.data.SummaryCache(context)
     val catalogSession = MutableStateFlow<CatalogSession?>(null)
     val negotiated = MutableStateFlow<WatchViewer?>(null)
+    private fun hiddenScope(): String? {
+        val viewer = negotiated.value ?: return null
+        if (viewer != api.watchViewer()) return null
+        val session = catalogSession.value ?: return HiddenTitleStore.legacy(ProfileSessionStore.origin(viewer.origin))
+        return session.hiddenScope.takeIf { session.viewer == viewer }
+    }
+
+    val hiddenScopes = combine(negotiated, catalogSession, connection.activeServer) { _, _, _ -> hiddenScope() }
+        .distinctUntilChanged()
+    val hiddenTitles = HiddenTitleStore(context, hiddenScopes, ::hiddenScope)
+
     val checkingPolicy = MutableStateFlow(false)
     fun concealProtectedScreens() {
         if (catalogSession.value?.protectedMedia == true) checkingPolicy.value = true
@@ -169,8 +179,8 @@ class AppContainer(context: Context, val continueWatching: ContinueWatchingPubli
                 if (RecentSearchScope.of(server, state) == null) null else api.watchViewer()
             }.collectLatest { viewer ->
                 if (viewer != negotiated.value || viewer == null) {
-                    catalogSession.value = null
                     negotiated.value = null
+                    catalogSession.value = null
                 }
                 if (viewer == null) return@collectLatest
                 val capabilities = try { api.catalog.capabilities(viewer) }
@@ -201,7 +211,7 @@ class AppContainer(context: Context, val continueWatching: ContinueWatchingPubli
                 }
                 val session = capabilities?.let { CatalogSession(viewer, it, profile?.hasPin == false &&
                     connection.serverInfo.value?.authRequired == false &&
-                    it.features.keys.none { feature -> feature in setOf("accessPin", "protectedMedia", "restricted") }) }
+                    it.features.keys.none { feature -> feature in setOf("accessPin", "protectedMedia", "restricted") }, groupedBrowse) }
                 if (session != null && profile != null && session.viewerScope != catalogSession.value?.viewerScope) {
                     val old = "${ProfileSessionStore.origin(viewer.origin)}/${profile.id}"
                     try { trackChoices.adoptScope(old, session.viewerScope) }

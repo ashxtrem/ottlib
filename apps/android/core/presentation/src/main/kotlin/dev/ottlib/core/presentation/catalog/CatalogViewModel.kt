@@ -46,6 +46,7 @@ class CatalogViewModel(
 ) : ViewModel() {
     private val api = app.api.catalog
     private val viewer = session.viewer
+    private val hiddenTitles = app.hiddenTitles.bind(session.hiddenScope)
     private val recentsKey = session.scope
     private var epoch = 0
     private val jobs = mutableMapOf<String, Job>()
@@ -99,7 +100,7 @@ class CatalogViewModel(
     init {
         if (!session.protectedMedia) viewModelScope.launch { app.recentSearches.flow(recentsKey).collect { recents = it } }
         viewModelScope.launch {
-            app.hiddenTitles.titles.collect { titles ->
+            hiddenTitles.titles.collect { titles ->
                 hidden = titles.flatMap { listOf(it.key, "m:${it.id}") }.toSet()
             }
         }
@@ -358,7 +359,7 @@ class CatalogViewModel(
     private fun removeLauncherEntry(id: Long) {
         app.appScope.launch { if (live) app.continueWatching.remove(id) }
     }
-    fun hide(id: Long) = perform { app.hiddenTitles.hide(app.api.movie(id, viewer)) }
+    fun hide(id: Long) = perform { hiddenTitles.hide(app.api.movie(id, viewer)) }
     fun preferences(value: CatalogPreferences) = perform { prefs = api.preferences(viewer, value) }
     fun save(name: String) = perform {
         val saved = api.save(viewer, FilterInput(name, options.rules), options.filterId)
