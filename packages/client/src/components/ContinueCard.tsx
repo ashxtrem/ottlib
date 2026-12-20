@@ -26,7 +26,7 @@ export function ContinueCard({ movie, onToggleWatched }: { movie: MovieListItem;
     <article {...hover.cardHandlers} className="overflow-hidden rounded-xl bg-surface ring-1 ring-border hover:ring-accent focus-within:ring-accent">
       <div ref={ref} className="relative aspect-video bg-gradient-to-br from-accent/40 via-surface-raised to-surface">
         {art && <img key={art} alt="" src={art} onError={() => setFailed(list => [...list, art])} className="absolute inset-0 h-full w-full object-cover" />}
-        <Link ref={titleLink} to={open.to} state={open.state} onClick={open.onClick} className="absolute inset-0 flex flex-col justify-end bg-gradient-to-t from-black via-black/60 to-transparent p-4 text-white focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent">
+        <Link id={open.sourceId} ref={titleLink} to={open.to} state={open.state} onClick={open.onClick} className="absolute inset-0 flex flex-col justify-end bg-gradient-to-t from-black via-black/60 to-transparent p-4 text-white focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent">
           <span className="line-clamp-2 break-words font-semibold">{movie.title}</span>
           <span className="text-sm">{[movie.year, label].filter(Boolean).join(' · ')}</span>
         </Link>

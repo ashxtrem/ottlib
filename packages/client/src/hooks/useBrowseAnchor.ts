@@ -11,6 +11,13 @@ function readAnchor(key: string): Anchor | undefined {
   } catch { /* Browser storage may be unavailable. */ }
 }
 
+// A title can appear in several rows. The portal identifies the exact link that opened it.
+export function sourceCard(target: Element): HTMLElement | undefined {
+  const sourceId = target.closest<HTMLElement>('[data-preview-source]')?.dataset.previewSource;
+  const source = sourceId ? target.ownerDocument.getElementById(sourceId) : target;
+  return source?.closest<HTMLElement>('[data-card-id]') ?? undefined;
+}
+
 export function anchorIndex(ids: string[], anchor: Pick<Anchor, 'id' | 'index'>) {
   const index = anchor.id ? ids.indexOf(anchor.id) : -1;
   return index >= 0 ? index : Math.min(ids.length - 1, Math.max(0, anchor.index ?? 0));
@@ -42,7 +49,7 @@ export function useBrowseAnchor() {
       if (!(event.target instanceof Element)) return;
       if (event.target.closest('dialog')) return;
       pending = undefined;
-      active = event.target.closest<HTMLElement>('[data-card-id]') ?? undefined;
+      active = sourceCard(event.target);
       const row = active?.dataset.cardRow;
       saved = { y: window.scrollY, row, id: active?.dataset.cardId, index: active ? inRow(row).indexOf(active) : undefined };
       save();

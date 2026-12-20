@@ -23,9 +23,10 @@ export function getTitleOriginShelfId(state: unknown): number | undefined {
   return typeof state.shelfId === 'number' && Number.isInteger(state.shelfId) && state.shelfId > 0 ? state.shelfId : undefined;
 }
 
-function getTitleOriginShelfPath(state: unknown): string | undefined {
+export function getTitleOriginShelfPath(state: unknown): string | undefined {
   const shelfId = getTitleOriginShelfId(state);
-  return shelfId === undefined ? undefined : `/shelves/${shelfId}`;
+  const search = state && typeof state === 'object' && 'shelfSearch' in state && typeof state.shelfSearch === 'string' && state.shelfSearch.startsWith('?') ? state.shelfSearch : '';
+  return shelfId === undefined ? undefined : `/shelves/${shelfId}${search}`;
 }
 
 function getTitleOriginShelfScrollPosition(state: unknown): number | undefined {

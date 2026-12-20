@@ -19,10 +19,10 @@ export function playMoreEntries(isLocal: boolean, userAgent: string): PlayMoreEn
   return entries;
 }
 
-const itemClassName = `min-h-10 rounded px-3 py-2 text-left text-sm hover:bg-surface-raised ${focusRing}`;
+const itemClassName = `min-h-10 min-w-0 break-words rounded px-3 py-2 text-left text-sm hover:bg-surface-raised ${focusRing}`;
 
 export function PlayMoreMenuList({ entries, label, onSelect }: { entries: PlayMoreEntry[]; label: string; onSelect: (entry: PlayMoreEntry) => void }) {
-  return <div role="menu" aria-label={label} className="absolute right-0 top-full z-20 mt-1 grid min-w-48 origin-top-right animate-pop-in gap-1 rounded-lg border border-border bg-surface p-1 shadow-xl">
+  return <div role="menu" aria-label={label} className="mt-1 grid w-full max-w-xs origin-top-left animate-pop-in gap-1 rounded-lg border border-border bg-surface p-1 shadow-xl">
     {entries.map((entry) => <button key={entry} type="button" role="menuitem" onClick={() => onSelect(entry)} className={itemClassName}>{entryLabels[entry]}</button>)}
   </div>;
 }
@@ -68,7 +68,7 @@ export function PlayMoreMenu({ movie }: { movie: Movie }) {
     }
   };
 
-  return <div ref={menu} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }} className="relative shrink-0">
+  return <div ref={menu} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }} className={open ? 'min-w-0 basis-full' : 'shrink-0'}>
     <button type="button" onClick={() => setOpen((current) => !current)} aria-expanded={open} aria-haspopup="menu" aria-label={label} title="More ways to play" className={`inline-flex h-11 w-11 items-center justify-center rounded-lg border border-border-strong text-lg leading-none text-foreground transition-[background-color,transform] duration-fast ease-emphasis hover:bg-surface-raised ${focusRing} ${pressable}`}>⋯</button>
     {open && <PlayMoreMenuList entries={playMoreEntries(isLocal, navigator.userAgent)} label={label} onSelect={handoff} />}
   </div>;

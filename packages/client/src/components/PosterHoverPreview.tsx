@@ -68,7 +68,7 @@ function PreviewPanel({ movie, anchor, handlers, open, onToggleWatched, onTraile
   const image = details?.backdropUrl ?? movie.posterUrl;
   const facts = previewFacts(movie.year, formatRuntime(details?.runtime, movie.durationMs), details?.rating);
   const chips = qualityChips(movie);
-  return <div ref={panel} role="group" aria-label={`${movie.title} preview`} {...handlers} style={style} className={`fixed z-40 overflow-hidden rounded-xl bg-surface shadow-2xl ring-1 ring-accent transition-[opacity,transform] duration-base ease-standard motion-reduce:scale-100 ${entered ? 'scale-100 opacity-100' : 'scale-[var(--preview-start)] opacity-0'}`}>
+  return <div ref={panel} data-preview-source={open.sourceId} role="group" aria-label={`${movie.title} preview`} {...handlers} style={style} className={`fixed z-40 overflow-hidden rounded-xl bg-surface shadow-2xl ring-1 ring-accent transition-[opacity,transform] duration-base ease-standard motion-reduce:scale-100 ${entered ? 'scale-100 opacity-100' : 'scale-[var(--preview-start)] opacity-0'}`}>
     <div className="relative aspect-video bg-surface-raised">{image && <img src={image} alt="" className="h-full w-full object-cover" />}</div>
     <div className="space-y-2 p-3">
       <h3 className="line-clamp-1 font-semibold text-foreground">{movie.title}</h3>

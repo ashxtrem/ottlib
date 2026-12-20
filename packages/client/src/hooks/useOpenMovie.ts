@@ -1,4 +1,4 @@
-import type { MouseEvent } from 'react';
+import { useId, type MouseEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { watchPath } from './useUpNext';
 
@@ -16,6 +16,7 @@ export function movieLinkState(shelfId?: number): { fromShelf: true; shelfId: nu
  * return (shelf or library with its scroll position), the poster view transition, and the shelf-scoped Play path.
  */
 export function useOpenMovie(movieId: number, shelfId?: number) {
+  const sourceId = useId();
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
   const onClick = (event: MouseEvent<HTMLAnchorElement>) => {
@@ -24,12 +25,12 @@ export function useOpenMovie(movieId: number, shelfId?: number) {
     const link = event.currentTarget;
     link.querySelector('img')?.style.setProperty('view-transition-name', 'poster');
     const state = shelfId !== undefined
-      ? { fromShelf: true, shelfId, shelfScrollY: window.scrollY }
+      ? { fromShelf: true, shelfId, shelfSearch: search, shelfScrollY: window.scrollY }
       : { fromLibrary: true, libraryPath: pathname, libraryScrollY: window.scrollY, librarySearch: search };
     navigate(`/movie/${movieId}`, { state, viewTransition: true });
     window.setTimeout(() => link.querySelector('img')?.style.removeProperty('view-transition-name'), 500);
   };
-  return { to: `/movie/${movieId}`, state: movieLinkState(shelfId), onClick, playTo: watchPath(movieId, shelfId) };
+  return { sourceId, to: `/movie/${movieId}`, state: movieLinkState(shelfId), onClick, playTo: watchPath(movieId, shelfId) };
 }
 
 export type OpenMovie = ReturnType<typeof useOpenMovie>;
