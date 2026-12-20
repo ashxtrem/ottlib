@@ -46,6 +46,10 @@ function seed() {
     const { size, mtimeMs } = statSync(join(media, filename));
     const id = insert(filename, 'Atlas QA', size, mtimeMs);
     assert.equal(id, 1);
+    // Grouped Home excludes unresolved titles. Keep the playback fixture local and deterministic.
+    movies.applyMetadata(id, { source: 'tmdb', providerId: 'qa-atlas', mediaType: 'movie', title: 'Atlas QA',
+      year: 2024, overview: null, posterFile: null, backdropFile: null, genres: [], cast: [], rating: null,
+      runtime: null, imdbId: null });
     movies.applyMediaInfo(id, { container: 'MP4', durationMs: 16000, width: 640, height: 360,
       videoCodec: 'H.264', videoProfile: null, videoBitRate: null, hdrFormat: null });
     new MediaTrackRepository(db).replaceForMovie(id, ['eng', 'fra'].map((language, i) => ({
