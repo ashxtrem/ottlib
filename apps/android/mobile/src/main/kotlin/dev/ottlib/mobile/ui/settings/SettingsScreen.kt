@@ -51,6 +51,8 @@ fun SettingsScreen(onOpenHidden: () -> Unit, onChangeServer: () -> Unit, onSwitc
     val container = appContainer()
     val profile by container.profileSession.state.collectAsStateWithLifecycle()
     val viewModel = viewModel { SettingsViewModel(container.connection, container.playbackPreferences, container.api, container.deviceIdentity) }
+    val pending by container.recovery.pending.collectAsStateWithLifecycle()
+    val diskError by container.recovery.storageError.collectAsStateWithLifecycle()
     val server by viewModel.server.collectAsStateWithLifecycle()
     val playback by viewModel.playback.collectAsStateWithLifecycle()
     val languages by viewModel.languageOptions.collectAsStateWithLifecycle()
@@ -78,6 +80,18 @@ fun SettingsScreen(onOpenHidden: () -> Unit, onChangeServer: () -> Unit, onSwitc
                 }
 
                 SectionTitle("Playback")
+                Setting("Automatic recovery", "Try server conversion once after a decoder failure", trailing = if (playback.autoRecover) "On" else "Off") {
+                    viewModel.autoRecover(!playback.autoRecover)
+                }
+                if (diskError) Text("Cannot store progress reliably. Check device storage.")
+                if (pending.isNotEmpty() || diskError) {
+                    androidx.compose.material3.Button(onClick = container.recovery::retry) { Text("Retry pending saves (${pending.size})") }
+                    pending.forEach { row ->
+                        androidx.compose.material3.Button(onClick = { container.recovery.discard(row) }) {
+                            Text("Discard ${if (row.complete) "completion" else "progress"} for title #${row.movieId}")
+                        }
+                    }
+                }
                 Setting("Preferred audio language", playback.audioLanguage?.let(::languageName) ?: "File default") { dialog = SettingsDialog.Audio }
                 Setting("Subtitles", playback.subtitleLanguage?.let(::languageName) ?: "Off (forced subtitles still show)") { dialog = SettingsDialog.Subtitles }
                 ListItem(
@@ -85,7 +99,7 @@ fun SettingsScreen(onOpenHidden: () -> Unit, onChangeServer: () -> Unit, onSwitc
                     supportingContent = {
                         Text(
                             if (playback.languagesFollowLastChoice) "Changing audio or subtitles during playback also updates the languages above"
-                            else "Track changes are remembered for that title only",
+                            else "Track changes are remembered for this title and its series",
                         )
                     },
                     trailingContent = { Switch(checked = playback.languagesFollowLastChoice, onCheckedChange = viewModel::setLanguagesFollowLastChoice) },

@@ -41,6 +41,7 @@ internal fun SubtitleSource.toConfiguration(resolve: (String) -> String): MediaI
         .setMimeType(mimeType)
         .setLanguage(language)
         .setLabel("${title ?: language?.let(::languageName) ?: "Subtitles"} $EXTERNAL_SUBTITLE_SUFFIX")
+        .setRoleFlags(if (isHearingImpaired) C.ROLE_FLAG_DESCRIBES_MUSIC_AND_SOUND else 0)
         .setSelectionFlags(if (isForced) C.SELECTION_FLAG_FORCED else 0)
         .build()
 }

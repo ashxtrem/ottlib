@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
@@ -27,7 +28,7 @@ import dev.ottlib.tv.ui.components.LoadingMessage
 fun PlayerScreen(movieId: Long, fromStart: Boolean, onExit: () -> Unit, onNext: (Long) -> Unit, onDetails: (Long) -> Unit) {
     val container = appContainer()
     val viewModel = viewModel(key = "player-$movieId-$fromStart") {
-        PlayerViewModel(container.api, container.playerFactory, container.playbackPreferences, container.pictureModes, container.trackChoices, container.progressPublisher, container.appScope, movieId, fromStart, container.playbackSequence, container.autoPlayStreak)
+        PlayerViewModel(container.api, container.playerFactory, container.playbackPreferences, container.pictureModes, container.trackChoices, container.progressPublisher, container.appScope, movieId, fromStart, container.playbackSequence, container.autoPlayStreak, container.recovery)
     }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val problem by viewModel.problem.collectAsStateWithLifecycle()
@@ -40,6 +41,9 @@ fun PlayerScreen(movieId: Long, fromStart: Boolean, onExit: () -> Unit, onNext: 
     val startCover by viewModel.startCover.collectAsStateWithLifecycle()
     val firstFrameShown by viewModel.firstFrameShown.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val notice by viewModel.notice.collectAsStateWithLifecycle()
+    LaunchedEffect(notice) { notice?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() } }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (state is PlayerUiState.Ready) container.recovery.retry() }
     val openExternally = {
         val url = viewModel.streamUrl
         if (url != null && openInExternalPlayer(context, url, viewModel.title)) onExit()
@@ -51,6 +55,16 @@ fun PlayerScreen(movieId: Long, fromStart: Boolean, onExit: () -> Unit, onNext: 
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         when (val current = state) {
+            is PlayerUiState.Pending -> {
+                val focus = androidx.compose.runtime.remember { androidx.compose.ui.focus.FocusRequester() }
+                androidx.compose.foundation.layout.Column(Modifier.align(androidx.compose.ui.Alignment.Center)) {
+                    androidx.tv.material3.Text(current.message, color = Color.White)
+                    androidx.tv.material3.Button(onClick = { viewModel.recover(false) }, modifier = Modifier.focusRequester(focus)) { androidx.tv.material3.Text("Retry") }
+                    androidx.tv.material3.Button(onClick = { viewModel.recover(true) }) { androidx.tv.material3.Text("Discard pending save") }
+                    androidx.tv.material3.Button(onClick = onExit) { androidx.tv.material3.Text("Back") }
+                }
+                LaunchedEffect(Unit) { focus.requestFocus() }
+            }
             PlayerUiState.Loading -> {
                 StartCoverImage(startCover)
                 LoadingMessage("Starting playback…")
@@ -78,6 +92,11 @@ fun PlayerScreen(movieId: Long, fromStart: Boolean, onExit: () -> Unit, onNext: 
                 player = current.player,
                 title = current.title,
                 controls = current.controls,
+                controller = current.controller,
+                onExternal = openExternally,
+                captions = viewModel.captions.collectAsStateWithLifecycle().value,
+                burnedIn = viewModel.burnedIn.collectAsStateWithLifecycle().value,
+                onStyle = viewModel::changeCaptions,
                 pictureMode = pictureMode,
                 pictureArea = pictureArea,
                 keysEnabled = problem == null,

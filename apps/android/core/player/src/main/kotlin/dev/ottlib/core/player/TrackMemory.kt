@@ -16,7 +16,7 @@ import dev.ottlib.core.model.TrackIdentity
  */
 class TrackMemory(
     private val player: Player,
-    private val saved: TrackChoice?,
+    private var saved: TrackChoice?,
     private val onUserChoice: (TrackChoice) -> Unit,
 ) : Player.Listener {
     private var restored = false
@@ -27,6 +27,15 @@ class TrackMemory(
 
     fun beginReload() { reloading = true; userChanged = false }
     fun finishReload() { reloading = false; userChanged = false; ownParameters = player.trackSelectionParameters }
+
+    fun sourceChanged(): TrackIdentity? {
+        val audio = selected(player.currentTracks, C.TRACK_TYPE_AUDIO) ?: saved?.audio
+        val subtitle = selected(player.currentTracks, C.TRACK_TYPE_TEXT) ?: saved?.subtitle
+        saved = TrackChoice(audio, subtitle, C.TRACK_TYPE_TEXT in player.trackSelectionParameters.disabledTrackTypes)
+        restored = false
+        userChanged = false
+        return audio
+    }
 
     fun start() = player.addListener(this)
 

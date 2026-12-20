@@ -20,6 +20,8 @@ class PlaybackSession(
         progress.start()
     }
 
+    fun sourceChanged() = tracks.sourceChanged()
+
     suspend fun useSubtitle(source: SubtitleSource, resolve: (String) -> String): TrackChoice {
         check(!released) { "Playback is no longer active" }
         tracks.beginReload()

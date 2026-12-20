@@ -240,6 +240,11 @@ class OttlibApi(
         return send<PlaybackProgressResult>("PUT", viewer.origin.resolve("/api/movies/$id/progress")!!, payload, viewer)
             .also { if (it.applied && it.watched) watched(viewer, id, true, it.resumePositionMs) }
     }
+    suspend fun refreshWatchState(id: Long, viewer: WatchViewer) {
+        val current = movie(id, viewer)
+        watched(viewer, id, current.watched, current.resumePositionMs)
+    }
+
     suspend fun clearProgress(id: Long, viewer: WatchViewer = requireWatchViewer()) {
         check(viewer == watchViewer())
         val request = Request.Builder().url(url("/api/movies/$id/progress", viewer))

@@ -44,6 +44,9 @@ class SettingsViewModel(
         }
     }
 
+    fun unifiedControls(enabled: Boolean) { viewModelScope.launch { preferences.unifiedControls(enabled) } }
+    fun matchFrameRate(enabled: Boolean) { viewModelScope.launch { preferences.matchFrameRate(enabled) } }
+    fun autoRecover(enabled: Boolean) { viewModelScope.launch { preferences.autoRecover(enabled) } }
     fun setAudioLanguage(language: String?) { viewModelScope.launch { preferences.setAudioLanguage(language) } }
     fun setSubtitleLanguage(language: String?) { viewModelScope.launch { preferences.setSubtitleLanguage(language) } }
     fun setSkipBackSeconds(seconds: Int) { viewModelScope.launch { preferences.setSkipBackSeconds(seconds) } }
