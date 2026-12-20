@@ -76,6 +76,7 @@ class OttlibApi(
     private val profileToken: ((HttpUrl) -> String?)? = null,
     private val baseUrl: () -> HttpUrl?,
 ) {
+    val catalog = CatalogApi(client, ::watchViewer, ::changed)
     private val removals = MutableSharedFlow<Pair<WatchViewer, Long>>(extraBufferCapacity = 16)
     val removedFiles = removals.asSharedFlow()
     private val clears = MutableSharedFlow<Pair<WatchViewer, Long>>(extraBufferCapacity = 16)
@@ -190,9 +191,14 @@ class OttlibApi(
         request: PlaybackRequest? = null,
         viewer: WatchViewer? = null,
         startProgress: Boolean = false,
+        queue: dev.ottlib.core.model.QueueContext? = null,
     ): PlaybackSource {
         val builder = url("/api/movies/$id/playback", viewer).newBuilder()
         request?.applyTo(builder)
+        queue?.let {
+            builder.addQueryParameter("intent", it.intent)
+            it.shelfId?.let { shelf -> builder.addQueryParameter("shelfId", shelf.toString()) }
+        }
         if (startProgress) builder.addQueryParameter("startProgress", "1")
         return get(builder.build(), viewer)
     }
@@ -227,7 +233,7 @@ class OttlibApi(
         send("POST", url("/api/movies/$id/subtitles/search"), subtitleRequestJson.encodeToString(SubtitleSearch.serializer(), search))
     suspend fun downloadSubtitle(id: Long, resultId: String): SubtitleDownloadResponse =
         send("POST", url("/api/movies/$id/subtitles/download"), OttlibJson.encodeToString(SubtitleDownloadRequest.serializer(), SubtitleDownloadRequest(resultId)))
-    suspend fun nextMovie(id: Long, shelfId: Long? = null): Movie? = get(sequenceUrl(url("/api/movies/$id/next"), shelfId))
+    suspend fun nextMovie(id: Long, shelfId: Long? = null, viewer: WatchViewer? = null): Movie? = get(sequenceUrl(url("/api/movies/$id/next", viewer), shelfId), viewer)
     suspend fun complete(id: Long, shelfId: Long? = null, viewer: WatchViewer = requireWatchViewer(), order: PlaybackOrder? = null): Movie {
         val endpoint = sequenceUrl(url("/api/movies/$id/complete", viewer), shelfId)
         val result = if (order == null) post<Movie>(endpoint, viewer) else {

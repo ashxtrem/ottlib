@@ -30,7 +30,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.ottlib.core.network.MovieSort
-import dev.ottlib.core.network.MovieQuery
 import dev.ottlib.core.presentation.Choice
 import dev.ottlib.core.presentation.appContainer
 import dev.ottlib.core.presentation.library.LibraryChoices
@@ -91,7 +90,9 @@ fun LibraryScreen(onOpenMovie: (Long) -> Unit, preset: LibraryPreset? = null, ti
                 state.items.isEmpty() && state.paused -> EmptyMessage(stringResource(dev.ottlib.mobile.R.string.browse_hidden_titles))
                 state.items.isEmpty() -> EmptyMessage("Nothing matches these filters.")
                 else -> PosterGrid(state.items, onOpen = {
-                    container.playbackSequence.select(state.items.map { item -> item.id }, source = MovieQuery(watched = filters.watched, genre = filters.genre, mediaType = filters.mediaType, sort = filters.sort, actor = filters.actor, collection = filters.collectionId), nextCursor = state.nextCursor)
+                    if (filters.collectionId != null) {
+                        container.playbackSequence.choose(it.id, dev.ottlib.core.model.QueueContext("collection"))
+                    } else container.playbackSequence.clear()
                     onOpenMovie(it.id)
                 }, onNearEnd = viewModel::loadMore)
             }

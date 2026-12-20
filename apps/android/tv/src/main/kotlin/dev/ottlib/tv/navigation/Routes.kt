@@ -28,6 +28,9 @@ object Routes {
     fun of(destination: TopDestination) = when (destination) {
         TopDestination.Home -> HOME
         TopDestination.Library -> LIBRARY
+        TopDestination.Movies -> "movie"
+        TopDestination.Series -> "series"
+        TopDestination.MyList -> "list"
         TopDestination.Search -> SEARCH
         TopDestination.Settings -> SETTINGS
     }

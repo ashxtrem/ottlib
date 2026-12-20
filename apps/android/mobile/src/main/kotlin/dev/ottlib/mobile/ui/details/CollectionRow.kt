@@ -32,6 +32,7 @@ fun CollectionRow(
     findAvailable: Boolean = false,
     onFindMissing: (MissingPart) -> Unit = {},
 ) {
+    val sequence = dev.ottlib.core.presentation.appContainer().playbackSequence
     if (collection == null || !collection.hasAnythingToShow(findAvailable)) return
     val missingCards = collection.missingCards(findAvailable)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -41,7 +42,7 @@ fun CollectionRow(
         }
         if (collection.owned.isNotEmpty() || missingCards.isNotEmpty()) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(collection.owned, key = { it.id }) { item -> PosterCard(item, onClick = { onOpenMovie(item.id) }, modifier = Modifier.width(112.dp)) }
+                items(collection.owned, key = { it.id }) { item -> PosterCard(item, onClick = { sequence.choose(item.id, dev.ottlib.core.model.QueueContext("collection")); onOpenMovie(item.id) }, modifier = Modifier.width(112.dp)) }
                 items(missingCards) { part -> MissingPartCard(part, onFind = { onFindMissing(part) }, modifier = Modifier.width(112.dp)) }
             }
         }

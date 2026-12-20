@@ -48,7 +48,7 @@ val PosterWidth: Dp = 124.dp
 private val posterShape = RoundedCornerShape(10.dp)
 
 @Composable
-fun PosterCard(item: PosterItem, onClick: () -> Unit, modifier: Modifier = Modifier, wide: Boolean = false, allowCardActions: Boolean = true, width: Dp = PosterWidth, onFocused: () -> Unit = {}) {
+fun PosterCard(item: PosterItem, onClick: () -> Unit, modifier: Modifier = Modifier, wide: Boolean = false, allowCardActions: Boolean = true, width: Dp = PosterWidth, quickActions: (() -> Unit)? = null, onFocused: () -> Unit = {}) {
     var focused by remember { mutableStateOf(false) }
     val play = LocalCardPlay.current
     var menu by remember(item.id) { mutableStateOf(false) }
@@ -64,7 +64,7 @@ fun PosterCard(item: PosterItem, onClick: () -> Unit, modifier: Modifier = Modif
                 true
             }
             KeyEvent.KEYCODE_MENU -> {
-                if (key.action == KeyEvent.ACTION_UP) menu = true
+                if (key.action == KeyEvent.ACTION_UP) { if (quickActions != null) quickActions() else menu = true }
                 true
             }
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
@@ -80,7 +80,7 @@ fun PosterCard(item: PosterItem, onClick: () -> Unit, modifier: Modifier = Modif
     }) {
         Card(
             onClick = onClick,
-            onLongClick = if (allowCardActions) ({ menu = true }) else null,
+            onLongClick = if (allowCardActions) (quickActions ?: { menu = true }) else null,
             modifier = Modifier.fillMaxWidth().aspectRatio(if (wide) 16f / 9f else 2f / 3f).semantics { contentDescription = item.description() }.onFocusChanged { state ->
                 focused = state.isFocused
                 if (state.isFocused) onFocused()

@@ -29,7 +29,7 @@ private class TrackOption(val group: Tracks.Group, val index: Int, val label: St
  * title exactly as it does for the TV player's menus.
  */
 @Composable
-fun BoxScope.TrackPanel(player: Player, onFindSubtitles: () -> Unit, creditsSummary: String, onCredits: () -> Unit, onDismiss: () -> Unit) {
+fun BoxScope.TrackPanel(player: Player, onEpisodes: (() -> Unit)? = null, onFindSubtitles: () -> Unit, creditsSummary: String, onCredits: () -> Unit, onDismiss: () -> Unit) {
     val resources = LocalResources.current
     val names = remember(resources) { DefaultTrackNameProvider(resources) }
     val tracks by produceState(player.currentTracks, player) {
@@ -45,6 +45,7 @@ fun BoxScope.TrackPanel(player: Player, onFindSubtitles: () -> Unit, creditsSumm
     val subtitles = options(tracks, C.TRACK_TYPE_TEXT, names)
 
     PlayerPanel("Audio & subtitles", onDismiss) {
+        if (onEpisodes != null) item { PanelOption("Episodes", false, onClick = onEpisodes) }
         item { PanelHeading("Audio") }
         if (audio.isEmpty()) item { ListItem(headlineContent = { Text("No playable audio track") }, colors = PanelRowColors) }
         items(audio) { option -> PanelOption(option.label, option.selected) { player.select(option) } }

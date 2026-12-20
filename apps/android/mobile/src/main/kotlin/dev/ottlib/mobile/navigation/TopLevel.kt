@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 enum class TopLevel(val route: String, val label: String, val icon: ImageVector) {
     Home(Routes.HOME, "Home", Icons.Filled.Home),
     Library(Routes.LIBRARY, "Library", Icons.Filled.VideoLibrary),
+    MyList("list", "My List", Icons.Filled.VideoLibrary),
     Search(Routes.SEARCH, "Search", Icons.Filled.Search),
     Settings(Routes.SETTINGS, "Settings", Icons.Filled.Settings),
 }

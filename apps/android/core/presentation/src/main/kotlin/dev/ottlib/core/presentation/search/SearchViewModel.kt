@@ -163,8 +163,12 @@ class SearchViewModel(
                 if (bound != viewer || bound != api.watchViewer() || term.isEmpty()) return@collect
                 val index = raw.indexOfFirst { it.id == id }
                 if (index >= 0) {
+                    val visibleIndex = raw.take(index).withoutHidden(hidden.value).size
                     raw = raw.filterNot { it.id == id }
-                    if (lastFocusedId == id) lastFocusedId = raw.getOrNull(index)?.id ?: raw.lastOrNull()?.id
+                    if (lastFocusedId == id) {
+                        val visible = raw.withoutHidden(hidden.value)
+                        lastFocusedId = visible.getOrNull(visibleIndex)?.id ?: visible.lastOrNull()?.id
+                    }
                     publish()
                 }
                 if (page.value.busy) { request?.cancel(); fetch() }

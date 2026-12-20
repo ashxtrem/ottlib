@@ -1,6 +1,8 @@
 package dev.ottlib.core.presentation
 
 import android.content.Context
+import dev.ottlib.core.data.current
+import dev.ottlib.core.presentation.catalog.CatalogSession
 import dev.ottlib.core.data.AuthTokenStore
 import dev.ottlib.core.data.ConnectionManager
 import dev.ottlib.core.data.DeviceIdentity
@@ -70,7 +72,7 @@ class AppContainer(context: Context, val continueWatching: ContinueWatchingPubli
         .readTimeout(30, TimeUnit.SECONDS)
         .addInterceptor { chain ->
             chain.proceed(chain.request()).also { response ->
-                if (response.code == 403 && response.request.url.encodedPath != "/api/maintenance/status") {
+                if (response.code == 403 && response.request.url.encodedPath !in setOf("/api/maintenance/status", "/api/capabilities")) {
                     canMaintain.value = false
                     refreshMaintenance()
                 }
@@ -82,7 +84,9 @@ class AppContainer(context: Context, val continueWatching: ContinueWatchingPubli
         .build()
 
     val api: OttlibApi = OttlibApi(httpClient, profileTokens::tokenBlocking) { connection.activeServer.value }
-    val progressPublisher = PlaybackProgressPublisher(api, continueWatching)
+    val progressPublisher = PlaybackProgressPublisher(api, continueWatching) { viewer ->
+        catalogSession.value?.takeIf { it.viewer == viewer }?.launchKey
+    }
     val connection = ConnectionManager(ServerStore(context), authTokens, ServerAccess(api::serverInfo, api::authStatus, api::login))
 
     /**
@@ -96,15 +100,37 @@ class AppContainer(context: Context, val continueWatching: ContinueWatchingPubli
         { withContext(Dispatchers.IO) { progressPublisher.clear() } },
     )
 
+    val summaries = dev.ottlib.core.data.SummaryCache(context)
+    val catalogSession = MutableStateFlow<CatalogSession?>(null)
+    val negotiated = MutableStateFlow<WatchViewer?>(null)
+
     private fun playbackOwner(): dev.ottlib.core.presentation.player.PlaybackOwner? {
         val viewer = api.watchViewer() ?: return null
         val scope = RecentSearchScope.of(viewer.origin, profileSession.state.value) ?: return null
-        return dev.ottlib.core.presentation.player.PlaybackOwner(viewer, "${viewer.origin.scheme}://$scope")
+        if (negotiated.value != viewer) return null
+        val identity = catalogSession.value?.takeIf { it.viewer == viewer }?.scope
+        return dev.ottlib.core.presentation.player.PlaybackOwner(viewer, identity ?: "${viewer.origin.scheme}://$scope")
     }
     val playbackPreferences = PlaybackPreferences(context) { playbackOwner()?.scope }
     val recovery = dev.ottlib.core.presentation.player.PlaybackRecovery(
         api, dev.ottlib.core.data.PendingPlaybackStore(context), appScope, ::playbackOwner,
-    )
+    ) { owner, event, saved ->
+        val viewer = owner.viewer
+        if (owner == playbackOwner()) {
+            val publisher = progressPublisher.start(viewer, event.movieId)
+            if (event.complete) {
+                val target = if (catalogSession.value?.capabilities?.supports("queue") == true)
+                    runCatching {
+                        api.catalog.next(viewer, event.movieId, dev.ottlib.core.model.QueueContext("resume"), event.order.generation)
+                    }.getOrNull()?.takeUnless { it.requiresConfirmation || it.gap }?.target?.id
+                else null
+                progressPublisher.completion(publisher, target)
+            } else saved.progress?.let {
+                val movie = api.movie(event.movieId, viewer)
+                if (owner == playbackOwner()) progressPublisher.progress(publisher, movie, event.update.durationMs, it)
+            }
+        }
+    }
 
     val activeViewer: Flow<WatchViewer?> = combine(connection.activeServer, profileSession.state) { _, _ -> api.watchViewer() }
         .distinctUntilChanged()
@@ -115,8 +141,28 @@ class AppContainer(context: Context, val continueWatching: ContinueWatchingPubli
 
     init {
         appScope.launch {
-            combine(connection.activeServer, profileSession.state) { _, _ -> playbackOwner() }
-                .distinctUntilChanged().collectLatest { recovery.reconnect() }
+            combine(connection.activeServer, profileSession.state, permissionRevision) { server, state, _ ->
+                if (RecentSearchScope.of(server, state) == null) null else api.watchViewer()
+            }.collectLatest { viewer ->
+                if (viewer != negotiated.value || viewer == null) {
+                    catalogSession.value = null
+                    negotiated.value = null
+                }
+                if (viewer == null) return@collectLatest
+                val capabilities = try { api.catalog.capabilities(viewer) }
+                catch (error: kotlinx.coroutines.CancellationException) { throw error }
+                catch (error: dev.ottlib.core.network.ApiException) {
+                    if (error.statusCode != 404) return@collectLatest
+                    null
+                } catch (_: Exception) { return@collectLatest }
+                if (viewer != api.watchViewer()) return@collectLatest
+                val profile = profileSession.state.value.current
+                if (capabilities != null && profile != null && capabilities.profileId != profile.id) return@collectLatest
+                catalogSession.value = capabilities?.let { CatalogSession(viewer, it, profile?.hasPin == false &&
+                    it.features.keys.none { feature -> feature in setOf("accessPin", "protectedMedia", "restricted") }) }
+                negotiated.value = viewer
+                recovery.reconnect()
+            }
         }
         appScope.launch {
             combine(activeViewer, permissionRevision) { viewer, revision -> viewer to revision }
@@ -132,7 +178,9 @@ class AppContainer(context: Context, val continueWatching: ContinueWatchingPubli
         }
     }
 
-    val playbackSequence = PlaybackSequence(api)
+    val playbackSequence = PlaybackSequence(api) { viewer ->
+        catalogSession.value?.takeIf { it.viewer == viewer }?.capabilities?.supports("queue") == true
+    }
     val autoPlayStreak = AutoPlayStreak()
     val discovery = ServerDiscovery(context)
     val playerFactory = OttlibPlayerFactory(context, httpClient)

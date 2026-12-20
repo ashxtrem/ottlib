@@ -25,13 +25,14 @@ import dev.ottlib.core.presentation.theme.OttlibColors
 fun PlaybackEnded(next: Movie?, posterUrl: String?, warning: String?, error: String?, autoPlay: AutoPlayState, onRetry: () -> Unit, onCancelAutoPlay: () -> Unit, onPlay: (Long) -> Unit, onDetails: (Long) -> Unit, onClose: () -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) {
         Text("Playback finished", color = OttlibColors.Foreground)
+        if (next == null && warning != null) Text(warning, color = OttlibColors.Muted)
         if (next != null) {
             AsyncImage(posterUrl, contentDescription = null, modifier = Modifier.height(160.dp))
             Text(next.nextLabel(), color = OttlibColors.Muted)
-            Text(next.title, color = OttlibColors.Foreground)
+            Text(listOfNotNull(next.title, next.runtime?.let { "$it min" }).joinToString(" · "), color = OttlibColors.Foreground)
             warning?.let { Text(it, color = OttlibColors.Muted) }
             autoPlay.message(next)?.let { Text(it, color = OttlibColors.Accent) }
-            Button(onClick = { onPlay(next.id) }) { Text(if ((next.resumePositionMs ?: 0) > 0) "Resume next" else "Play next") }
+            Button(enabled = error == null, onClick = { onPlay(next.id) }) { Text(if ((next.resumePositionMs ?: 0) > 0) "Resume next" else "Play next") }
             if (autoPlay is AutoPlayState.Counting) OutlinedButton(onClick = onCancelAutoPlay) { Text("Cancel auto-play") }
             OutlinedButton(onClick = { onDetails(next.id) }) { Text("View details") }
         }

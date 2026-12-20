@@ -30,46 +30,35 @@ class PlaybackSequenceTest {
         server.enqueue(MockResponse().setBody(movie?.let { OttlibJson.encodeToString(Movie.serializer(), it) } ?: "null"))
     }
 
-    @Test fun followsCapturedOrderAndSkipsUnavailableTitles() = runTest {
-        sequence.select(listOf(3, 1, 2))
-        respond(null); respond(movie(1, missing = true)); respond(movie(2))
-        assertEquals(2L, sequence.next(movie(3))?.id)
-        assertEquals("/api/movies/3/next", server.takeRequest().path)
-        assertEquals("/api/movies/1", server.takeRequest().path)
-        assertEquals("/api/movies/2", server.takeRequest().path)
+    @Test fun neverWalksSearchResults() = runTest {
+        assertNull(sequence.next(movie(1)))
+        assertEquals(0, server.requestCount)
     }
 
-    @Test fun neverFallsBackToAnUnrelatedTitleForTheLastEpisode() = runTest {
-        sequence.select(listOf(1, 2))
+    @Test fun legacyEpisodeUsesOnlyServerSuccessor() = runTest {
         respond(null)
         assertNull(sequence.next(movie(1).copy(mediaType = "tv", season = 1, episode = 10)))
-        assertEquals(1, server.requestCount)
-    }
-
-    @Test fun usesShelfOrderWhenSelectedAndClearsItOnAnotherSource() = runTest {
-        sequence.select(listOf(1, 2), shelf = 7)
-        respond(movie(2))
-        assertEquals(2L, sequence.next(movie(1))?.id)
-        assertEquals("/api/movies/1/next?shelfId=7", server.takeRequest().path)
-        sequence.select(emptyList())
-        respond(null)
-        assertNull(sequence.next(movie(1)))
         assertEquals("/api/movies/1/next", server.takeRequest().path)
-        assertNull(sequence.collectionFor(1))
     }
 
-    @Test fun fetchesBeyondTheLoadedLibraryPageWithItsOriginalFiltersAndSort() = runTest {
-        sequence.select(listOf(1), source = MovieQuery(watched = false, genre = "Animation", sort = MovieSort.Added), nextCursor = "cursor")
-        respond(null)
-        server.enqueue(MockResponse().setBody("""{"items":[{"id":2,"title":"Movie 2","year":null,"posterUrl":null,"resolution":null,"hdrFormat":null,"watched":false,"resumePositionMs":null,"durationMs":null,"missing":false,"metadataStatus":"matched","shelves":[]}],"nextCursor":null,"total":2}"""))
-        respond(movie(2))
-        assertEquals(2L, sequence.next(movie(1))?.id)
-        server.takeRequest()
-        val page = server.takeRequest().requestUrl!!
-        assertEquals("false", page.queryParameter("watched"))
-        assertEquals("Animation", page.queryParameter("genre"))
-        assertEquals("added", page.queryParameter("sort"))
-        assertEquals("cursor", page.queryParameter("cursor"))
+    @Test fun explicitOrderCannotCarryAcrossServersOrBeConsumedTwice() {
+        var base = server.url("/")
+        val queue = PlaybackSequence(OttlibApi(OkHttpClient()) { base })
+        queue.choose(1, dev.ottlib.core.model.QueueContext("orderedShelf", 7))
+        base = base.newBuilder().host("example.org").build()
+        assertNull(queue.take(1))
+        queue.choose(1, dev.ottlib.core.model.QueueContext("series"))
+        assertEquals("series", queue.take(1)?.context?.intent)
+        assertNull(queue.take(1))
+    }
+
+    @Test fun uncertainOrUnavailableSuccessorsNeverAutoPlay() {
+        val result = dev.ottlib.core.model.NextDecision(movie(2), "series", false, false, true)
+        assertEquals(true, result.mayAdvance())
+        assertEquals(false, result.copy(requiresConfirmation = true).mayAdvance())
+        assertEquals(false, result.copy(gap = true).mayAdvance())
+        assertEquals(false, result.copy(target = movie(2, true)).mayAdvance())
+        assertEquals(false, result.copy(autoplay = false).mayAdvance())
     }
 
     @Test fun identifiesEpisodeGapsWithoutWarningForNormalSeasonTransitions() {

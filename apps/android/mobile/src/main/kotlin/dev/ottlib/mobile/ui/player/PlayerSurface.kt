@@ -55,7 +55,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.ottlib.mobile.MainActivity
 import kotlinx.coroutines.delay
 
-private enum class Panel { Tracks, Picture, Subtitles, Credits }
+private enum class Panel { Tracks, Picture, Subtitles, Credits, Episodes }
 
 /**
  * The video with touch controls. Flat, the controls float over the video and fade while it plays; half-folded
@@ -83,6 +83,7 @@ fun PlayerSurface(
     onSkipCredits: () -> Unit,
     /** A preview frame URL near a position, on direct play and "Play via server" alike; null when the source offers none, where scrubbing moves the video. */
     framePreview: (Long) -> String?,
+    episodes: (@Composable (() -> Unit) -> Unit)? = null,
     /** Drawn over the video until its first frame renders (null after); it follows the video in picture-in-picture and tabletop. */
     startCover: StartCover?,
 ) {
@@ -251,7 +252,10 @@ fun PlayerSurface(
             }
         }
         when (panel) {
-            Panel.Tracks -> TrackPanel(player, onFindSubtitles = { onFindSubtitles(); panel = Panel.Subtitles },
+            Panel.Episodes -> PlayerPanel("Episodes", { panel = null }) {
+                item { episodes?.invoke { panel = null } }
+            }
+            Panel.Tracks -> TrackPanel(player, onEpisodes = if (episodes != null) ({ panel = Panel.Episodes }) else null, onFindSubtitles = { onFindSubtitles(); panel = Panel.Subtitles },
                 creditsSummary = creditsSummary(creditsState.credits), onCredits = { panel = Panel.Credits }, onDismiss = { panel = null })
             Panel.Credits -> CreditsPanel(creditsState, { player.currentPosition }, onMark = { credits.mark(player.currentPosition) },
                 onClearMark = credits::clearMark, onAutoSkip = credits::chooseAutoSkip, onDismiss = { panel = null })
