@@ -91,7 +91,7 @@ fun CatalogViewModel.discoveryActions(nav: CatalogNavigation): List<CatalogActio
     if (!session.restricted) add(CatalogAction("All files", live, nav.files))
     for (filter in filters) {
         option("Apply · ${filter.name}", options.copy(rules = filter.rules, filterId = filter.id))
-        add(CatalogAction("Delete filter · ${filter.name}", live) { remove(filter.id) })
+        add(CatalogAction("Delete filter · ${filter.name}", live) { this@discoveryActions.remove(filter.id) })
     }
 }
 
