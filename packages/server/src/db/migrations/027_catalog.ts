@@ -1,18 +1,23 @@
 import Database from 'better-sqlite3';
-import { randomUUID, createHash } from 'node:crypto';
+import { randomBytes, randomUUID, createHash } from 'node:crypto';
 import { hostname } from 'node:os';
 import { resolve } from 'node:path';
 
+// Both callers hold a transaction. Older backups can predate any of these tables.
+// Pairings and scoped media grants live only in memory and start empty on boot.
 function invalidate(db: Database.Database) {
-  db.prepare('UPDATE installation_state SET epoch=?').run(randomUUID());
-  db.exec('DELETE FROM playback_generations');
+  const table = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?");
+  if (table.get('installation_state')) db.prepare('UPDATE installation_state SET epoch=?').run(randomUUID());
+  if (table.get('playback_generations')) db.exec('DELETE FROM playback_generations');
+  if (table.get('profile_sessions')) db.exec('DELETE FROM profile_sessions');
+  if (table.get('auth_sessions')) db.exec('DELETE FROM auth_sessions');
+  if (table.get('access_pin')) db.prepare('UPDATE access_pin SET stream_secret=?').run(randomBytes(32).toString('hex'));
 }
 
 export function rotateEpoch(path: string) {
   const db = new Database(path, { fileMustExist: true });
   try {
-    if (db.prepare("SELECT 1 FROM sqlite_master WHERE name='installation_state'").get()) db.transaction(() => invalidate(db))();
-    else if (db.prepare("SELECT 1 FROM sqlite_master WHERE name='playback_generations'").get()) db.exec('DELETE FROM playback_generations');
+    db.transaction(() => invalidate(db))();
   } finally { db.close(); }
 }
 
