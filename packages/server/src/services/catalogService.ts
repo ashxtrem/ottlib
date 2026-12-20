@@ -29,13 +29,20 @@ export class CatalogService {
     private readonly projection:CatalogProjection, private readonly preferences:ProfilePreferenceRepository,
     private readonly list:ProfileListRepository,private readonly filters:SavedFilterRepository,
     private readonly feed:CatalogFeed,private readonly progress:PlaybackProgressService, private readonly enabled=true,private readonly editions=false,
-    private readonly allowed:(profileId:number,movieId:number)=>boolean = ()=>true) {}
+    private readonly allowed:(profileId:number,movieId:number)=>boolean = ()=>true,
+    private readonly household?:(profileId:number)=>{epoch:number;features:Record<string,number>}) {}
 
   capabilities({profileId,localOnly,canMaintain}:CatalogScope):Capabilities {
     const {installationId,dataEpoch,revision,personal,shelves}=this.installation.state(profileId);
-    const permissions={localOnly,canMaintain};
-    const policyRevision=digest([profileId,permissions]);
-    return {installationId,dataEpoch,profileId,permissions,policyRevision,features:{...(this.enabled?catalogFeatures:{queue:1}),...(this.editions?{editions:1}:{})},
+    const extra=this.household?.(profileId);
+    const permissions={localOnly,canMaintain:canMaintain && !extra?.features.restricted};
+    const policyRevision=digest([profileId,permissions,extra?.epoch]);
+    const features:Record<string,number>={...extra?.features,...(this.enabled?catalogFeatures:{queue:1}),...(this.editions?{editions:1}:{})};
+    if (features.restricted) {
+      delete features.filters;
+      delete features.markerAnalysis;
+    }
+    return {installationId,dataEpoch,profileId,permissions,policyRevision,features,
       catalogueRevision:digest([installationId,dataEpoch,policyRevision,revision,personal,shelves])};
   }
   private revision(scope:CatalogScope) { return this.capabilities(scope).catalogueRevision; }
@@ -68,7 +75,8 @@ export class CatalogService {
       return cached.groups;
     }
     const files=this.files.files(scope.profileId).filter(f=>this.allowed(scope.profileId,f.id));
-    const groups=[...groupFiles(files,f=>f.titleId).values()].map(entries=>summarize(entries,scope.canMaintain));
+    const maintain=this.capabilities(scope).permissions.canMaintain;
+    const groups=[...groupFiles(files,f=>f.titleId).values()].map(entries=>summarize(entries,maintain));
     if (this.cached.size>=4) this.cached.delete(this.cached.keys().next().value!);
     this.cached.set(key,{revision,personal,groups});
     return groups;
@@ -138,6 +146,13 @@ export class CatalogService {
     if (term) page.items=page.items.map(item=>({...item,reason:item.reason ?? (normalize(item.title)===term?'Exact title':query.group ?? 'Metadata match')}));
     return page;
   }
+  resolveFile(scope:CatalogScope,id:number) {
+    for (const group of this.groups(scope)) {
+      const file=group.files.find(f=>f.id===id);
+      if (file) return {titleId:file.titleId,seasonId:file.season===null ? null : seasonKey(file)};
+    }
+    throw missing();
+  }
   detail(scope:CatalogScope,key:string,series=false):TitleDetail {
     const {files,item,selected}=this.group(scope,key);
     if (series && item.kind!=='series') throw missing();
@@ -188,7 +203,8 @@ export class CatalogService {
     const key=this.revision(scope);
     const rows=this.feeds.get(key);
     if (rows) return rows;
-    const result=this.feed.rows(this.groups(scope),this.prefs(scope),this.saved(scope));
+    const restricted=this.capabilities(scope).features.restricted===1;
+    const result=this.feed.rows(this.groups(scope),this.prefs(scope),restricted?[]:this.saved(scope),restricted);
     if (this.feeds.size>=3) this.feeds.delete(this.feeds.keys().next().value!);
     this.feeds.set(key,result);
     return result;

@@ -43,6 +43,10 @@ export class ChapterReader {
     return pickCreditsStartMs(parseChapters(await this.run(filePath)), durationMs);
   }
 
+  async spans(filePath:string) {
+    return parseChapters(await this.run(filePath));
+  }
+
   private run(filePath: string): Promise<string> {
     return new Promise((resolve, reject) => {
       const child = spawn(this.command, ['-v', 'error', '-show_chapters', '-of', 'json', filePath], { windowsHide: true });

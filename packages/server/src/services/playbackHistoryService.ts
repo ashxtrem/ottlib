@@ -1,3 +1,6 @@
+import type { History, historyQuerySchema } from '@ottlib/shared/household';
+import type { z } from 'zod';
+import { ProfileError } from './profileError.js';
 import type { PlayMethod } from '@ottlib/shared';
 import type { PlaybackHistoryRepository } from '../repositories/playbackHistoryRepository.js';
 import type { PlaybackProgressRepository } from '../repositories/playbackProgressRepository.js';
@@ -17,7 +20,30 @@ export interface ProgressSaved {
 
 /** Play history per profile: a row per play, finished by the progress saves that follow it. */
 export class PlaybackHistoryService {
-  public constructor(private readonly history: PlaybackHistoryRepository, private readonly progress: PlaybackProgressRepository, private readonly now: () => Date = () => new Date()) {}
+  public constructor(private readonly history: PlaybackHistoryRepository, private readonly progress: PlaybackProgressRepository, private readonly now: () => Date = () => new Date(),private readonly trackGeneration=false) {}
+
+  recent(profile:number,query:z.infer<typeof historyQuerySchema>,allowed:(p:number,id:number)=>boolean):History {
+    const from=new Date(query.fromMs ?? 0).toISOString();
+    const to=query.toMs===undefined ? 'Z' : new Date(query.toMs).toISOString();
+    const result:History={items:[],total:0,viewedMs:0,completed:0,handoffs:0};
+    for (const row of this.history.recent(profile,from,to)) {
+      if (!allowed(profile,row.movieId)) continue;
+      const completed=row.method==='android_app' && Boolean(row.completed);
+      if (result.total>=query.offset && result.items.length<query.limit) result.items.push({...row,completed});
+      result.total++;
+      result.viewedMs+=row.viewedMs;
+      if (completed) result.completed++;
+      if (row.method!=='android_app') result.handoffs++;
+    }
+    return result;
+  }
+
+  clear(profile:number) { this.history.clear(profile); }
+
+  report(viewer:Viewer,movie:number,generation:string,playedMs:number) {
+    if (!this.history.activity(viewer.profileId,movie,generation,playedMs,viewer.deviceId))
+      throw new ProfileError(409,'Stale generation or invalid playing time.');
+  }
 
   /** Records a play handed off to a player; it starts from `positionMs`, else the profile's resume point. */
   public start(viewer: Viewer, movieId: number, method: PlayMethod, positionMs?: number): number {
@@ -30,8 +56,14 @@ export class PlaybackHistoryService {
    * not yet watched to the end (a play earlier saves already finished). Without one, the save opens an `android_app` play,
    * since the Android app reports progress but does not announce plays yet.
    */
-  public progressSaved(viewer: Viewer, movieId: number, saved: ProgressSaved): void {
+  public progressSaved(viewer: Viewer, movieId: number, saved: ProgressSaved,generation?:string): void {
     const now = this.now();
+    if (this.trackGeneration && generation) {
+      const id=this.history.generation({profileId:viewer.profileId,movieId,deviceId:viewer.deviceId,
+        method:'android_app',startPositionMs:saved.resumedFromMs},generation);
+      this.history.finish(id,{endPositionMs:saved.positionMs ?? saved.resumedFromMs,endedAt:now.toISOString(),completed:saved.completed});
+      return;
+    }
     const since = new Date(now.getTime() - sessionWindowMs).toISOString();
     const play = this.history.latestOpen(viewer.profileId, movieId, since) ?? this.history.latestIncomplete(viewer.profileId, movieId, since);
     const id = play?.id ?? this.history.start({ profileId: viewer.profileId, movieId, deviceId: viewer.deviceId, method: 'android_app', startPositionMs: saved.resumedFromMs });

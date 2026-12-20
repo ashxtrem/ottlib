@@ -1,3 +1,4 @@
+import type { HistoryItem } from '@ottlib/shared/household';
 import type Database from 'better-sqlite3';
 import type { PlayMethod } from '@ottlib/shared';
 
@@ -14,6 +15,45 @@ export interface FinishPlayback { endPositionMs: number; endedAt: string; comple
 /** One row per playback session a profile starts; finished when the player reports back. */
 export class PlaybackHistoryRepository {
   public constructor(private readonly db: Database.Database) {}
+
+  recent(profile:number,from:string,to:string) {
+    return this.db.prepare(`SELECT movie_id AS movieId,coalesce(title_override,metadata_title,parsed_title) AS title,
+        started_at AS startedAt,completed,viewed_ms AS viewedMs,method
+      FROM playback_history h JOIN movies m ON m.id=h.movie_id
+      WHERE profile_id=? AND displaced_origin IS NULL AND started_at>=? AND started_at<?
+        AND (ended_at IS NOT NULL OR viewed_ms>0 OR method<>'android_app')
+      ORDER BY started_at DESC,h.id DESC`).iterate(profile,from,to) as IterableIterator<Omit<HistoryItem,'completed'> & {completed:number}>;
+  }
+
+  clear(profile:number) {
+    this.db.transaction(()=>{
+      // Retain the cumulative time watermark, so a duplicate heartbeat cannot restore cleared minutes.
+      this.db.prepare(`UPDATE playback_generations SET cleared_ms=cleared_ms+coalesce((
+        SELECT viewed_ms FROM playback_history h WHERE h.generation=playback_generations.generation),0)
+        WHERE profile_id=?`).run(profile);
+      this.db.prepare('DELETE FROM playback_history WHERE profile_id=?').run(profile);
+    })();
+  }
+
+  generation(input:StartPlayback, generation:string) {
+    const existing=this.db.prepare('SELECT id FROM playback_history WHERE generation=? AND displaced_origin IS NULL').pluck().get(generation);
+    if (existing) return Number(existing);
+    const id=this.start(input);
+    this.db.prepare('UPDATE playback_history SET generation=? WHERE id=?').run(generation,id);
+    return id;
+  }
+
+  activity(profile:number,movie:number,generation:string,playedMs:number,deviceId:string|null) {
+    const active=this.db.prepare(`SELECT activated_ms,cleared_ms FROM playback_generations
+      WHERE profile_id=? AND movie_id=? AND generation=?`).get(profile,movie,generation) as
+      {activated_ms:number|null;cleared_ms:number}|undefined;
+    if (!active?.activated_ms) return false;
+    if (playedMs>Date.now()-active.activated_ms+1000) return false;
+    if (playedMs<=active.cleared_ms) return true;
+    const id=this.generation({profileId:profile,movieId:movie,deviceId,startPositionMs:0,method:'android_app'},generation);
+    this.db.prepare('UPDATE playback_history SET viewed_ms=max(viewed_ms,?) WHERE id=?').run(playedMs-active.cleared_ms,id);
+    return true;
+  }
 
   public start(input: StartPlayback): number {
     const result = this.db.prepare(`INSERT INTO playback_history (profile_id, movie_id, device_id, method, started_at, start_position_ms)
@@ -48,7 +88,7 @@ export class PlaybackHistoryRepository {
   private latestWhere(condition: 'ended_at IS NULL' | 'completed = 0', profileId: number, movieId: number, sinceIso: string): PlaybackHistoryEntry | null {
     const row = this.db.prepare(`SELECT id, profile_id AS profileId, movie_id AS movieId, device_id AS deviceId, method, started_at AS startedAt, ended_at AS endedAt,
         start_position_ms AS startPositionMs, end_position_ms AS endPositionMs, completed
-      FROM playback_history WHERE displaced_origin IS NULL AND profile_id = ? AND movie_id = ? AND ${condition} AND started_at >= ?
+      FROM playback_history WHERE displaced_origin IS NULL AND profile_id = ? AND movie_id = ? AND generation IS NULL AND ${condition} AND started_at >= ?
       ORDER BY started_at DESC, id DESC LIMIT 1`).get(profileId, movieId, sinceIso) as HistoryRow | undefined;
     return row ? { ...row, completed: row.completed === 1 } : null;
   }

@@ -109,7 +109,7 @@ export class PlaybackProgressService {
     if (this.reachedWatchedThreshold(update)) {
       // Crossing the threshold records completion once without closing an ordered session to later seeks.
       this.completeTitle(movieId, viewer, update.shelfId, !watchedRecorded, context);
-      if (!watchedRecorded) this.history?.progressSaved(viewer, movieId, { positionMs, completed: true, resumedFromMs });
+      if (!watchedRecorded) this.history?.progressSaved(viewer, movieId, { positionMs, completed: true, resumedFromMs },update.order?.generation);
       return { resumePositionMs: null, watched: true };
     }
     if (positionMs < playbackProgressRules.minimumPositionMs) {
@@ -120,7 +120,7 @@ export class PlaybackProgressService {
     }
     else this.progress.set(movieId, profileId, deviceId, positionMs, update.durationMs, context ? this.shelf(movieId,profileId,context) : this.nextPlayback?.collectionId(movieId, profileId, update.shelfId));
     if (context) this.progress.saveContext(movieId,profileId,context,this.shelf(movieId,profileId,context));
-    if (!watchedRecorded) this.history?.progressSaved(viewer, movieId, { positionMs, completed: false, resumedFromMs });
+    if (!watchedRecorded) this.history?.progressSaved(viewer, movieId, { positionMs, completed: false, resumedFromMs },update.order?.generation);
     return this.result(movieId, profileId);
   }
 
@@ -154,7 +154,7 @@ export class PlaybackProgressService {
       }
       const resumedFromMs = this.progress.get(movieId, viewer.profileId)?.positionMs ?? 0;
       this.completeTitle(movieId, viewer, shelfId, !watchedRecorded, order ? this.generations?.context(movieId, viewer.profileId) : undefined);
-      if (!watchedRecorded) this.history?.progressSaved(viewer, movieId, { positionMs: null, completed: true, resumedFromMs });
+      if (!watchedRecorded) this.history?.progressSaved(viewer, movieId, { positionMs: null, completed: true, resumedFromMs },order?.generation);
       this.catalog?.mirror(movieId,viewer.profileId);
       return true;
     });

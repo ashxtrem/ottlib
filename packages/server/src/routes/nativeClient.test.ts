@@ -1,3 +1,4 @@
+import * as household from '@ottlib/shared/household';
 import * as catalog from '@ottlib/shared/catalog';
 import { fileIdentity, fileMtimeMs } from '../services/scanner/fileIdentity.js';
 import { lstatSync } from 'node:fs';
@@ -59,6 +60,7 @@ function stable(value: unknown, media: string): unknown {
   return JSON.parse(JSON.stringify(value, (key, field) => {
     if (['catalogueRevision','policyRevision','revision'].includes(key) && typeof field==='string') return 'revision';
     if (key==='id' && typeof field==='string' && field.startsWith('filter-')) return 'filter-example';
+    if (key==='titleId') return '00000000-0000-4000-8000-000000000001';
     if (key==='expiresAtMs') return 1800000000000;
     if (['key','seriesId','editionId','installationId','dataEpoch','id'].includes(key) && typeof field==='string') {
       return field.replace(/^[0-9a-f-]{32,36}/,'00000000-0000-4000-8000-000000000001');
@@ -82,6 +84,38 @@ afterEach(() => {
 });
 
 describe('native client endpoints', () => {
+  it('publishes opt-in household fixtures',async()=>{
+    for (const flag of ['KIDS','HISTORY','PAIRING','MARKERS']) vi.stubEnv('OTTLIB_'+flag,'1');
+    const {app,db,media}=fixture();
+    try {
+      const call=async(method:'GET'|'PUT'|'POST',path:string,token?:string,payload?:Record<string,unknown>)=>{
+        const response=await app.inject({method,url:'/api/'+path,headers:token?{[PROFILE_SESSION_HEADER]:token}:{},payload});
+        expect(response.statusCode,path).toBeLessThan(300);
+        return response.json();
+      };
+      const tv=(await call('POST','profiles/1/select')).token;
+      const phone=(await call('POST','profiles/1/select')).token;
+      await call('POST','movies/1/plays',tv,{method:'intent'});
+      await snapshot('history',household.historySchema.parse(await call('GET','profiles/current/history',tv)),media);
+      const ranges={markers:[{kind:'intro',startMs:3000,endMs:60000}]};
+      await snapshot('markers',household.markersSchema.parse(await call('PUT','movies/1/markers',tv,ranges)),media);
+      const invitation=household.invitationSchema.parse(await call('POST','pairings',tv,{tvName:'Living room'}));
+      await snapshot('pairing',{...invitation,code:'a'.repeat(32)},media);
+      const grant=await call('POST','pairings/confirm',phone,{...invitation,deviceName:'Phone'});
+      await snapshot('remote-devices',household.remoteDevicesSchema.parse(await call('GET','remote-sessions',tv)),media);
+      const sent=await app.inject({method:'POST',url:'/api/remote-sessions/'+grant.id+'/commands',
+        headers:{[PROFILE_SESSION_HEADER]:phone},payload:{action:'pause'}});
+      expect(sent.statusCode).toBe(204);
+      await snapshot('remote-commands',household.remoteCommandsSchema.parse(await call('GET','remote-sessions/commands',tv)),media);
+      await call('PUT','profiles/1/pin',tv,{pin:'1245'});
+      await call('POST','profiles',tv,{name:'Junior',color:'#e50914'});
+      const rule=await call('PUT','profiles/2/policy',tv,{ceiling:12,allowUnrated:false,allow:[1],deny:[]});
+      await snapshot('policy',household.policySchema.parse(rule),media);
+      const access=household.mediaGrantSchema.parse(await call('POST','movies/1/media-grant',tv));
+      await snapshot('media-grant',{...access,grant:'b'.repeat(32)},media);
+    } finally {vi.unstubAllEnvs();await app.close();db.close();}
+  });
+
   it('publishes scoped catalogue, personal data and maintenance fixtures',async()=>{
     const {app,db,media}=fixture();
     try {
@@ -90,6 +124,7 @@ describe('native client endpoints', () => {
       await snapshot('maintenance-status',await read('maintenance/status'),media);
       const page=catalog.browsePageSchema.parse(await read('catalog?kind=movie'));
       await snapshot('catalog',page,media);
+      await snapshot('catalog-file',catalog.catalogFileSchema.parse(await read('catalog/file/1')),media);
       const key=page.items[0].key;
       await snapshot('title-detail',catalog.titleDetailSchema.parse(await read('titles/'+key)),media);
       const added=await app.inject({method:'PUT',url:'/api/profiles/current/list/'+key,headers});

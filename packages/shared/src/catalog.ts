@@ -12,11 +12,15 @@ export const capabilitiesSchema = z.object({
 export const intentSchema = z.enum(['single','series','collection','orderedShelf','resume']);
 export const queueQuerySchema = z.object({ intent: intentSchema.optional(), shelfId: id.optional() })
   .refine(x => x.intent !== 'orderedShelf' || x.shelfId !== undefined);
+export const catalogFileSchema = z.object({titleId:key,seasonId:key.nullable()});
+export type CatalogFile = z.infer<typeof catalogFileSchema>;
 export const nextDecisionSchema = z.object({
+  intent:intentSchema, shelfId:num.nullable(),
   target: movieSchema.nullable(), reason: key, gap: z.boolean(), requiresConfirmation: z.boolean(), autoplay: z.boolean()
 });
 export const browseItemSchema = z.object({
   key, kind: z.enum(['movie','series','episode','unresolved']), title: z.string(), year: num.nullable(),
+  showKey:z.string().nullable(), selectedSeason:num.nullable(), selectedEpisode:num.nullable(),
   seriesId: key.nullable(), season: num.nullable(), episode: num.nullable(), provenance: z.enum(['provider','filename','unknown']),
   posterUrl: z.string().nullable(), backdropUrl: z.string().nullable(), artwork: z.record(z.string()),
   overview: z.string().nullable(), genres: z.array(z.string()), rating: z.number().nullable(),

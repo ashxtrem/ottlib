@@ -13,7 +13,7 @@ import { WatchStateRepository } from '../repositories/watchStateRepository.js';
 /** Episode order comes from metadata; movie collection order comes from an explicitly selected shelf. */
 export class NextPlaybackService {
   public constructor(private readonly movies: MovieRepository, private readonly shelves: ShelfMovieRepository, private readonly progress: PlaybackProgressRepository, private readonly watches: WatchStateRepository, private readonly preferences?: ProfilePreferenceRepository,
-    private readonly catalog?:CatalogRepository,private readonly projection?:CatalogProjection) {}
+    private readonly catalog?:CatalogRepository,private readonly projection?:CatalogProjection,private readonly restricted:(id:number)=>boolean=()=>false) {}
 
   async prepare() { await this.projection?.drain(); }
 
@@ -22,6 +22,7 @@ export class NextPlaybackService {
   }
 
   public capture(id: number, profile: number, intent: QueueIntent, shelfId?: number): QueueContext {
+    if (this.restricted(profile)) return {intent:'single'};
     if (intent==='resume') {
       const persisted=this.progress.context(id,profile);
       if (!persisted) return {intent:'single'};
@@ -40,7 +41,9 @@ export class NextPlaybackService {
   }
 
   public decide(id: number, profile: number, context: QueueContext): NextDecision {
-    const none: NextDecision = { target: null, gap: false, autoplay: false, requiresConfirmation: false, reason: context.intent };
+    const effective={intent:context.intent,shelfId:context.intent==='orderedShelf' ? context.shelfId ?? null : null};
+    const none: NextDecision = { ...effective,target: null, gap: false, autoplay: false, requiresConfirmation: false, reason: context.intent };
+    if (this.restricted(profile)) return none;
     const current = this.movies.get(id,profile);
     if (!current || current.missing || context.intent === 'single') return none;
     let target: Movie|null = null;
@@ -83,16 +86,18 @@ export class NextPlaybackService {
     const requiresConfirmation = changed || gap || uncertain || Boolean(target && (target.watched || context.intent === 'collection'));
     const prefs = this.preferences?.get(profile);
     const enabled = context.intent === 'series' ? prefs?.autoplaySeries : prefs?.autoplayShelf;
-    return { target, gap, requiresConfirmation, reason: changed ? 'changed' : gap ? 'gap' : uncertain ? 'edition' : context.intent,
+    return { ...effective,target, gap, requiresConfirmation, reason: changed ? 'changed' : gap ? 'gap' : uncertain ? 'edition' : context.intent,
       autoplay: Boolean(target && !requiresConfirmation && enabled !== false) };
   }
 
   public collectionId(id: number, profileId: number, selected?: number): number | undefined {
+    if (this.restricted(profileId)) return undefined;
     const shelf = selected ?? this.progress.get(id, profileId)?.shelfId ?? this.watches.collectionId(id, profileId);
     return shelf !== undefined && this.shelves.listMovieIds(shelf).includes(id) ? shelf : undefined;
   }
 
   public next(id: number, profileId: number, shelfId?: number): Movie | null {
+    if (this.restricted(profileId)) return null;
     const current = this.movies.get(id, profileId);
     if (!current) return null;
     if (current.mediaType === 'tv') {
