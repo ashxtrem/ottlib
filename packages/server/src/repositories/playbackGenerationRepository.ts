@@ -1,6 +1,15 @@
 import type Database from 'better-sqlite3';
 import type { PlaybackOrder } from '@ottlib/shared';
 
+import type { QueueIntent } from '@ottlib/shared/catalog';
+
+export interface QueueContext {
+  intent: QueueIntent;
+  shelfId?: number;
+  revision?: string;
+  targetId?: number | null;
+  targetEdition?:string;
+}
 interface Generation {
   generation: string;
   sequence: number;
@@ -11,10 +20,15 @@ interface Generation {
 export class PlaybackGenerationRepository {
   public constructor(private readonly db: Database.Database) {}
 
-  public start(movieId: number, profileId: number, generation: string): void {
-    this.db.prepare(`INSERT INTO playback_generations (movie_id, profile_id, generation) VALUES (?, ?, ?)
-      ON CONFLICT(movie_id, profile_id) DO UPDATE SET generation = excluded.generation, sequence = 0, completed = 0, watched_recorded = 0`)
-      .run(movieId, profileId, generation);
+  public start(movieId: number, profileId: number, generation: string, context?: QueueContext): void {
+    this.db.prepare(`INSERT INTO playback_generations (movie_id, profile_id, generation, queue_context) VALUES (?, ?, ?, ?)
+      ON CONFLICT(movie_id, profile_id) DO UPDATE SET generation = excluded.generation, queue_context=excluded.queue_context, sequence = 0, completed = 0, watched_recorded = 0`)
+      .run(movieId, profileId, generation, context ? JSON.stringify(context) : null);
+  }
+
+  public context(movieId: number, profileId: number): QueueContext | undefined {
+    const value = this.db.prepare('SELECT queue_context FROM playback_generations WHERE movie_id=? AND profile_id=?').pluck().get(movieId,profileId);
+    return typeof value === 'string' ? JSON.parse(value) : undefined;
   }
 
   public get(movieId: number, profileId: number): Generation | undefined {

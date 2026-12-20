@@ -1,3 +1,4 @@
+import { queueQuerySchema } from '@ottlib/shared/catalog';
 import type { FastifyInstance } from 'fastify';
 import { playLocalRequestSchema, playbackRequestSchema } from '@ottlib/shared';
 import { MovieUnavailableError, PlaybackService } from '../services/playbackService.js';
@@ -32,7 +33,8 @@ export function registerPlaybackRoutes(app: FastifyInstance, playback: PlaybackS
       const load = () => playback.source(id, profileId, parsed?.data, typeof device === 'string' ? device : undefined);
       if (query.startProgress !== '1' || !progress) return await load();
       reply.header('Cache-Control', 'no-store');
-      const { source, generation } = await progress.start(id, profileId, load);
+      const { intent, shelfId } = queueQuerySchema.parse(query);
+      const { source, generation } = await progress.start(id, profileId, load, intent, shelfId);
       return { ...source, progressGeneration: generation };
     } catch (error) {
       if (error instanceof SessionBusyError) return reply.code(503).send({ error: error.code, message: error.message });

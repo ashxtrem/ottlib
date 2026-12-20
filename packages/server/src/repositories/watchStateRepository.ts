@@ -20,7 +20,7 @@ export class WatchStateRepository {
     return row?.shelf_id ?? undefined;
   }
 
-  public setCollection(movieId: number, profileId: number, shelfId: number): void {
+  public setCollection(movieId: number, profileId: number, shelfId: number|null): void {
     this.db.prepare('UPDATE movie_watch_state SET shelf_id = ? WHERE movie_id = ? AND profile_id = ?').run(shelfId, movieId, profileId);
   }
 }

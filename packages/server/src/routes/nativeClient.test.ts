@@ -1,3 +1,6 @@
+import * as catalog from '@ottlib/shared/catalog';
+import { fileIdentity, fileMtimeMs } from '../services/scanner/fileIdentity.js';
+import { lstatSync } from 'node:fs';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -54,6 +57,12 @@ function fixture(overrides: AppOverrides = {}) {
 /** Replace values that vary per run (timestamps, temp paths, host details) so fixtures are stable. */
 function stable(value: unknown, media: string): unknown {
   return JSON.parse(JSON.stringify(value, (key, field) => {
+    if (['catalogueRevision','policyRevision','revision'].includes(key) && typeof field==='string') return 'revision';
+    if (key==='id' && typeof field==='string' && field.startsWith('filter-')) return 'filter-example';
+    if (key==='expiresAtMs') return 1800000000000;
+    if (['key','seriesId','editionId','installationId','dataEpoch','id'].includes(key) && typeof field==='string') {
+      return field.replace(/^[0-9a-f-]{32,36}/,'00000000-0000-4000-8000-000000000001');
+    }
     if (['addedAt', 'createdAt', 'updatedAt'].includes(key)) return '2026-01-01T00:00:00.000Z';
     if (key === 'token' && typeof field === 'string') return 'session-token';
     if (key === 'progressGeneration' && typeof field === 'string') return 'f4531855-5e2f-4272-92e9-45a3160c0425';
@@ -73,6 +82,41 @@ afterEach(() => {
 });
 
 describe('native client endpoints', () => {
+  it('publishes scoped catalogue, personal data and maintenance fixtures',async()=>{
+    const {app,db,media}=fixture();
+    try {
+      const read=async(url:string)=>(await app.inject({url:'/api/'+url,headers})).json();
+      await snapshot('capabilities',catalog.capabilitiesSchema.parse(await read('capabilities')),media);
+      await snapshot('maintenance-status',await read('maintenance/status'),media);
+      const page=catalog.browsePageSchema.parse(await read('catalog?kind=movie'));
+      await snapshot('catalog',page,media);
+      const key=page.items[0].key;
+      await snapshot('title-detail',catalog.titleDetailSchema.parse(await read('titles/'+key)),media);
+      const added=await app.inject({method:'PUT',url:'/api/profiles/current/list/'+key,headers});
+      await snapshot('membership',catalog.membershipSchema.parse(added.json()),media);
+      await snapshot('preferences',catalog.preferencesSchema.parse(await read('profiles/current/preferences')),media);
+      await app.inject({method:'POST',url:'/api/profiles/current/filters',headers,payload:{name:'Drama',rules:{genre:'Drama'}}});
+      const filters=catalog.savedFilterSchema.array().parse(await read('profiles/current/filters'));
+      await snapshot('filters',filters,media);
+      await snapshot('home',catalog.homeSchema.parse(await read('home')),media);
+
+      const movies=new MovieRepository(db);
+      const path=join(media,'Second.mkv');
+      writeFileSync(path,'x'.repeat(1000));
+      const details=lstatSync(path,{bigint:true});
+      movies.upsertScanned({folderId:1,path,filename:'Second.mkv',title:'Arrival',year:2016,size:1000,
+        mtimeMs:fileMtimeMs(details),fileIdentity:fileIdentity(details),seenAt:'2026-01-01T00:00:00.000Z'});
+      movies.applyMetadata(3,{source:'tmdb',providerId:'329865',mediaType:'movie',title:'Arrival',year:2016,overview:null,
+        posterFile:null,backdropFile:null,genres:[],cast:[],rating:null,runtime:116,imdbId:'tt2543164'});
+      const first=lstatSync(join(media,'Arrival.2016.2160p.mkv'),{bigint:true});
+      db.prepare('UPDATE movies SET mtime_ms=?,file_identity=? WHERE id=1').run(fileMtimeMs(first),fileIdentity(first));
+      await snapshot('duplicate-comparison',await read('movies/1/duplicates?comparison=details'),media);
+      const removed=await app.inject({method:'DELETE',url:'/api/movies/3/file?comparison=details',headers,payload:{confirmed:true}});
+      expect(removed.statusCode).toBe(200);
+      await snapshot('delete-copy',removed.json(),media);
+    } finally {await app.close();db.close();}
+  });
+
   it('searches and applies a single episode match while preserving personal state', async () => {
     const { app, db, media } = fixture();
     const candidate = { id: '42', title: 'Example Show', year: 2024, score: 0.9, mediaType: 'tv' as const, season: 3, episode: 7 };
@@ -192,6 +236,16 @@ describe('native client endpoints', () => {
       const next = await app.inject({ method: 'GET', url: '/api/movies/3/next', headers });
       expect(next.statusCode).toBe(200);
       await snapshot('next-episode', movieSchema.parse(next.json()), media);
+      const read=async(url:string)=>(await app.inject({url:'/api/'+url,headers})).json();
+      await snapshot('next-decision',catalog.nextDecisionSchema.parse(await read('movies/3/next?decision=details&intent=series')),media);
+      const show=catalog.browsePageSchema.parse(await read('catalog?kind=series')).items[0];
+      const detail=catalog.titleDetailSchema.parse(await read('series/'+show.key));
+      await snapshot('series-detail',detail,media);
+      const season=detail.seasons[0];
+      await snapshot('season',catalog.browsePageSchema.parse(await read('series/'+show.key+'/seasons/'+season.id)),media);
+      const marked=await app.inject({method:'PUT',headers,url:'/api/seasons/'+season.id+'/watch-state',
+        payload:{watched:false,expectedRevision:detail.revision,confirmedCount:season.availableCount}});
+      await snapshot('season-result',catalog.seasonResultSchema.parse(marked.json()),media);
       const complete = await app.inject({ method: 'POST', url: '/api/movies/3/complete', headers });
       expect(complete.statusCode).toBe(200);
       expect(complete.json().watched).toBe(true);
