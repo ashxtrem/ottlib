@@ -11,15 +11,32 @@ function movieParams(filters: MovieFilters, cursor?: string): URLSearchParams {
   return params;
 }
 
+export function nextMovieCursor(next: string | null | undefined, cursors: (string | undefined)[]) {
+  return next && !cursors.includes(next) ? next : undefined;
+}
+
+export function hiddenPageCount(pages: MovieListPage[], hidden: (movie: MovieListPage['items'][number]) => boolean) {
+  let count = 0;
+  for (let i = pages.length - 1; i >= 0 && pages[i].items.every(hidden); --i) count++;
+  return count;
+}
+
 export function useMovies(filters: MovieFilters = {}) {
   const query = useInfiniteQuery({
     queryKey: ['movies', filters], initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) => { const params = movieParams(filters, pageParam); return api<MovieListPage>(`/api/movies${params.size ? `?${params}` : ''}`); },
-    getNextPageParam: (page) => page.nextCursor ?? undefined,
+    queryFn: ({ pageParam, signal }) => {
+      const params = movieParams(filters, pageParam);
+      return api<MovieListPage>('/api/movies' + (params.size ? '?' + params : ''), { signal });
+    },
+    getNextPageParam: (page, _pages, _cursor, cursors) => nextMovieCursor(page.nextCursor, cursors),
+    retry: false,
+    refetchOnWindowFocus: query => query.state.status !== 'error',
+    refetchOnReconnect: query => query.state.status !== 'error',
+    refetchOnMount: query => query.state.status !== 'error',
     placeholderData: keepPreviousData
   });
   const data = query.data && { items: query.data.pages.flatMap((page) => page.items), total: query.data.pages[0]?.total ?? 0 };
-  return { ...query, data };
+  return { ...query, data, pages: query.data?.pages ?? [] };
 }
 export function useLibraryTitleCount() { return useQuery({ queryKey: ['library-title-count'], queryFn: async () => (await api<MovieListPage>('/api/movies?limit=1')).total }); }
 export function useUnavailableMovieCount() { return useQuery({ queryKey: ['unavailable-movie-count'], queryFn: async () => (await api<MovieListPage>('/api/movies?availability=unavailable&limit=1')).total }); }
@@ -30,8 +47,14 @@ export function useMovie(id: string | undefined) { return useQuery({ queryKey: [
 export function useMatchCandidates(id: string | undefined, enabled: boolean) {
   return useQuery({ queryKey: ['movie-candidates', id], enabled: Boolean(id) && enabled, queryFn: () => api<MatchCandidate[]>(`/api/movies/${id}/candidates`) });
 }
+export function comparisonDetails(value: DuplicateComparison | Movie[]): DuplicateComparison {
+  if (Array.isArray(value)) return { movies: value, deletableIds: [] };
+  if (!Array.isArray(value?.movies)) throw new Error('File comparison unavailable');
+  return { movies: value.movies, deletableIds: Array.isArray(value.deletableIds) && value.deletableIds.every(Number.isSafeInteger) ? value.deletableIds : [] };
+}
+
 export function useMovieDuplicates(id: string | undefined) {
-  return useQuery({ queryKey: ['movie-duplicates', id], enabled: Boolean(id), queryFn: () => api<DuplicateComparison>(`/api/movies/${id}/duplicates?comparison=details`) });
+  return useQuery({ queryKey: ['movie-duplicates', id], enabled: Boolean(id), queryFn: () => api<DuplicateComparison>(`/api/movies/${id}/duplicates?comparison=details`).then(comparisonDetails) });
 }
 export function useRelinkCandidate(id: number, enabled: boolean) {
   return useQuery({ queryKey: ['movie-relink', id], enabled, queryFn: () => api<RelinkCandidate | null>(`/api/movies/${id}/relink`) });
@@ -63,12 +86,18 @@ export function useNextTitle(id: string | undefined, shelfId?: number) {
 export function useDeleteMovieFile() {
   const client = useQueryClient(); const { show } = useToast();
   return useMutation({
-    mutationFn: (id: number) => api<DeleteCopyResponse>(`/api/movies/${id}/file?comparison=details`, { method: 'DELETE', body: JSON.stringify({ confirmed: true }) }),
+    mutationFn: (id: number) => api<DeleteCopyResponse>(`/api/movies/${id}/file?comparison=details`, { method: 'DELETE', body: JSON.stringify({ confirmed: true }) }).then(result => {
+      if (!Number.isSafeInteger(result?.survivorId) || result.survivorId <= 0 || result.survivorId === id) throw new Error('Could not verify the surviving copy. Refresh the library.');
+      return result;
+    }),
     onSuccess: () => {
       ['movies', 'movie', 'movie-duplicates', 'movie-recommendations', 'movie-next', 'shelf', 'shelves', 'library-title-count', 'unavailable-movie-count', 'movie-filter-options', 'home-rows'].forEach((key) => { void client.invalidateQueries({ queryKey: [key] }); });
       show('The file was deleted from disk.', 'success');
     },
-    onError: (error) => show(error.message, 'error')
+    onError: (error) => {
+      void client.invalidateQueries({ queryKey: ['movie-duplicates'] });
+      show(error.message, 'error');
+    }
   });
 }
 export function useMovieActions() {

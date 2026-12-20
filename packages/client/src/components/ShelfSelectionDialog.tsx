@@ -56,7 +56,7 @@ export function ShelfSelectionDialog({ open, title, confirmLabel, requireName = 
     setSelectedIds(initialSelectedIds);
   }, [open, initialName, selectedKey]);
 
-  useInfiniteScroll(loadMore, { enabled: open && Boolean(movies.hasNextPage), loading: movies.isFetchingNextPage, onLoadMore: () => { void movies.fetchNextPage(); } });
+  useInfiniteScroll(loadMore, { enabled: open && !movies.isError && !movies.isPlaceholderData && Boolean(movies.hasNextPage), loading: movies.isFetching, onLoadMore: () => { void movies.fetchNextPage({ cancelRefetch: false }); } });
   const toggle = (movie: MovieListItem) => setSelectedIds((current) => current.includes(movie.id) ? current.filter((id) => id !== movie.id) : [...current, movie.id]);
   const selectAllShown = () => setSelectedIds((current) => [...new Set([...current, ...(movies.data?.items ?? []).map((movie) => movie.id)])]);
   const clearFilters = () => { setSearch(''); setAvailability(undefined); setGenre(''); setActor(''); setQuality(''); setAudioLanguage(''); setMinRating(undefined); setWatched(undefined); setSort('title'); };
@@ -75,10 +75,10 @@ export function ShelfSelectionDialog({ open, title, confirmLabel, requireName = 
     </div>
     <div className="min-h-0 flex-1 overflow-y-auto p-5">
       {movies.isLoading && <DelayedSkeleton><SkeletonPosterGrid count={8} compact /></DelayedSkeleton>}
-      {movies.error && <p className="text-error">{movies.error.message}</p>}
+      {movies.error && <p role="alert" className="text-error">{movies.error.message} <button type="button" className="p-2 underline" disabled={movies.isFetching} onClick={() => movies.isFetchNextPageError ? void movies.fetchNextPage({ cancelRefetch: false }) : void movies.refetch()}>Retry</button></p>}
       {movies.isSuccess && movies.data?.items.length === 0 && <p className="text-muted">No titles match this search.</p>}
       <div className="grid grid-cols-[repeat(auto-fill,minmax(130px,1fr))] gap-3">{movies.data?.items.map((movie) => <SelectableMovieCard key={movie.id} movie={movie} checked={selected.has(movie.id)} onToggle={() => toggle(movie)} />)}</div>
-      {movies.hasNextPage && <div ref={loadMore} className="py-6 text-center text-sm text-muted">{movies.isFetchingNextPage ? <DelayedSkeleton><SkeletonPosterGrid count={4} compact /></DelayedSkeleton> : 'Scroll for more titles'}</div>}
+      {!movies.isError && movies.hasNextPage && <div ref={loadMore} className="py-6 text-center text-sm text-muted">{movies.isFetchingNextPage ? <DelayedSkeleton><SkeletonPosterGrid count={4} compact /></DelayedSkeleton> : <button type="button" className="p-2 text-accent underline" disabled={movies.isFetching || movies.isPlaceholderData} onClick={() => void movies.fetchNextPage({ cancelRefetch: false })}>Load more</button>}</div>}
     </div>
   </Modal>;
 }

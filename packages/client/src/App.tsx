@@ -11,11 +11,12 @@ import { TorrentSearchPage } from './pages/TorrentSearchPage';
 import { UpgradeFinderPage } from './pages/UpgradeFinderPage';
 import { HiddenTitlesPage } from './pages/HiddenTitlesPage';
 import { WatchPage } from './pages/WatchPage';
-import { BackIcon, DownloadIcon, PlusIcon, SettingsIcon, ShelvesIcon } from './components/icons';
+import { BackIcon, DownloadIcon, PlusIcon, ShelvesIcon } from './components/icons';
 import { useBackToLibrary, useBackToLibraryLabel } from './hooks/useBackToLibrary';
 import { focusRing, pressable } from './components/interactionStyles';
 import { PinGate } from './components/PinGate';
 import { ProfileGate } from './components/ProfileGate';
+import { useMaintenanceRecheck, useMaintenanceStatus } from './hooks/useMaintenanceStatus';
 import { ProfileMenu } from './components/ProfileMenu';
 import { useFindMode } from './hooks/useFindMode';
 import { FindButton } from './components/FindButton';
@@ -28,13 +29,14 @@ function FloatingNavigationButtons() {
   const navigate = useNavigate();
   const backToLibrary = useBackToLibrary();
   const backToLibraryLabel = useBackToLibraryLabel();
+  const canMaintain = useMaintenanceStatus().data?.canMaintain === true;
   const findMode = useFindMode();
   const isShelfDetail = /^\/shelves\/\d+$/.test(pathname);
   const onBack = isShelfDetail ? () => navigate('/shelves') : backToLibrary;
   const backLabel = isShelfDetail ? 'Back to shelves' : backToLibraryLabel;
   const back = <button type="button" onClick={onBack} aria-label={backLabel} title={backLabel} className={`${floatingButtonClassName} animate-pop-in`}><BackIcon /><span className="sr-only">{backLabel}</span></button>;
-  if (pathname === '/' || pathname === '/library') return <div key={pathname} className="fixed bottom-5 right-5 z-20 flex flex-col gap-3"><FindButton mode={findMode} label="Search torrents" title="Torrent search" icon={<DownloadIcon />} viewTransition className={`${floatingButtonClassName} animate-pop-in [animation-delay:80ms]`} /><Link to="/shelves" viewTransition aria-label="Open shelves" title="Shelves" className={`${floatingButtonClassName} animate-pop-in [animation-delay:40ms]`}><ShelvesIcon /><span className="sr-only">Open shelves</span></Link><Link to="/settings" viewTransition aria-label="Open settings" title="Settings" className={`${floatingButtonClassName} animate-pop-in`}><SettingsIcon /><span className="sr-only">Open settings</span></Link></div>;
-  if (pathname === '/shelves') return <div key={pathname} className="fixed bottom-5 right-5 z-20 flex gap-3"><Link to="/shelves?create=1" viewTransition aria-label="Create shelf" title="Create shelf" className={`${floatingButtonClassName} animate-pop-in [animation-delay:40ms]`}><PlusIcon /><span className="sr-only">Create shelf</span></Link>{back}</div>;
+  if (pathname === '/' || pathname === '/library') return <div key={pathname} className="fixed bottom-5 right-5 z-20 flex flex-col gap-3"><FindButton mode={findMode} label="Search torrents" title="Torrent search" icon={<DownloadIcon />} viewTransition className={`${floatingButtonClassName} animate-pop-in [animation-delay:80ms]`} /><Link to="/shelves" viewTransition aria-label="Open shelves" title="Shelves" className={`${floatingButtonClassName} animate-pop-in [animation-delay:40ms]`}><ShelvesIcon /><span className="sr-only">Open shelves</span></Link></div>;
+  if (pathname === '/shelves') return <div key={pathname} className="fixed bottom-5 right-5 z-20 flex gap-3">{canMaintain && <Link to="/shelves?create=1" viewTransition aria-label="Create shelf" title="Create shelf" className={`${floatingButtonClassName} animate-pop-in [animation-delay:40ms]`}><PlusIcon /><span className="sr-only">Create shelf</span></Link>}{back}</div>;
   return <div key={pathname} className="fixed bottom-5 right-5 z-20">{back}</div>;
 }
 
@@ -47,6 +49,7 @@ function SectionLinks() {
 
 /** The full-screen player sits outside the header layout but inside the access-PIN and profile gates. */
 export function App() {
+  useMaintenanceRecheck();
   return <PinGate><ProfileGate><Routes><Route path="/watch/:id" element={<WatchPage />} /><Route path="*" element={<HeaderLayout />} /></Routes></ProfileGate></PinGate>;
 }
 

@@ -57,17 +57,18 @@ export function Modal({ open, title, subtitle, children, footer, maxWidthClassNa
     element.showModal();
     lockScroll();
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
+      if (event.key !== 'Escape' || !element.contains(event.target as Node)) return;
       event.preventDefault();
       onCloseRef.current();
     };
-    document.addEventListener('keydown', closeOnEscape);
+    element.addEventListener('keydown', closeOnEscape);
 
     return () => {
-      document.removeEventListener('keydown', closeOnEscape);
+      element.removeEventListener('keydown', closeOnEscape);
       unlockScroll();
       if (element.open) element.close();
       if (lastActiveElement.current?.isConnected) lastActiveElement.current.focus({ preventScroll: true });
+      else document.querySelector<HTMLElement>('dialog[open] button[aria-label="Close"]')?.focus();
     };
   }, [mounted]);
 

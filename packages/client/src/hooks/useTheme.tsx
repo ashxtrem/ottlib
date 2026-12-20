@@ -4,6 +4,10 @@ export type ThemePreference = 'light' | 'dark' | 'system';
 
 interface ThemeApi {
   preference: ThemePreference;
+  largeText: boolean;
+  reducedMotion: boolean;
+  setLargeText(value: boolean): void;
+  setReducedMotion(value: boolean): void;
   setPreference(preference: ThemePreference): void;
 }
 
@@ -30,6 +34,17 @@ function applyTheme(preference: ThemePreference): void {
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#020617' : '#f8fafc');
 }
 
+function useDisplayOption(key: string, className: string) {
+  const [enabled, setEnabled] = useState(() => {
+    try { return localStorage.getItem(key) === 'true'; } catch { return false; }
+  });
+  useEffect(() => {
+    document.documentElement.classList.toggle(className, enabled);
+    try { localStorage.setItem(key, String(enabled)); } catch { /* Session only. */ }
+  }, [className, enabled, key]);
+  return [enabled, setEnabled] as const;
+}
+
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [preference, setPreferenceState] = useState<ThemePreference>(readPreference);
 
@@ -46,7 +61,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     setPreferenceState(nextPreference);
     try { window.localStorage.setItem(storageKey, nextPreference); } catch { /* Theme still applies for this session. */ }
   }, []);
-  const value = useMemo(() => ({ preference, setPreference }), [preference, setPreference]);
+  const [largeText, setLargeText] = useDisplayOption('ottlib-large-text', 'text-[120%]');
+  const [reducedMotion, setReducedMotion] = useDisplayOption('ottlib-reduce-motion', 'reduce-motion');
+  const value = useMemo(() => ({ preference, setPreference, largeText, setLargeText, reducedMotion, setReducedMotion }),
+    [preference, setPreference, largeText, setLargeText, reducedMotion, setReducedMotion]);
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }

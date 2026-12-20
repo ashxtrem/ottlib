@@ -4,6 +4,7 @@ import type { Movie } from '@ottlib/shared';
 import { PlayMoreMenu, PlayMoreMenuList, playMoreEntries } from './PlayMoreMenu';
 import { useIsLocalClient } from '../hooks/useIsLocalClient';
 
+vi.mock('../hooks/useMaintenanceStatus', () => ({ useMaintenanceStatus: () => ({ data: { canMaintain: true } }) }));
 vi.mock('../hooks/useIsLocalClient', () => ({ useIsLocalClient: vi.fn() }));
 vi.mock('../hooks/useToast', () => ({ useToast: () => ({ show: vi.fn() }) }));
 

@@ -1,6 +1,5 @@
 import type { MouseEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { saveLibraryScrollPosition } from './useLibraryScrollRestoration';
 import { watchPath } from './useUpNext';
 
 function isPlainClick(event: MouseEvent): boolean {
@@ -20,7 +19,6 @@ export function useOpenMovie(movieId: number, shelfId?: number) {
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
   const onClick = (event: MouseEvent<HTMLAnchorElement>) => {
-    if (shelfId === undefined && pathname === '/library') saveLibraryScrollPosition();
     if (!isPlainClick(event)) return;
     event.preventDefault();
     const link = event.currentTarget;

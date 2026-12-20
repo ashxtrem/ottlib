@@ -37,12 +37,12 @@ export function SettingsPage() {
   const scan = useStartScan();
   const autoAcceptBackfill = useAutoAcceptBackfill();
   const metadataRefresh = useMetadataRefresh();
-  const { preference, setPreference } = useTheme();
+  const { preference, setPreference, largeText, setLargeText, reducedMotion, setReducedMotion } = useTheme();
   const { show } = useToast();
   const authStatus = useAuthStatus();
   const serverInfo = useQuery({ queryKey: ['server-info'], queryFn: () => api<ServerInfo>('/api/server-info') });
   const maintenance = useMaintenanceStatus();
-  const maintenanceRestricted = maintenance.data?.canMaintain === false;
+  const maintenanceRestricted = maintenance.data?.canMaintain !== true;
   const movieCount = useQuery({ queryKey: ['available-movie-count'], queryFn: () => api<{ total: number }>('/api/movies?availability=available&limit=1') });
   const scanFolderInput = useRef<HTMLInputElement>(null);
   const excludedFoldersInput = useRef<HTMLTextAreaElement>(null);
@@ -94,6 +94,7 @@ export function SettingsPage() {
     <div>
       <h1 className="text-2xl font-bold">Settings</h1>
       {authStatus.data?.pinEnabled ? <p className="mt-1 text-sm text-muted">Protected by an access PIN.</p> : <p className="mt-1 text-sm text-warning">Trusted-LAN mode: anyone on your private network can browse and stream this library. An access PIN requires viewers to sign in.</p>}
+      {maintenance.isError && <p role="alert">Can’t verify maintenance access. Try opening OttLib on the server PC. <button type="button" className="text-accent underline" onClick={() => void maintenance.refetch()}>Retry</button></p>}
       {maintenance.data?.localOnly && <p role="status" className="mt-2 text-sm text-muted">{maintenanceRestricted
         ? 'Library settings and maintenance are locked here. Open OttLib at localhost on the server computer to make changes.'
         : 'Server-local maintenance is enabled. Shared library changes require a direct connection from this computer.'}</p>}
@@ -109,6 +110,8 @@ export function SettingsPage() {
           <option value="system">System setting</option>
         </select>
       </label>
+      <label className="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" checked={largeText} onChange={event => setLargeText(event.target.checked)} />Large text</label>
+      <label className="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" checked={reducedMotion} onChange={event => setReducedMotion(event.target.checked)} />Reduce motion</label>
       <p className="mt-2 text-xs text-muted">This preference is saved on this device and applies immediately.</p>
     </section>
 
@@ -174,7 +177,7 @@ export function SettingsPage() {
       </section>
 
       <section className="rounded-xl border border-border bg-surface p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold">Library maintenance</h2><p className="mt-1 text-sm text-muted">Refresh your files and apply metadata suggestions that were already found.</p></div><button type="button" onClick={startScan} disabled={!folders.data?.length || scanning} className="rounded-lg border border-border-strong px-3 py-1.5 text-sm font-medium hover:bg-surface-raised disabled:cursor-not-allowed disabled:opacity-60">{scanning ? 'Scanning…' : 'Rescan now'}</button></div>
+        <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold">Library maintenance</h2><p className="mt-1 text-sm text-muted">Refresh your files and apply metadata suggestions that were already found.</p></div>{!maintenanceRestricted && <button type="button" onClick={startScan} disabled={!folders.data?.length || scanning} className="rounded-lg border border-border-strong px-3 py-1.5 text-sm font-medium hover:bg-surface-raised disabled:cursor-not-allowed disabled:opacity-60">{scanning ? 'Scanning…' : 'Rescan now'}</button>}</div>
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-field p-3">
           <div><p className="text-sm font-medium">Accept confident existing matches</p><p className="mt-1 text-xs text-muted">Uses saved suggestions only; individual titles can still be corrected from Fix this match.</p></div>
           <button type="button" onClick={() => autoAcceptBackfill.run.mutate()} disabled={autoAcceptBackfill.status.isLoading || autoAcceptBackfill.run.isPending || Boolean(autoAcceptRunning) || !autoAcceptBackfill.status.data?.eligible} className="rounded-lg border border-border-strong px-3 py-1.5 text-sm font-medium hover:bg-surface-raised disabled:cursor-not-allowed disabled:opacity-60">{autoAcceptBackfill.run.isPending || autoAcceptRunning ? <span className="tabular-nums">Accepting {autoAcceptRunning?.filesProcessed ?? 0} of {autoAcceptRunning?.filesFound ?? autoAcceptBackfill.status.data?.eligible ?? 0}…</span> : <span className="tabular-nums">Accept {autoAcceptBackfill.status.data?.eligible ?? 0} confident matches</span>}</button>

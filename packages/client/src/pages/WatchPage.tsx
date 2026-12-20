@@ -55,7 +55,8 @@ function useLeaveWatch(movieId: number): () => void {
  */
 export function WatchPage() {
   const movieId = positiveInt(useParams().id) ?? 0;
-  const shelfId = positiveInt(useSearchParams()[0].get('shelf'));
+  const [params] = useSearchParams();
+  const shelfId = positiveInt(params.get('shelf'));
   const profile = useCurrentProfile().data;
   const profileId = profile?.profile.id;
   const token = profile?.token ?? null;
@@ -69,7 +70,7 @@ export function WatchPage() {
   const screen = useFullscreen(container, video);
   return <div ref={setContainer} className="fixed inset-0 z-50 h-[100dvh] w-screen overflow-hidden bg-black text-white">
     {/* Up next replaces the URL: a fresh player per title, so no state (resume chip, tracks, countdown) carries over. */}
-    <WatchPlayer key={`${movieId}:${shelfId ?? ''}:${profileId ?? ''}:${token ?? ''}:${replayCount}`} movieId={movieId} viewer={viewer} fromStart={replayCount > 0} onReplay={startReplay} shelfId={shelfId} screen={screen} onVideoElement={setVideo} />
+    <WatchPlayer key={`${movieId}:${shelfId ?? ''}:${profileId ?? ''}:${token ?? ''}:${replayCount}`} movieId={movieId} viewer={viewer} fromStart={replayCount > 0 || params.get('start') === '0'} onReplay={startReplay} shelfId={shelfId} screen={screen} onVideoElement={setVideo} />
   </div>;
 }
 

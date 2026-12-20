@@ -4,7 +4,7 @@ import { MatchReviewDialog } from './MatchReviewDialog';
 import { PosterCard } from './PosterCard';
 import { useMovieActions } from '../hooks/useMovies';
 
-export function PosterGrid({ movies, selectedIds = new Set<number>(), onSelectionChange, shelfId, animateInitial = true }: { movies: MovieListItem[]; selectedIds?: Set<number>; onSelectionChange?: (ids: Set<number>) => void; shelfId?: number; animateInitial?: boolean }) {
+export function PosterGrid({ canMaintain = true, movies, selectedIds = new Set<number>(), onSelectionChange, shelfId, animateInitial = true }: { canMaintain?: boolean; movies: MovieListItem[]; selectedIds?: Set<number>; onSelectionChange?: (ids: Set<number>) => void; shelfId?: number; animateInitial?: boolean }) {
   const [reviewingId, setReviewingId] = useState<number>();
   const [reviewOpen, setReviewOpen] = useState(false);
   const grid = useRef<HTMLDivElement>(null);
@@ -30,6 +30,6 @@ export function PosterGrid({ movies, selectedIds = new Set<number>(), onSelectio
   };
   return <><div ref={grid} className="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-4">{movies.map((movie, index) => {
     const animate = animateInitial && index < initialRowSize && initialMovieIds.current.has(movie.id);
-    return <div key={movie.id} className={animate ? 'animate-rise-in' : ''} style={animate ? { animationDelay: `${index * 35}ms` } : undefined}><PosterCard movie={movie} shelfId={shelfId} selecting={selectedIds.size > 0} selected={selectedIds.has(movie.id)} onSelectedChange={onSelectionChange && !movie.missing ? (selected) => setSelected(movie.id, selected) : undefined} onReview={() => { setReviewingId(movie.id); setReviewOpen(true); }} onToggleWatched={() => actions.watch.mutate({ id: movie.id, watched: !movie.watched, silent: true })} /></div>;
-  })}</div>{reviewingMovie && <MatchReviewDialog open={reviewOpen} movieId={reviewingMovie.id} title={reviewingMovie.title} year={reviewingMovie.year} onClose={() => setReviewOpen(false)} />}</>;
+    return <div data-card-id={movie.id} key={movie.id} className={animate ? 'animate-rise-in' : ''} style={animate ? { animationDelay: `${index * 35}ms` } : undefined}><PosterCard movie={movie} shelfId={shelfId} selecting={selectedIds.size > 0} selected={selectedIds.has(movie.id)} onSelectedChange={onSelectionChange && !movie.missing ? (selected) => setSelected(movie.id, selected) : undefined} onReview={!canMaintain ? undefined : () => { setReviewingId(movie.id); setReviewOpen(true); }} onToggleWatched={() => actions.watch.mutate({ id: movie.id, watched: !movie.watched, silent: true })} /></div>;
+  })}</div>{canMaintain && reviewingMovie && <MatchReviewDialog open={reviewOpen} movieId={reviewingMovie.id} title={reviewingMovie.title} year={reviewingMovie.year} onClose={() => setReviewOpen(false)} />}</>;
 }

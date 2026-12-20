@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { formatRuntime } from '@ottlib/shared';
 import { Link } from 'react-router-dom';
 import type { HomeHeroData } from '../hooks/useHomeHero';
@@ -17,6 +18,7 @@ export function timeLeftLabel(resumePositionMs: number | null | undefined, durat
 
 /** The featured title above the Home rows: backdrop, logo or title, one meta line, overview, Resume/Play and Details. */
 export function HomeHero({ hero }: { hero: HomeHeroData | null }) {
+  const [failed, setFailed] = useState<string[]>([]);
   if (!hero) return null;
   if (hero.isLoading) return <div aria-busy="true" aria-live="polite"><span className="sr-only">Loading featured title…</span><SkeletonBlock className={`w-full rounded-2xl ${heroHeight}`} /></div>;
   const { item, movie } = hero;
@@ -28,13 +30,13 @@ export function HomeHero({ hero }: { hero: HomeHeroData | null }) {
   const meta = [movie?.year ?? item.year, formatRuntime(movie?.runtime, durationMs), timeLeft].filter(Boolean).join(' · ');
   const playText = resumePositionMs && resumePositionMs >= 1000 ? 'Resume' : 'Play';
   return <section aria-label={`Featured: ${title}`} className="relative animate-fade-in overflow-hidden rounded-2xl bg-on-art-scrim text-on-art md:h-[26rem]">
-    <div className="relative aspect-video md:absolute md:inset-0 md:aspect-auto">
-      {movie?.backdropUrl && <img src={movie.backdropUrl} alt="" decoding="async" className="h-full w-full object-cover" />}
+    <div className="relative aspect-video bg-gradient-to-br from-accent/30 via-on-art-scrim to-black md:absolute md:inset-0 md:aspect-auto">
+      {movie?.backdropUrl && !failed.includes(movie.backdropUrl) && <img onError={() => setFailed(list => [...list, movie.backdropUrl!])} src={movie.backdropUrl} alt="" decoding="async" className="h-full w-full object-cover" />}
       <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-t from-on-art-scrim via-on-art-scrim/20 to-transparent md:bg-gradient-to-r md:from-on-art-scrim md:via-on-art-scrim/75 md:to-transparent" />
     </div>
     <div className="relative -mt-10 space-y-3 px-4 pb-4 md:mt-0 md:flex md:h-full md:w-1/2 md:flex-col md:justify-end md:p-8 lg:w-1/3">
-      <h2 className="text-2xl font-bold leading-tight md:text-4xl">
-        {movie?.logoUrl ? <img src={movie.logoUrl} alt={title} className="max-h-16 max-w-full object-contain object-left md:max-h-24" /> : title}
+      <h2 className="line-clamp-3 break-words text-2xl font-bold leading-tight md:text-4xl">
+        {movie?.logoUrl && !failed.includes(movie.logoUrl) ? <img onError={() => setFailed(list => [...list, movie.logoUrl!])} src={movie.logoUrl} alt={title} className="max-h-16 max-w-full object-contain object-left md:max-h-24" /> : title}
       </h2>
       {meta && <p className="text-sm text-on-art-muted">{meta}</p>}
       {movie?.overview && <p className="line-clamp-2 text-sm text-on-art-muted md:line-clamp-3 md:text-base">{movie.overview}</p>}
