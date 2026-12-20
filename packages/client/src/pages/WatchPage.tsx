@@ -29,7 +29,7 @@ import { useCreditsActions } from '../hooks/useCreditsActions';
 import { useFullscreen, type FullscreenControls } from '../hooks/useFullscreen';
 import { usePlaybackProgress } from '../hooks/usePlaybackProgress';
 import { useCurrentProfile } from '../hooks/useProfile';
-import type { ProgressViewer } from '../hooks/pendingPlaybackProgress';
+import { progressScopeOf, type ProgressViewer } from '../hooks/pendingPlaybackProgress';
 import { useMovie } from '../hooks/useMovies';
 import { usePlaybackSource } from '../hooks/usePlaybackSource';
 import { useHeldPosition } from '../hooks/useHeldPosition';
@@ -79,7 +79,8 @@ export function WatchPage() {
   const run=Number(params.get('run')) || 0;
   const profileId = profile?.profile.id;
   const token = profile?.token ?? null;
-  const viewer = useMemo(() => profileId === undefined ? undefined : { profileId, token, scope:scope ?? undefined, origin: window.location.origin }, [profileId, token, scope]);
+  const progressScope = caps ? progressScopeOf(caps) : undefined;
+  const viewer = useMemo(() => profileId === undefined ? undefined : { profileId, token, scope:progressScope, origin: window.location.origin }, [profileId, token, progressScope]);
   const [replay, setReplay] = useState({ movieId: 0, count: 0 });
   const replayCount = replay.movieId === movieId ? replay.count : 0;
   const startReplay = () => setReplay({ movieId, count: replayCount + 1 });
@@ -93,7 +94,7 @@ export function WatchPage() {
   return <div ref={setContainer} className="fixed inset-0 z-50 h-[100dvh] w-screen overflow-hidden bg-black text-white">
     {/* Up next replaces the URL: a fresh player per title, so no state (resume chip, tracks, countdown) carries over. */}
     {lookup && !file.data?<div className="p-6"><a href="/">Back home</a> · <button onClick={()=>file.refetch()}>{file.isPending?'Finding title…':'Title unavailable · Retry'}</button></div>:
-    <PlaybackRun file={file.data} intent={intent} series={series} run={run} needsPreferences={caps?.features.preferences===1}
+    <PlaybackRun file={file.data} intent={intent} series={series} run={run} trackScope={scope ?? undefined}
       key={JSON.stringify([scope,intent,movieId,shelfId,profileId,token,replayCount,run])} movieId={movieId} viewer={viewer} fromStart={replayCount > 0 || params.get('start') === '0'} onReplay={startReplay} shelfId={shelfId} screen={screen} onVideoElement={setVideo} />}
   </div>;
 }
@@ -103,6 +104,7 @@ interface WatchPlayerProps {
   intent?:QueueIntent;
   series?:string;
   run:number;
+  trackScope?:string;
   preferences?:Preferences;
   movieId: number;
   shelfId?: number;
@@ -114,10 +116,10 @@ interface WatchPlayerProps {
 }
 
 // The key belongs to the playback run. Refreshes must never unmount its video or start another generation.
-function PlaybackRun({needsPreferences,...props}:Omit<WatchPlayerProps,'preferences'> & {needsPreferences:boolean}) {
+function PlaybackRun(props:Omit<WatchPlayerProps,'preferences'>) {
   const prefs=usePreferences();
   const [initial,setInitial]=useState<ReturnType<typeof playbackDefaults>>(null);
-  const defaults=playbackDefaults(initial,needsPreferences,prefs);
+  const defaults=playbackDefaults(initial,prefs);
   useEffect(()=>{
     if(!initial && defaults)setInitial(defaults);
   },[initial,defaults]);
@@ -126,7 +128,7 @@ function PlaybackRun({needsPreferences,...props}:Omit<WatchPlayerProps,'preferen
   return <WatchPlayer {...props} preferences={defaults.preferences}/>;
 }
 
-function WatchPlayer({ file,intent, series, run, preferences, movieId, shelfId, viewer, fromStart, onReplay, screen, onVideoElement }: WatchPlayerProps) {
+function WatchPlayer({ file,intent, series, run, preferences, trackScope, movieId, shelfId, viewer, fromStart, onReplay, screen, onVideoElement }: WatchPlayerProps) {
   const features=useCapabilities().caps?.features;
   const restricted=!!features?.restricted;
   const protectedMedia=!!features?.protectedMedia;
@@ -182,7 +184,7 @@ function WatchPlayer({ file,intent, series, run, preferences, movieId, shelfId, 
     },Math.max(0,playback.expiresAtMs-Date.now()-60000));
     return ()=>clearTimeout(renew);
   },[playback.expiresAtMs,source,reopen,video,state.paused,state.ended]);
-  const memory = useTrackMemory(movieId,viewer?.scope,series,{audio:preferences?.audioLanguage ?? undefined,subtitle:preferences?.subtitleLanguage ?? undefined});
+  const memory = useTrackMemory(movieId,trackScope,series,{audio:preferences?.audioLanguage ?? undefined,subtitle:preferences?.subtitleLanguage ?? undefined});
   const tracks = usePlayerTracks({ video, source, reopen, restart: switchTo, remembered: memory.wanted, onPick: memory.record });
   const picture = usePictureMode(movieId);
 
@@ -278,9 +280,11 @@ function WatchPlayer({ file,intent, series, run, preferences, movieId, shelfId, 
     </>}
     {playback.recoveryBlocked && <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/90 p-5">
       <div role="alert" className="max-w-md space-y-4 text-center">
+        {playback.legacy === 'ordered' && <p>An older save predates server identification. Recover it only if this is the same library and profile. The server will check the playback session.</p>}
+        {playback.legacy === 'unverified' && <p>An older save has no verifiable playback session. Go back to keep it or discard it to play.</p>}
         <p>Progress for this file or another copy on the same timeline is waiting to sync.</p>
         <div className="flex flex-wrap justify-center gap-4">
-          <button type="button" onClick={playback.retryRecovery} className={`rounded bg-white/15 px-3 py-2 ${focusRing}`}>Retry sync</button>
+          <button type="button" onClick={playback.retryRecovery} className={`rounded bg-white/15 px-3 py-2 ${focusRing}`}>{playback.legacy === 'ordered' ? 'Recover older saves and retry' : 'Retry sync'}</button>
           <button type="button" onClick={playback.discardRecovery} className={`rounded px-3 py-2 underline ${focusRing}`}>Discard pending timeline saves and play</button>
         </div>
       </div>

@@ -6,7 +6,7 @@ import type { CatalogFile, QueueIntent } from '@ottlib/shared/catalog';
 import { startQuery } from '../utils/queue';
 import type { PlaybackSource } from '@ottlib/shared';
 import { api } from './apiClient';
-import { discardPendingProgress, recoverTimeline, type ProgressViewer } from './pendingPlaybackProgress';
+import { discardPendingProgress, legacyRecovery, recoverLegacy, recoverTimeline, type ProgressViewer } from './pendingPlaybackProgress';
 import { getProfileToken } from './profileSession';
 import { startSessionKeepAlive } from '../utils/sessionKeepAlive';
 import { playbackQuery, type PlaybackCapabilities, type PlaybackSwitch } from '../utils/browserCaps';
@@ -18,6 +18,7 @@ export interface PlaybackSourceState {
   loading: boolean;
   generation: string | null;
   recoveryBlocked: boolean;
+  legacy: ReturnType<typeof legacyRecovery>;
   retryRecovery: () => void;
   discardRecovery: () => void;
   /** Asks the server again with another audio track, burned-in subtitle or start position (the old session is stopped). */
@@ -44,7 +45,7 @@ export function usePlaybackSource(movieId: number, capabilities: PlaybackCapabil
   const client=useQueryClient();
   const blockedFiles=useRef<number[]>([]);
   const [change, setChange] = useState<PlaybackSwitch>({});
-  const [state, setState] = useState<Omit<PlaybackSourceState, 'switchTo' | 'patchSource' | 'retryRecovery' | 'discardRecovery'>>({ source: null, error: null, loading: true, recoveryBlocked: false, generation: null });
+  const [state, setState] = useState<Omit<PlaybackSourceState, 'legacy' | 'switchTo' | 'patchSource' | 'retryRecovery' | 'discardRecovery'>>({ source: null, error: null, loading: true, recoveryBlocked: false, generation: null });
   const generation = useRef<string | null | undefined>(undefined);
   const session = useRef<string | undefined>(undefined);
   const stopKeepAlive = useRef<(() => void) | undefined>(undefined);
@@ -112,12 +113,18 @@ export function usePlaybackSource(movieId: number, capabilities: PlaybackCapabil
   const patchSource = useCallback((changes: Partial<PlaybackSource>) => {
     setState((previous) => (previous.source ? { ...previous, source: { ...previous.source, ...changes } } : previous));
   }, []);
-  const retryRecovery = useCallback(() => setChange((previous) => ({ ...previous })), []);
+  const legacy = state.recoveryBlocked && viewer ? legacyRecovery(viewer, blockedFiles.current) : null;
+  const retryRecovery = useCallback(() => {
+    if (viewer && legacy === 'ordered') {
+      void recoverLegacy(viewer, blockedFiles.current, () => refreshProgress(client));
+    }
+    setChange(previous => ({ ...previous }));
+  }, [viewer, legacy, client]);
   const discardRecovery = useCallback(() => {
     if (viewer && viewer.token === getProfileToken()) {
       for(const id of blockedFiles.current)discardPendingProgress(viewer,id);
     }
-    retryRecovery();
-  }, [viewer, movieId, retryRecovery]);
-  return { ...state, switchTo, patchSource, retryRecovery, discardRecovery };
+    setChange(previous => ({ ...previous }));
+  }, [viewer]);
+  return { ...state, legacy, switchTo, patchSource, retryRecovery, discardRecovery };
 }
