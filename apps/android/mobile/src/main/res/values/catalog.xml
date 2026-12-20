@@ -3,6 +3,7 @@
     <string name="catalog_back_playback">Back to playback</string>
     <string name="catalog_customize">Customize Home</string>
     <string name="catalog_empty">No titles yet</string>
+    <string name="catalog_empty_files">Nothing on Home yet. Open All files to browse unmatched videos.</string>
     <string name="catalog_episodes">More episodes</string>
     <string name="catalog_files">All files</string>
     <string name="catalog_filters">Filters</string>

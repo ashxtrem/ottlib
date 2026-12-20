@@ -1,6 +1,8 @@
 package dev.ottlib.tv.ui.theme
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.darkColorScheme
 import dev.ottlib.core.presentation.theme.OttlibColors
@@ -27,4 +29,6 @@ private val colorScheme = darkColorScheme(
 )
 
 @Composable
-fun OttlibTheme(content: @Composable () -> Unit) = MaterialTheme(colorScheme = colorScheme, content = content)
+fun OttlibTheme(content: @Composable () -> Unit) = MaterialTheme(colorScheme = colorScheme) {
+    CompositionLocalProvider(LocalContentColor provides colorScheme.onBackground, content = content)
+}

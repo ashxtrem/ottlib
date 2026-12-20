@@ -32,6 +32,7 @@ fun CatalogScreen(vm: CatalogViewModel, nav: CatalogNavigation, tab: TopDestinat
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val field = remember { FocusRequester() }
+    val files = remember { FocusRequester() }
     val first = remember { FocusRequester() }
     val search = vm.screen == "search"
     val home = vm.screen == "home"
@@ -56,7 +57,7 @@ fun CatalogScreen(vm: CatalogViewModel, nav: CatalogNavigation, tab: TopDestinat
         else if (restoring && vm.loading.isEmpty() && vm.hidden != null && (!home || rows.isEmpty() ||
             rows.take(3).all { vm.pages[it.id] != null || vm.errors[it.id] != null })) {
             restoring = false
-            field.tryRequestFocus()
+            if (home && rows.isEmpty() && !vm.session.restricted && vm.errors.isEmpty()) files.tryRequestFocus() else field.tryRequestFocus()
         }
     }
     Column(Modifier.fillMaxSize()) {
@@ -81,7 +82,7 @@ fun CatalogScreen(vm: CatalogViewModel, nav: CatalogNavigation, tab: TopDestinat
                 }
             }
             items(vm.retryActions()) { ActionButton(it) }
-            if (home) if (!vm.session.restricted) item { OutlinedButton(onClick = nav.files) { Text(stringResource(R.string.catalog_files)) } }
+            if (home) if (!vm.session.restricted) item { OutlinedButton(onClick = nav.files, modifier = Modifier.focusRequester(files)) { Text(stringResource(R.string.catalog_files)) } }
             if (!home && !search && vm.screen != "list" && vm.options.sort == "title") {
                 item { OutlinedButton(onClick = {
                     menu = "Jump to" to (listOf("All") + ('A'..'Z').map(Char::toString)).map { letter ->
@@ -97,7 +98,7 @@ fun CatalogScreen(vm: CatalogViewModel, nav: CatalogNavigation, tab: TopDestinat
                 SectionRow(vm, nav, row, index, restoring && row.id == destination,
                     { restoring = false }, { label, actions -> menu = label to actions })
             }
-            if (rows.isEmpty() && !search) item { Text(if (vm.loading.isEmpty()) strings.getString(R.string.catalog_empty) else "Loading…", Modifier.padding(ScreenPadding)) }
+            if (rows.isEmpty() && !search) item { Text(if (vm.loading.isEmpty()) strings.getString(if (vm.session.restricted) R.string.catalog_empty else R.string.catalog_empty_files) else "Loading…", Modifier.padding(ScreenPadding)) }
         }
     }
     menu?.let { Menu(it.first, it.second) { menu = null } }

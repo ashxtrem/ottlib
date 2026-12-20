@@ -89,7 +89,7 @@ fun CatalogScreen(vm: CatalogViewModel, nav: CatalogNavigation, switch: () -> Un
                         }
                     }
                 }
-                if (home && vm.sections.isEmpty()) item { Text(if (vm.loading.isEmpty()) strings.getString(R.string.catalog_empty) else "Loading…") }
+                if (home && vm.sections.isEmpty()) item { Text(if (vm.loading.isEmpty()) strings.getString(if (vm.session.restricted) R.string.catalog_empty else R.string.catalog_empty_files) else "Loading…") }
             }
         } else {
             val page = vm.pages[vm.screen]
