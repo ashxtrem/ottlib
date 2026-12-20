@@ -43,6 +43,8 @@ export async function browse({ origin, root, save }) {
     await button('Back').press('Enter');
     await page.waitForFunction(() => !location.pathname.startsWith('/watch/') && !document.querySelector('video'));
     await page.getByText('Atlas QA', { exact: false }).first().waitFor();
+    await page.waitForFunction(() => document.activeElement?.getAttribute('href') === '/watch/1');
+    evidence.restoredPlayFocus = true;
     await shot('back');
     assert.deepEqual(evidence.errors, []);
   } catch (error) {

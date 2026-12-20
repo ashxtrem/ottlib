@@ -75,7 +75,7 @@ export function useBrowseAnchor(scope="") {
       const card = id ? candidates[anchorIndex(candidates.map(el => el.dataset.cardId!), pending)] : undefined;
       pending = undefined;
       if (!card) { saved.y = window.scrollY; return; }
-      card.querySelector('a')?.focus({ preventScroll: true });
+      (card.matches('a') ? card : card.querySelector('a'))?.focus({ preventScroll: true });
       if (typeof top === 'number') window.scrollBy(0, card.getBoundingClientRect().top - top);
       card.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
