@@ -35,6 +35,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
@@ -58,9 +62,21 @@ class AppContainer(context: Context, val continueWatching: ContinueWatchingPubli
     val authTokens = AuthTokenStore(context)
     val profileTokens = ProfileSessionStore(context)
 
+    private val permissionRevision = MutableStateFlow(0L)
+    fun refreshMaintenance() { permissionRevision.update { it + 1 } }
+    val canMaintain = MutableStateFlow(false)
+
     val httpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
+        .addInterceptor { chain ->
+            chain.proceed(chain.request()).also { response ->
+                if (response.code == 403 && response.request.url.encodedPath != "/api/maintenance/status") {
+                    canMaintain.value = false
+                    refreshMaintenance()
+                }
+            }
+        }
         .addInterceptor(DeviceIdInterceptor { deviceIdentity.deviceIdBlocking() })
         .addInterceptor(AuthTokenInterceptor { authTokens.tokenBlocking(it) })
         .addInterceptor(ProfileSessionInterceptor({ profileTokens.tokenBlocking(it) }, { url, sent -> profileSession.onRequired(url, sent) }))
@@ -87,6 +103,21 @@ class AppContainer(context: Context, val continueWatching: ContinueWatchingPubli
     /** Recent searches are kept per server address and profile; follows both. Null while no server is active. */
     val recentSearchScope: Flow<String?> = combine(connection.activeServer, profileSession.state) { server, profile -> RecentSearchScope.of(server, profile) }
         .distinctUntilChanged()
+
+    init {
+        appScope.launch {
+            combine(activeViewer, permissionRevision) { viewer, revision -> viewer to revision }
+                .collectLatest { (viewer, revision) ->
+                    canMaintain.value = false
+                    if (viewer != null) {
+                        val allowed = try { api.maintenanceStatus(viewer).canMaintain }
+                        catch (error: kotlinx.coroutines.CancellationException) { throw error }
+                        catch (_: Exception) { false }
+                        canMaintain.value = allowed && viewer == api.watchViewer() && revision == permissionRevision.value
+                    }
+                }
+        }
+    }
 
     val playbackSequence = PlaybackSequence(api)
     val autoPlayStreak = AutoPlayStreak()

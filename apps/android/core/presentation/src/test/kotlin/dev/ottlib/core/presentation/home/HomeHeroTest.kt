@@ -35,13 +35,14 @@ import java.util.concurrent.atomic.AtomicInteger
 class HomeHeroTest {
     /** Serves a home with the given Continue watching and Unwatched lists; every other row is empty. */
     private class FakeHome(var continueItems: List<String>, var unwatchedItems: List<String>) : Dispatcher() {
+        var blockShelves: CountDownLatch? = null
         val movieFetches = AtomicInteger()
         override fun dispatch(request: RecordedRequest): MockResponse {
             val path = request.path!!
             val body = when {
                 path.startsWith("/api/movies/continue-watching") -> "[${continueItems.joinToString(",")}]"
                 path.startsWith("/api/movies/filter-options") -> """{"genres":[],"actors":[],"resolutions":[],"audioLanguages":[]}"""
-                path.startsWith("/api/shelves") -> "[]"
+                path.startsWith("/api/shelves") -> { blockShelves?.await(10, TimeUnit.SECONDS); "[]" }
                 path.startsWith("/api/movies?") -> if ("watched=false" in path) TestJson.page(*unwatchedItems.toTypedArray()) else TestJson.page()
                 else -> Regex("/api/movies/(\\d+)").matchEntire(path)?.let { movieFetches.incrementAndGet(); TestJson.movie(it.groupValues[1].toInt()) } ?: "{}"
             }
@@ -70,6 +71,18 @@ class HomeHeroTest {
     }
 
     private fun item(id: Int, resume: Long? = null) = TestJson.listItem(id, resumePositionMs = resume)
+
+    @Test fun usefulRowsArriveBeforeShelvesReturn() {
+        val latch = CountDownLatch(1)
+        val fake = FakeHome(listOf(item(9, 1000)), emptyList()).apply { blockShelves = latch }
+        withHome(fake) { vm ->
+            try {
+                val first = vm.rows.first { it is LoadState.Loaded } as LoadState.Loaded
+                assertEquals(9L, first.value.first().items.single().id)
+                assertEquals(1L, latch.count)
+            } finally { latch.countDown() }
+        }
+    }
 
     @Test fun heroIsTheFirstContinueWatchingTitleWithItsDetails() = withHome(FakeHome(listOf(item(7, 600_000), item(8, 1_000)), listOf(item(1)))) { viewModel ->
         val hero = viewModel.hero.first { it?.overview != null }!!
@@ -178,8 +191,9 @@ class HomeHeroTest {
             viewers.value = api.watchViewer()
             newRowsStarted.await()
             runCurrent()
-            assertEquals(LoadState.Loading, viewModel.rows.value)
-            assertNull(viewModel.hero.value)
+            val partial = (viewModel.rows.value as? LoadState.Loaded)?.value.orEmpty()
+            assertEquals(emptyList<String>(), partial.flatMap { it.items }.map { it.title }.filter { it != "Bob" })
+            assertEquals(false, viewModel.hero.value?.item?.title == "Alice")
 
             releaseNew.countDown()
             val hero = viewModel.hero.first { it?.overview != null }

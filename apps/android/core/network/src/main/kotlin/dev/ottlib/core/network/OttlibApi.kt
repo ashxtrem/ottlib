@@ -1,5 +1,10 @@
 package dev.ottlib.core.network
 
+import dev.ottlib.core.model.MaintenanceStatus
+import dev.ottlib.core.model.DuplicateComparison
+import dev.ottlib.core.model.DeleteCopyResponse
+import kotlinx.coroutines.CancellationException
+
 import dev.ottlib.core.model.AuthStatus
 import dev.ottlib.core.model.AcceptMetadataRequest
 import dev.ottlib.core.model.AutoSkipDefaults
@@ -49,6 +54,8 @@ import dev.ottlib.core.model.SubtitleDownloadRequest
 import dev.ottlib.core.model.SubtitleDownloadResponse
 import okhttp3.HttpUrl
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -69,6 +76,10 @@ class OttlibApi(
     private val profileToken: ((HttpUrl) -> String?)? = null,
     private val baseUrl: () -> HttpUrl?,
 ) {
+    private val removals = MutableSharedFlow<Pair<WatchViewer, Long>>(extraBufferCapacity = 16)
+    val removedFiles = removals.asSharedFlow()
+    private val clears = MutableSharedFlow<Pair<WatchViewer, Long>>(extraBufferCapacity = 16)
+    val clearedProgress = clears.asSharedFlow()
     private val changes = MutableStateFlow(0L)
     val libraryRevision = changes.asStateFlow()
     private val metadataChanges = MutableStateFlow(0L)
@@ -138,11 +149,36 @@ class OttlibApi(
     }
     /** Other available copies of the same title (same IMDb id, or same title and year when unmatched). */
     suspend fun duplicates(id: Long): List<Movie> = get(url("/api/movies/$id/duplicates"))
-    /** Permanently deletes this copy's video file from the server's disk and removes it from the library. The server refuses to delete the only copy. */
-    suspend fun deleteFile(id: Long) {
-        client.newCall(Request.Builder().url(url("/api/movies/$id/file")).delete().build()).awaitBody()
-        changed()
+    suspend fun maintenanceStatus(viewer: WatchViewer): MaintenanceStatus =
+        get(url("/api/maintenance/status", viewer), viewer)
+
+    suspend fun comparison(id: Long, viewer: WatchViewer = requireWatchViewer()): DuplicateComparison {
+        val path = "/api/movies/$id/duplicates"
+        return try {
+            get<DuplicateComparison>(url("$path?comparison=details", viewer), viewer)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            if (error !is kotlinx.serialization.SerializationException &&
+                !(error is ApiException && error.statusCode in listOf(400, 404))) throw error
+            DuplicateComparison(get(url(path, viewer), viewer), emptyList())
+        }
     }
+
+    suspend fun deleteConfirmedCopy(id: Long, viewer: WatchViewer): DeleteCopyResponse {
+        check(viewer == watchViewer())
+        val request = Request.Builder().url(url("/api/movies/$id/file?comparison=details", viewer))
+            .tag(WatchViewer::class.java, viewer)
+            .delete("""{"confirmed":true}""".toRequestBody(jsonType)).build()
+        val strict = client.newBuilder().retryOnConnectionFailure(false).followRedirects(false).build()
+        val body = strict.newCall(request).awaitBody()
+        if (viewer == watchViewer()) {
+            removals.emit(viewer to id)
+            changed()
+        }
+        return OttlibJson.decodeFromString(body)
+    }
+
     suspend fun recommendations(id: Long, limit: Int = 24): List<Recommendation> =
         get(url("/api/movies/$id/recommendations").newBuilder().addQueryParameter("limit", limit.toString()).build())
     suspend fun filterOptions(viewer: WatchViewer? = null): MovieFilterOptions = get(url("/api/movies/filter-options", viewer), viewer)
@@ -193,8 +229,8 @@ class OttlibApi(
     suspend fun setAutoSkipDefaults(defaults: AutoSkipDefaults): AutoSkipDefaults =
         send("PUT", url("/api/profiles/current/auto-skip"), OttlibJson.encodeToString(AutoSkipDefaults.serializer(), defaults))
 
-    suspend fun setWatched(id: Long, watched: Boolean): Movie {
-        val viewer = requireWatchViewer()
+    suspend fun setWatched(id: Long, watched: Boolean, viewer: WatchViewer = requireWatchViewer()): Movie {
+        check(viewer == watchViewer())
         val payload = OttlibJson.encodeToString(WatchStateUpdate.serializer(), WatchStateUpdate(watched))
         return send<Movie>("PUT", viewer.origin.resolve("/api/movies/$id/watch-state")!!, payload, viewer)
             .also { watched(viewer, id, it.watched, it.resumePositionMs) }
@@ -204,9 +240,15 @@ class OttlibApi(
         return send<PlaybackProgressResult>("PUT", viewer.origin.resolve("/api/movies/$id/progress")!!, payload, viewer)
             .also { if (it.applied && it.watched) watched(viewer, id, true, it.resumePositionMs) }
     }
-    suspend fun clearProgress(id: Long) {
-        client.newCall(Request.Builder().url(url("/api/movies/$id/progress")).delete().build()).awaitBody()
-        changed()
+    suspend fun clearProgress(id: Long, viewer: WatchViewer = requireWatchViewer()) {
+        check(viewer == watchViewer())
+        val request = Request.Builder().url(url("/api/movies/$id/progress", viewer))
+            .tag(WatchViewer::class.java, viewer).delete().build()
+        client.newCall(request).awaitBody()
+        if (viewer == watchViewer()) {
+            clears.emit(viewer to id)
+            changed()
+        }
     }
 
     /**

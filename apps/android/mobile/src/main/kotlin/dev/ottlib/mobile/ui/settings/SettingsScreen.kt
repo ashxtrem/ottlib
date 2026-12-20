@@ -1,5 +1,6 @@
 package dev.ottlib.mobile.ui.settings
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -110,6 +111,9 @@ fun SettingsScreen(onOpenHidden: () -> Unit, onChangeServer: () -> Unit, onSwitc
                 Setting("Hidden titles", if (hiddenCount == 0) "Nothing hidden on this device" else "$hiddenCount hidden on this device only", trailing = "Manage", onClick = onOpenHidden)
 
                 SectionTitle("App updates")
+                if (!container.canMaintain.collectAsStateWithLifecycle().value) {
+                    Text(stringResource(dev.ottlib.mobile.R.string.browse_maintenance_pc), Modifier.padding(16.dp))
+                }
                 UpdateSettingsSection(container.updates)
 
                 SectionTitle("About")

@@ -19,6 +19,9 @@ class ContractFixturesTest {
 
     private val serializers: Map<String, KSerializer<*>> = mapOf(
         "server-info" to ServerInfo.serializer(),
+        "maintenance-status" to MaintenanceStatus.serializer(),
+        "duplicate-comparison" to DuplicateComparison.serializer(),
+        "delete-copy" to DeleteCopyResponse.serializer(),
         "find-handoff" to FindHandoffResult.serializer(),
         "movie-list-page" to MovieListPage.serializer(),
         "recommendations" to ListSerializer(Recommendation.serializer()),

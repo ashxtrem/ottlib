@@ -1,5 +1,6 @@
 package dev.ottlib.tv.ui.library
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -74,9 +75,17 @@ fun LibraryGrid(onOpenMovie: (Long) -> Unit, preset: LibraryPreset?, header: @Co
             Spacer(Modifier.width(12.dp))
             state.total?.let { Text("$it titles", style = MaterialTheme.typography.titleSmall, color = OttlibColors.Muted) }
         }
+        if (state.error != null || state.paused) {
+            val retry = remember { FocusRequester() }
+            LaunchedEffect(Unit) { if (state.items.isEmpty()) retry.tryRequestFocus() }
+            androidx.tv.material3.OutlinedButton(onClick = viewModel::retry, modifier = Modifier.padding(horizontal = 24.dp).focusRequester(retry)) {
+                androidx.tv.material3.Text(state.error?.let { "Retry · $it" } ?: stringResource(dev.ottlib.tv.R.string.browse_hidden_load_more))
+            }
+        }
         when {
-            state.items.isEmpty() && state.error != null -> ErrorMessage(state.error!!) { viewModel.reload() }
+            state.items.isEmpty() && state.error != null -> EmptyMessage(state.error!!)
             state.items.isEmpty() && state.loading -> LoadingMessage()
+            state.items.isEmpty() && state.paused -> EmptyMessage(stringResource(dev.ottlib.tv.R.string.browse_hidden_titles))
             state.items.isEmpty() -> EmptyMessage("Nothing matches these filters.")
             else -> PosterGrid(
                 state.items,

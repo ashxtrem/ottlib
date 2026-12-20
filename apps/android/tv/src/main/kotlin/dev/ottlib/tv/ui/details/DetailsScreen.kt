@@ -1,5 +1,6 @@
 package dev.ottlib.tv.ui.details
 
+import androidx.compose.ui.res.stringResource
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -106,10 +107,17 @@ private fun MovieDetails(movie: Movie, viewModel: DetailsViewModel, actions: Det
     val castMembers by viewModel.castMembers.collectAsStateWithLifecycle()
     val logoUrl by viewModel.logoUrl.collectAsStateWithLifecycle()
     val collection by viewModel.collection.collectAsStateWithLifecycle()
-    val findAvailable by container.findLauncher.available.collectAsStateWithLifecycle()
+    val handoff by container.findLauncher.available.collectAsStateWithLifecycle()
+    val canMaintain by container.canMaintain.collectAsStateWithLifecycle()
+    val findAvailable = handoff && canMaintain
 
     val primary = remember { FocusRequester() }
-    val findFocus = remember { FocusRequester() }
+    val moreFocus = remember { FocusRequester() }
+    var more by androidx.compose.runtime.saveable.rememberSaveable(movie.id) { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(enabled = more) {
+        more = false
+        moreFocus.tryRequestFocus()
+    }
     val restore = remember { FocusRequester() }
     // Read once per entry: the card focused before leaving this screen.
     val restoreKey = remember(movie.id) { viewModel.lastFocusedKey }
@@ -125,42 +133,54 @@ private fun MovieDetails(movie: Movie, viewModel: DetailsViewModel, actions: Det
     Box(Modifier.fillMaxSize()) {
         AmbientBackdrop(container.api.resolve(movie.backdropUrl ?: movie.posterUrl), blurred = movie.backdropUrl == null, strength = if (movie.backdropUrl != null) 0.6f else 0.35f)
         Column(
-            Modifier.fillMaxHeight().fillMaxWidth(0.62f).padding(horizontal = ScreenPadding, vertical = 32.dp).verticalScroll(rememberScrollState()),
+            Modifier.fillMaxHeight().fillMaxWidth().padding(horizontal = ScreenPadding, vertical = 32.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            TitleLogo(logoUrl, movie.title)
-            Text(meta, style = MaterialTheme.typography.titleMedium, color = OttlibColors.Muted)
-            if (movie.genres.isNotEmpty()) Text(movie.genres.joinToString("  ·  "), style = MaterialTheme.typography.bodyLarge, color = OttlibColors.Muted)
-            movie.overview?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = OttlibColors.Foreground, maxLines = 4, overflow = TextOverflow.Ellipsis) }
+            Column(Modifier.fillMaxWidth(.68f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                TitleLogo(logoUrl, movie.title)
+                Text(meta, style = MaterialTheme.typography.titleMedium, color = OttlibColors.Muted)
+                if (movie.genres.isNotEmpty()) Text(movie.genres.joinToString("  ·  "), style = MaterialTheme.typography.bodyLarge, color = OttlibColors.Muted)
+                movie.overview?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = OttlibColors.Foreground, maxLines = 4, overflow = TextOverflow.Ellipsis) }
 
+            }
             if (movie.missing) Text("This file is unavailable on the server (it may be on a disconnected drive).", style = MaterialTheme.typography.bodyLarge, color = OttlibColors.Error)
 
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = forgetCard.padding(top = 8.dp)) {
-                Button(onClick = { actions.onPlay(movie.id, false) }, enabled = !movie.missing, modifier = Modifier.focusRequester(primary)) {
+                if (movie.missing && copies > 0) {
+                    Button(onClick = { actions.onCompare(movie.id) }) { Text(stringResource(dev.ottlib.tv.R.string.browse_available_versions)) }
+                }
+                if (!movie.missing) Button(onClick = { actions.onPlay(movie.id, false) }, enabled = !movie.missing, modifier = Modifier.focusRequester(primary)) {
                     Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(22.dp))
-                    Text(if (resume != null) "Resume from ${formatPosition(resume)}" else "Play", modifier = Modifier.padding(start = 8.dp))
+                    Text(if (resume != null) "Resume from ${formatPosition(resume)}" else stringResource(dev.ottlib.tv.R.string.browse_play), modifier = Modifier.padding(start = 8.dp))
                 }
-                if (resume != null) OutlinedButton(onClick = { actions.onPlay(movie.id, true) }, enabled = !movie.missing) { Text("Play from start") }
-                OutlinedButton(onClick = viewModel::toggleWatched, enabled = !busy) { Text(if (movie.watched) "Mark unwatched" else "Mark watched") }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = forgetCard) {
-                if (movie.resumePositionMs != null) OutlinedButton(onClick = viewModel::clearProgress, enabled = !busy) { Text("Remove from Continue watching") }
-                OutlinedButton(onClick = {
-                    val url = viewModel.streamUrl()
-                    if (url == null || !openInExternalPlayer(context, url, movie.title)) Toast.makeText(context, "No other video player is installed", Toast.LENGTH_LONG).show()
-                }, enabled = !movie.missing) { Text("Play in another app") }
-            }
-            // Its own row: the row above can already hold two long buttons and doesn't wrap.
-            if (findAvailable) Row(modifier = forgetCard) {
-                OutlinedButton(onClick = { container.findLauncher.find(movie.title, movie.year, movie.imdbId) }, modifier = Modifier.focusRequester(findFocus)) { Text("Find in Hashlark") }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = forgetCard) {
-                OutlinedButton(onClick = { metadataOpen = true }, modifier = Modifier.focusRequester(metadataFocus)) {
-                    Text(if (movie.metadataStatus == "suggested") "Review suggested matches" else "Manage metadata")
+                if (!movie.missing && resume != null) OutlinedButton(onClick = { actions.onPlay(movie.id, true) }, enabled = !movie.missing) { Text("Play from start") }
+                OutlinedButton(onClick = { more = !more }, modifier = Modifier.focusRequester(moreFocus)) {
+                    Text(if (more) stringResource(dev.ottlib.tv.R.string.browse_less) else stringResource(dev.ottlib.tv.R.string.browse_more))
                 }
-                val isShow = movie.showKey != null
-                if (copies > 0) OutlinedButton(onClick = { actions.onCompare(movie.id) }) { Text(if (copies == 1) "Compare with 1 other copy" else "Compare with $copies other copies") }
-                OutlinedButton(onClick = viewModel::toggleHidden) { Text(if (hidden) (if (isShow) "Unhide show" else "Unhide") else (if (isShow) "Hide show on this TV" else "Hide on this TV")) }
+            }
+            if (more) {
+                OutlinedButton(onClick = viewModel::toggleWatched, enabled = !busy) { Text(if (movie.watched) stringResource(dev.ottlib.tv.R.string.browse_mark_unwatched) else stringResource(dev.ottlib.tv.R.string.browse_mark_watched)) }
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = forgetCard) {
+                    if (movie.resumePositionMs != null) OutlinedButton(onClick = viewModel::clearProgress, enabled = !busy) { Text(stringResource(dev.ottlib.tv.R.string.browse_remove_continue)) }
+                    OutlinedButton(onClick = {
+                        val url = viewModel.streamUrl()
+                        if (url == null || !openInExternalPlayer(context, url, movie.title)) Toast.makeText(context, "No other video player is installed", Toast.LENGTH_LONG).show()
+                    }, enabled = !movie.missing) { Text("Play in another app") }
+                }
+                // Its own row: the row above can already hold two long buttons and doesn't wrap.
+                if (findAvailable) Row(modifier = forgetCard) {
+                    OutlinedButton(onClick = { container.findLauncher.find(movie.title, movie.year, movie.imdbId) }, modifier = Modifier) { Text("Find in Hashlark") }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = forgetCard) {
+                    if (canMaintain) OutlinedButton(onClick = { metadataOpen = true }, modifier = Modifier.focusRequester(metadataFocus)) {
+                        Text(if (movie.metadataStatus == "suggested") "Review suggested matches" else "Manage metadata")
+                    }
+                    val isShow = movie.showKey != null
+                    if (copies > 0) OutlinedButton(onClick = { actions.onCompare(movie.id) }) { Text(if (copies == 1) "Compare with 1 other copy" else "Compare with $copies other copies") }
+                    OutlinedButton(onClick = viewModel::toggleHidden) { Text(if (hidden) (if (isShow) "Unhide show" else "Unhide") else (if (isShow) "Hide show on this TV" else "Hide on this TV")) }
+                }
+
+                TechnicalDetails(movie)
             }
 
             nextMovie?.let { next ->
@@ -174,7 +194,6 @@ private fun MovieDetails(movie: Movie, viewModel: DetailsViewModel, actions: Det
             } else if (movie.cast.isNotEmpty()) {
                 Text("Starring ${movie.cast.take(5).joinToString(", ")}", style = MaterialTheme.typography.bodyMedium, color = OttlibColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            TechnicalDetails(movie)
             collection?.let { saga ->
                 CollectionRow(
                     saga,
@@ -206,7 +225,7 @@ private fun MovieDetails(movie: Movie, viewModel: DetailsViewModel, actions: Det
             }
         }
     }
-    // First entry focuses Play (Find in Hashlark on a missing title, where Play is disabled); returning puts focus back on
+    // First entry focuses Play, or More if unavailable. Returning puts focus back on
     // the card that had it (the first button when that card is gone).
     LaunchedEffect(movie.id) {
         // The saved card's row (cast, collection, recommendations) may compose a few frames later: retry before Play.
@@ -214,9 +233,9 @@ private fun MovieDetails(movie: Movie, viewModel: DetailsViewModel, actions: Det
         if (restoreKey != null) repeat(10) {
             if (!restored) { withFrameNanos { }; restored = runCatching { restore.requestFocus() }.getOrDefault(false) }
         }
-        if (!restored) (if (movie.missing && findAvailable) findFocus else primary).tryRequestFocus()
+        if (!restored) (if (movie.missing || more) moreFocus else primary).tryRequestFocus()
     }
-    if (metadataOpen) {
+    if (metadataOpen && canMaintain) {
         val editor = viewModel(key = "metadata-${movie.id}") { MetadataViewModel(container.api, container.metadataRefresh, movie) }
         MetadataDialog(movie, editor, onDismiss = { metadataOpen = false; restoreMetadataFocus = true })
     }

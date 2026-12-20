@@ -1,5 +1,6 @@
 package dev.ottlib.mobile.ui.profiles
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -53,6 +54,7 @@ fun ProfileManageScreen(onBack: () -> Unit) {
     val container = appContainer()
     val viewModel = viewModel { ProfileManageViewModel(container.api, container.profileSession) }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val allowed by container.canMaintain.collectAsStateWithLifecycle()
     var dialog by remember { mutableStateOf<ManageDialog?>(null) }
     val open: (ManageDialog) -> Unit = { viewModel.clearError(); dialog = it }
     // A change the server accepted closes the dialog it came from.
@@ -72,8 +74,9 @@ fun ProfileManageScreen(onBack: () -> Unit) {
         }
         Box(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(bottom = 24.dp)) {
-                state.profiles.forEach { profile -> ProfileRow(profile, state, profileActions(viewModel.rightsFor(profile)), open) }
-                if (state.canAdd) {
+                state.profiles.forEach { profile -> ProfileRow(profile, state, if (allowed || profile.id == state.me?.id) profileActions(viewModel.rightsFor(profile)) else emptyList(), open) }
+                if (!allowed) Text(stringResource(dev.ottlib.mobile.R.string.browse_manage_profiles_pc), Modifier.padding(16.dp))
+                if (allowed && state.canAdd) {
                     TextButton(onClick = { open(ManageDialog.Form(null)) }, modifier = Modifier.padding(horizontal = 8.dp)) {
                         Icon(Icons.Filled.Add, contentDescription = null)
                         Text("Add profile", modifier = Modifier.padding(start = 8.dp))
@@ -90,7 +93,13 @@ fun ProfileManageScreen(onBack: () -> Unit) {
         }
     }
 
-    ManageDialogs(dialog, state, viewModel) { dialog = null; viewModel.clearError() }
+    val own = when (val current = dialog) {
+        is ManageDialog.Form -> current.target != null && current.target.id == state.me?.id
+        is ManageDialog.Pin -> current.target.id == state.me?.id
+        else -> false
+    }
+    LaunchedEffect(allowed, own) { if (!allowed && !own) dialog = null }
+    if (allowed || own) ManageDialogs(dialog, state, viewModel) { dialog = null; viewModel.clearError() }
 }
 
 @Composable

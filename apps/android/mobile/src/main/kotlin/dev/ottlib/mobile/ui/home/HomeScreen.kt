@@ -46,6 +46,7 @@ import dev.ottlib.mobile.ui.profiles.ProfileChip
 fun HomeScreen(onOpenMovie: (Long) -> Unit, onPlay: (Long) -> Unit, onSwitchProfile: () -> Unit) {
     val container = appContainer()
     val viewModel = viewModel { HomeViewModel(container.api, container.librarySync, container.hiddenTitles.keys, container.activeViewer) }
+    val errors by viewModel.rowErrors.collectAsStateWithLifecycle()
     val state by viewModel.rows.collectAsStateWithLifecycle()
     val hero by viewModel.hero.collectAsStateWithLifecycle()
     val profile by container.profileSession.state.collectAsStateWithLifecycle()
@@ -61,11 +62,16 @@ fun HomeScreen(onOpenMovie: (Long) -> Unit, onPlay: (Long) -> Unit, onSwitchProf
     }) }) { padding ->
         Column(Modifier.padding(padding)) {
             UpdateBanner(Modifier.padding(horizontal = width.gutter, vertical = 8.dp))
+            if (errors.isNotEmpty()) {
+                androidx.compose.material3.OutlinedButton(onClick = viewModel::load, modifier = Modifier.padding(horizontal = 32.dp)) {
+                    Text("Retry · " + errors.entries.joinToString { "${it.key} — ${it.value}" }, maxLines = 1)
+                }
+            }
             when (val current = state) {
                 LoadState.Loading -> LoadingMessage()
                 is LoadState.Failed -> ErrorMessage(current.message) { viewModel.load() }
                 is LoadState.Loaded -> if (current.value.isEmpty()) {
-                    EmptyMessage("Your library is empty.\nAdd folders and run a scan from the Ottlib web app.")
+                    if (errors.isEmpty()) EmptyMessage("Your library is empty.\nAdd folders and run a scan from the Ottlib web app.")
                 } else {
                     // Opening or playing a title (from a row or the hero) queues the rest of its row; Continue watching queues nothing.
                     val queueFrom = { row: HomeRow -> container.playbackSequence.select(if (row.key == "continue") emptyList() else row.items.map { it.id }, shelf = row.key.removePrefix("shelf-").toLongOrNull()) }
@@ -85,7 +91,7 @@ fun HomeScreen(onOpenMovie: (Long) -> Unit, onPlay: (Long) -> Unit, onSwitchProf
                                 )
                             }
                         }
-                        items(current.value, key = { it.key }) { row -> PosterRow(row, width) { id -> queueFrom(row); onOpenMovie(id) } }
+                        items(current.value, key = { it.key }) { row -> PosterRow(row, width, viewModel) { id -> queueFrom(row); onOpenMovie(id) } }
                     }
                 }
             }
@@ -94,11 +100,18 @@ fun HomeScreen(onOpenMovie: (Long) -> Unit, onPlay: (Long) -> Unit, onSwitchProf
 }
 
 @Composable
-private fun PosterRow(row: HomeRow, width: WindowWidth, onOpenMovie: (Long) -> Unit) {
+private fun PosterRow(row: HomeRow, width: WindowWidth, viewModel: HomeViewModel, onOpenMovie: (Long) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(row.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = width.gutter))
         LazyRow(contentPadding = PaddingValues(horizontal = width.gutter), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(row.items, key = { it.id }) { item -> PosterCard(item, onClick = { onOpenMovie(item.id) }, modifier = Modifier.width(width.posterWidth)) }
+            items(row.items, key = { it.id }) { item ->
+                val wide = row.key == HomeViewModel.CONTINUE_KEY
+                val image = if (wide) androidx.compose.runtime.produceState<String?>(null, item.id) {
+                    value = viewModel.backdrop(item.id)
+                }.value else item.backdropUrl
+                PosterCard(item.copy(backdropUrl = image), onClick = { onOpenMovie(item.id) },
+                    wide = wide, modifier = Modifier.width(if (wide) 240.dp else width.posterWidth))
+            }
         }
     }
 }

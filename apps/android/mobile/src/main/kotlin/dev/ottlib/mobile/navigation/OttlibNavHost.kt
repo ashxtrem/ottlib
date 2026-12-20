@@ -35,6 +35,11 @@ import dev.ottlib.mobile.ui.settings.SettingsScreen
 
 @Composable
 fun OttlibNavHost() {
+    val permissions = appContainer()
+    androidx.lifecycle.compose.LifecycleResumeEffect(permissions) {
+        permissions.refreshMaintenance()
+        onPauseOrDispose { }
+    }
     val nav = rememberNavController()
     SyncOutcomeToasts()
     FindMessageToasts()

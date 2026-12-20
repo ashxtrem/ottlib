@@ -58,7 +58,7 @@ fun HiddenTitlesScreen(onOpenMovie: (Long) -> Unit) {
         }
         val current = items
         if (current != null && current.isEmpty()) EmptyMessage("Nothing is hidden. Choose Hide on a title's page to keep it out of your lists.")
-        else if (current != null) PosterGrid(current, onOpen = { chosen = it }, focusRequester = firstPoster)
+        else if (current != null) PosterGrid(current, allowCardActions = false, onOpen = { chosen = it }, focusRequester = firstPoster)
     }
     LaunchedEffect(items?.isNotEmpty()) { if (items?.isNotEmpty() == true) firstPoster.tryRequestFocus() }
     chosen?.let { poster ->
