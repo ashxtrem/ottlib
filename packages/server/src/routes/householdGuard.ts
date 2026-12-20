@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { Movie } from '@ottlib/shared';
-import { versionKey, type ScannedVersion } from '../services/scanner/fileIdentity.js';
+import type { ScannedVersion } from '../services/scanner/fileIdentity.js';
 import type { HouseholdPolicy } from '../services/householdPolicy.js';
 import { profileRequired } from '../services/profileError.js';
 import { profileToken } from './profileContext.js';
@@ -97,8 +97,9 @@ export function registerHouseholdGuard(app:FastifyInstance,policy:HouseholdPolic
     if (reply.statusCode>=400) return payload;
     const artwork = r.routeOptions.url === '/api/artwork/:id/:kind/:width/:rev';
     const id = Number((r.params as {id?:string})?.id);
-    const current = r.verifiedMedia && await policy.verifiedMedia(id);
-    const stale = r.verifiedMedia && (!current || (artwork && versionKey(current) !== versionKey(r.verifiedMedia)));
+    // CatalogArtwork verifies the file immediately before its final synchronous
+    // session and policy checks. Never reopen an async gap after those checks.
+    const stale = !artwork && r.verifiedMedia && !await policy.verifiedMedia(id);
     const revoked = artwork && ((r.streamGrantQuery && policy.resolve(r.streamGrantQuery.slice('?grant='.length), id) !== r.profileId) ||
       (token && r.profileSessions.sessionProfile(token) !== r.profileId));
     if (stale || revoked || ((r.verifiedMedia || ['GET','HEAD'].includes(r.method)) && epoch!==policy.refresh())) {

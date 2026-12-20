@@ -5,9 +5,7 @@ type Render = (live: () => boolean) => Promise<Result>;
 interface Job {
   optional: boolean;
   render: Render;
-  waiters: Set<() => boolean>;
-  done: Promise<Result>;
-  finish: (value: Result) => void;
+  waiters: Set<{ live: () => boolean; finish: (value: Result) => void }>;
   timeout: NodeJS.Timeout;
 }
 
@@ -23,28 +21,35 @@ export class ArtworkQueue {
     if (!job) {
       if (this.pending.size >= limits.jobs ||
           (optional && [...this.pending.values()].filter(j => j.optional).length >= limits.optionalJobs)) return null;
-      let finish!: Job['finish'];
-      const done = new Promise<Result>(resolve => { finish = resolve; });
       const timeout = setTimeout(() => this.remove(key, null), limits.waitMs);
-      job = { optional, render, waiters: new Set(), done, finish, timeout };
+      job = { optional, render, waiters: new Set(), timeout };
       this.pending.set(key, job);
     }
     const submitted = job;
-    const cancel = () => {
-      submitted.waiters.delete(live);
-      if (!submitted.waiters.size && submitted !== this.running && this.pending.get(key) === submitted) this.remove(key, undefined);
-    };
-    signal?.addEventListener('abort', cancel, { once: true });
-    job.waiters.add(live);
-    this.pump();
-    return job.done.finally(() => signal?.removeEventListener('abort', cancel));
+    return new Promise<Result>(resolve => {
+      const waiter = {
+        live,
+        finish: (value: Result) => {
+          signal?.removeEventListener('abort', cancel);
+          resolve(value);
+        }
+      };
+      const cancel = () => {
+        submitted.waiters.delete(waiter);
+        waiter.finish(undefined);
+        if (!submitted.waiters.size && submitted !== this.running) this.remove(key, undefined);
+      };
+      signal?.addEventListener('abort', cancel, { once: true });
+      submitted.waiters.add(waiter);
+      this.pump();
+    });
   }
 
   private remove(key: string, value: Result) {
     const job = this.pending.get(key)!;
     clearTimeout(job.timeout);
     this.pending.delete(key);
-    job.finish(value);
+    for (const waiter of job.waiters) waiter.finish(value);
   }
 
   private pump() {
@@ -54,7 +59,7 @@ export class ArtworkQueue {
     this.cards = job.optional ? 0 : this.cards + 1;
     this.running = job;
     clearTimeout(job.timeout);
-    const live = () => [...job.waiters].some(check => check());
+    const live = () => [...job.waiters].some(waiter => waiter.live());
     void job.render(live).catch(() => null).then(value => {
       this.remove(key, value);
       this.running = undefined;

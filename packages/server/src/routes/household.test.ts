@@ -1,3 +1,4 @@
+import { HouseholdPolicy } from '../services/householdPolicy.js';
 import { FfmpegLocator } from '../providers/transcode/ffmpegLocator.js';
 import { fakeJpeg } from '../services/frames/frameFixture.js';
 import {randomUUID} from 'node:crypto';
@@ -312,4 +313,37 @@ it('distinguishes unavailable encoding from transient artwork errors', async () 
   expect(busy.statusCode).toBe(503);
   expect(busy.headers['retry-after']).toBe('1');
   expect(busy.json()).toEqual({error:'BUSY'});
+});
+
+it('keeps the last restricted cache lookup before bearer validation, even on a grant-only request', async () => {
+  const {call,owner,select,authenticate} = await setup();
+  await call('/api/profiles/1/pin',owner,'PUT',{pin:'1234'});
+  await call(policy,owner,'PUT',{...rule,allow:[1]});
+  const {token} = (await call('/api/auth/pin',owner,'PUT',{newPin:'3841'})).json();
+  authenticate(token);
+  const kid = await select(2);
+  const url = (await call('/api/catalog',kid)).json().items[0].artwork.fallback480;
+  const {grant} = (await call('/api/movies/1/media-grant',kid,'POST')).json();
+  const link = url + '?grant=' + grant;
+  vi.spyOn(FfmpegLocator.prototype,'locate').mockResolvedValue({
+    path:'test', version:'test', encoders:new Set(), filters:new Set(),
+    run:async args => {
+      writeFileSync(args.at(-1)!,fakeJpeg);
+      return {code:0,stdout:'',stderr:''};
+    }
+  });
+  expect((await call(link)).statusCode).toBe(200);
+  const verify = HouseholdPolicy.prototype.verifiedMedia;
+  const lookups = vi.spyOn(HouseholdPolicy.prototype,'verifiedMedia');
+  expect((await call(link)).statusCode).toBe(200);
+  // Request authorization, cache selection, final version check. No fourth lookup in onSend.
+  expect(lookups).toHaveBeenCalledTimes(3);
+  lookups.mockClear();
+  lookups.mockImplementation(async function(this: HouseholdPolicy, id) {
+    const media = await verify.call(this,id);
+    if (lookups.mock.calls.length === 3) await call('/api/auth/logout',undefined,'POST');
+    return media;
+  });
+  expect((await call(link)).statusCode).toBe(404);
+  expect((await call(link)).statusCode).toBe(401);
 });

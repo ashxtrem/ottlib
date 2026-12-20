@@ -125,3 +125,34 @@ it('reuses disk entries only for the same viewer and unchanged local source', as
     expect(await request(1)).toBeUndefined();
   } finally { await rm(root,{recursive:true,force:true}); }
 });
+
+it('releases disconnected duplicates without waiting for a shared still or rechecking their media', async () => {
+  const file = fixture(1);
+  const urls = variants(file,true);
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => {release=resolve;});
+  const run = vi.fn(async (args:string[]) => {
+    if (args.includes('-skip_frame')) await gate;
+    await writeFile(args.at(-1)!,fakeJpeg);
+    return success;
+  });
+  const media = vi.fn(async () => true as const);
+  const art = new CatalogArtwork({artwork:()=>file},'',binary(run),()=>false,
+    {movieFile:async()=>({id:1,path:'fixture/a.mkv',folderPath:'fixture',filename:'a.mkv',missing:false})},
+    {bind:()=>({...access.bind(1,1),media})});
+  const card = () => art.render(1,'fallback',480,urls.fallback480.split('/').at(-1)!,1);
+  expect(await card()).toEqual(fakeJpeg);
+  const controllers = Array.from({length:64},()=>new AbortController());
+  const pending = controllers.map(({signal}) => art.render(1,'still',480,urls.still480.split('/').at(-1)!,1,{signal}));
+  await vi.waitFor(()=>expect(run).toHaveBeenCalledTimes(2));
+  try {
+    expect(await card()).toBeNull();
+    media.mockClear();
+    for (const controller of controllers.slice(0,-1)) controller.abort();
+    await new Promise<void>(resolve=>setImmediate(resolve));
+    expect(media).not.toHaveBeenCalled();
+    expect(await card()).toEqual(fakeJpeg);
+  } finally { release(); }
+  expect(await Promise.all(pending)).toEqual([...Array(63).fill(undefined),fakeJpeg]);
+  expect(run).toHaveBeenCalledTimes(2);
+});

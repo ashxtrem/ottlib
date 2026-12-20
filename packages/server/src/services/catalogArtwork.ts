@@ -75,6 +75,7 @@ export class CatalogArtwork {
       const key = (size: number) => digest(JSON.stringify([scope.namespace, id, kind, size, rev, file, version]));
       const target = key(width);
       const cached = await this.cache.get(target);
+      if (request.signal?.aborted) return;
       if (cached) return await current() && live() ? cached : undefined;
       if (!live()) return;
       const render = async (wanted: () => boolean) => {
@@ -93,9 +94,11 @@ export class CatalogArtwork {
         return bytes;
       };
       let result = this.pressure() ? null : await this.queue.submit(target, kind === 'still', render, live, request.signal);
+      if (request.signal?.aborted) return;
       if (!result && live()) {
         for (const smaller of widths[kind].filter(w => w < width).reverse()) {
           const fallback = await this.cache.get(key(smaller));
+          if (request.signal?.aborted) return;
           if (fallback) { result = fallback; break; }
         }
       }
