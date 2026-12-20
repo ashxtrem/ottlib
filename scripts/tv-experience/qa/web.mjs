@@ -46,6 +46,20 @@ export async function browse({ origin, root, save }) {
     await page.waitForFunction(() => document.activeElement?.getAttribute('href') === '/watch/1');
     evidence.restoredPlayFocus = true;
     await shot('back');
+    await page.setViewportSize({ width: 320, height: 720 });
+    const checkWidth = async () => assert(await page.evaluate(() =>
+      document.documentElement.scrollWidth <= innerWidth), 'Unexpected horizontal page scroll');
+    await checkWidth();
+    await page.locator('article[data-card-id]').first().waitFor();
+    assert.equal(await page.getByText('Customize Home', { exact: true }).count(), 0);
+    await page.locator('button[aria-haspopup=menu]').first().click();
+    await page.getByRole('menuitem', { name: 'Customize Home' }).click();
+    await button('Reset row order and visibility').waitFor();
+    await checkWidth();
+    await shot('customize');
+    await page.getByRole('navigation', { name: 'Sections' }).getByText('Home', { exact: true }).click();
+    await page.locator('article[data-card-id]').first().waitFor();
+    await shot('compact-home');
     assert.deepEqual(evidence.errors, []);
   } catch (error) {
     await shot('failure').catch(() => {});

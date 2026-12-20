@@ -41,7 +41,7 @@ export async function browse({ root, origin, requests, save, mediaStarts, unmatc
       if (attrs.package !== pkg) return [];
       const [l,t,r,b] = attrs.bounds.match(/\d+/g).map(Number);
       return [{ label: [attrs.text, attrs['content-desc']].filter(Boolean).join(' '),
-        bounds: [l,t,r,b], field: attrs.class.endsWith('EditText'), focused: attrs.focused === 'true', x: (l+r)>>1, y: (t+b)>>1 }];
+        bounds: [l,t,r,b], description: attrs['content-desc'], field: attrs.class.endsWith('EditText'), focused: attrs.focused === 'true', x: (l+r)>>1, y: (t+b)>>1 }];
     });
     record(nodes.filter(n => n.label || n.focused || n.field).slice(0, 40));
     return nodes;
@@ -133,9 +133,20 @@ export async function browse({ root, origin, requests, save, mediaStarts, unmatc
       selected = first;
       await key('DPAD_CENTER');
     } else {
-      // Hero text can repeat the card label, so prefer the tappable row below it.
-      const matches = (await dump()).filter(title);
-      await tap(matches.at(-1) ?? card);
+      nodes = await dump();
+      assert(!nodes.some(n => ['Options', 'Customize Home', 'Preview'].includes(n.label)), 'Unexpected Home controls');
+      await tap(await find(n => n.label === 'Library'));
+      const movies = await find(n => n.label === 'Movies');
+      const display = await shell('dumpsys', 'window', 'displays');
+      const status = display.match(/type=statusBars frame=\[0,0\]\[\d+,(\d+)\] visible=true/);
+      assert(status, 'Expected a visible status bar on the phone emulator');
+      assert(movies.bounds[1] >= Number(status[1]), 'Library controls overlap the status bar');
+      await find(title);
+      await shot('library');
+      await tap(await find(n => n.label === 'Home'));
+      // Compose exposes the title and year on the poster and plain text on its caption.
+      const poster = await find(n => title(n) && n.description);
+      await tap(poster);
     }
     await wait(900);
     const streaming = () => requests.slice(start).some(r => /\/api\/(stream|hls)\//.test(r.route) && [200,206].includes(r.status));

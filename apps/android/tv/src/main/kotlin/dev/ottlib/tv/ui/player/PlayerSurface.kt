@@ -83,6 +83,7 @@ fun PlayerSurface(
     var playerView by remember { mutableStateOf<PlayerView?>(null) }
     var picture by remember { mutableStateOf<PictureModeController?>(null) }
     MatchDisplay(player, controls.matchRate && keysEnabled)
+    if (dev.ottlib.tv.ProjectorPlayback.isGp520) ProjectorMenu()
     val unified = controls.unified
     val focus = remember { ControlFocus() }
     var menu by remember { mutableStateOf<Menu?>(null) }
@@ -321,6 +322,9 @@ fun PlayerSurface(
                 },
                 modifier = Modifier.align(Alignment.CenterEnd),
             )
+        }
+        if (!burnedIn) playerView?.let {
+            ProjectorCaptions(it, player, controlsVisible || scrubState != null || pillVisible)
         }
     }
 }

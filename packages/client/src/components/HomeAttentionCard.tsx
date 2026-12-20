@@ -18,7 +18,14 @@ export function HomeAttentionCardView({ checks }: { checks: HealthCheckResult[] 
   </section>;
 }
 
-export function HomeAttentionCard() {
+export function HomeAttentionCard({ compact = false }: { compact?: boolean }) {
   const { query } = useHealth();
-  return <HomeAttentionCardView checks={attentionChecks(query.data)} />;
+  const checks = attentionChecks(query.data);
+  if (compact && checks.length && !checks.some(check => check.state === 'fail')) {
+    return <details>
+      <summary className="cursor-pointer text-sm text-warning">Needs attention ({checks.length})</summary>
+      <HomeAttentionCardView checks={checks} />
+    </details>;
+  }
+  return <HomeAttentionCardView checks={checks} />;
 }

@@ -112,14 +112,14 @@ fun TitleScreen(vm: CatalogViewModel, source: String?, nav: CatalogNavigation, b
 
 
     if (compact || detail == null || detail.seasons.isEmpty()) {
-        LazyColumn(Modifier.fillMaxSize(), state = episodeState, contentPadding = PaddingValues(20.dp),
+        LazyColumn(Modifier.fillMaxSize().safeDrawingPadding(), state = episodeState, contentPadding = PaddingValues(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             titleContent()
             episodeContent()
             closeContent()
         }
     } else {
-        Row(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxSize().safeDrawingPadding()) {
             LazyColumn(Modifier.weight(0.42f), contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 titleContent()

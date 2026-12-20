@@ -47,7 +47,11 @@ object PlayerDefaults {
 }
 
 /** Builds the ExoPlayer used for direct play of files streamed from `/api/stream/:id`. */
-class OttlibPlayerFactory(private val context: Context, private val httpClient: OkHttpClient) {
+class OttlibPlayerFactory(
+    private val context: Context,
+    private val httpClient: OkHttpClient,
+    private val bufferTargetBytes: Int? = null,
+) {
     /** Shared by every player this factory makes, so one failed passthrough output decodes for the rest of the session. */
     val passthrough = PassthroughState()
 
@@ -58,6 +62,12 @@ class OttlibPlayerFactory(private val context: Context, private val httpClient: 
         val trackSelector = DefaultTrackSelector(context).apply { parameters = trackParameters(this, settings) }
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(PlayerDefaults.MIN_BUFFER_MS, PlayerDefaults.MAX_BUFFER_MS, PlayerDefaults.START_BUFFER_MS, PlayerDefaults.REBUFFER_MS)
+            .apply {
+                bufferTargetBytes?.let {
+                    setTargetBufferBytes(it)
+                    setPrioritizeTimeOverSizeThresholds(false)
+                }
+            }
             .build()
         return ExoPlayer.Builder(context, renderers)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))

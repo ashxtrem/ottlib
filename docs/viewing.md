@@ -23,6 +23,12 @@ To rearrange Home, open **Profile → Customize Home** and select a numbered row
 
 For individual videos, unrestricted viewers can open **Profile → All files**. If the library contains only unmatched videos and Home is empty, the **All files** shortcut also appears directly on Home.
 
+### Grouped Home on Android phones, tablets and web
+
+On Android, tap a poster for details or press and hold it for title and row actions. **Preview** brings that title to the top of Home. The three-dot button opens actions for the featured title. Open **Settings → Customize Home** to arrange rows, reset visibility or change autoplay. **Settings → All files** includes unmatched videos for unrestricted profiles.
+
+On web, servers with grouped Home enabled open it by default. **Browse** searches the grouped library. Select a row heading to see the full row or use the bookmark on a poster to change My List. Open the profile menu for **Customize Home**, **All files** and, where available, **Classic Home**. Restricted profiles have a separate **Customize Home** link and cannot browse individual files.
+
 ## What plays next
 
 Starting a single film from search does not queue the other results. In clients using explicit queues, choose series playback for consecutive episodes or start an ordered shelf to follow its sequence. Resume can restore a saved queue. Starting the title as a single item leaves that queue behind. Collections require confirmation. Check the next title when the order changes, an episode is missing, a version is uncertain or the next title was already watched. Restricted profiles use single-item playback.
