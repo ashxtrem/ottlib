@@ -15,7 +15,14 @@ function box(name: string, ...parts: Buffer[]) {
   return Buffer.concat([words(body.length + 8), Buffer.from(name), body]);
 }
 
+const sps = Buffer.from('6742c01eda0280b7fe5c05050502', 'hex');
+const pps = Buffer.from('68ce3c80', 'hex');
+const avcConfig = Buffer.concat([
+  Buffer.from([1, 66, 192, 30, 255, 225, 0, sps.length]), sps, Buffer.from([1, 0, pps.length]), pps
+]);
+
 const defaults = {
+  avcConfig,
   sync: [1, 3, 5], durations: [2, 500, 4, 1000], duration: 5000, movieDuration: 5000,
   scale: 1000, offset: 8, shift: 100, composition: [6, 100], rate: 65536,
 };
@@ -24,7 +31,7 @@ function fixture(overrides: Partial<typeof defaults> = {}) {
   const f = { ...defaults, ...overrides };
   const header = (duration: number) => words(0, 0, 0, f.scale, duration);
   const table = box('stbl',
-    box('stsd', words(0, 1), box('avc1', words(0, 1), Buffer.alloc(70), box('avcC', Buffer.from([1])))),
+    box('stsd', words(0, 1), box('avc1', words(0, 1), Buffer.alloc(70), box('avcC', f.avcConfig))),
     box('stsz', words(0, 1, 6)), box('stsc', words(0, 1, 1, 6, 1)), box('stco', words(0, 1, f.offset)),
     box('stts', words(0, f.durations.length / 2, ...f.durations)),
     box('ctts', words(0, f.composition.length / 2, ...f.composition)),
@@ -36,6 +43,18 @@ function fixture(overrides: Partial<typeof defaults> = {}) {
 
 describe('MP4 sync samples', () => {
   const range = { start: 8, end: 14 };
+  it('rejects truncated AVC configuration records and invalid SPS or PPS lengths', () => {
+    for (let end = 0; end < avcConfig.length; end++) {
+      expect(parseMp4Index(fixture({ avcConfig: avcConfig.subarray(0, end) }), range)).toBeNull();
+    }
+    for (const offset of [6, 9 + sps.length]) {
+      for (const length of [0, 65535]) {
+        const damaged = Buffer.from(avcConfig);
+        damaged.writeUInt16BE(length, offset);
+        expect(parseMp4Index(fixture({ avcConfig: damaged }), range)).toBeNull();
+      }
+    }
+  });
   it('maps variable frame durations and a full-length edit onto the film timeline', () => {
     expect(parseMp4Index(fixture(), range)).toEqual([0, 1000, 3000]);
   });

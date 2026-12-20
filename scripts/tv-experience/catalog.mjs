@@ -32,9 +32,9 @@ export function catalog() {
   return {
     revision: 1, now,
     libraries: {
-      empty: [], single: four.slice(0, 1), noArt: four, unmatched: atlas,
+      empty: [], single: [{ ...four[0] }], noArt: structuredClone(four), unmatched: structuredClone(atlas),
       missing: [{ ...film('Missing'), missing: true }], hidden: four.map(item => ({ ...item, hidden: true })),
-      mixed,
+      mixed: structuredClone(mixed),
       large: sequence(10000, n => ({
         ...film('Match ' + n), title: 'Match ' + n + (n % 25 ? '' : ' العربية ' + '長い翻訳'.repeat(20)),
         art: n % 2 ? 'generated' : null, hidden: n <= 100, shelf: n <= 9000 ? 1 : 2 + n % 19
@@ -49,11 +49,12 @@ export function catalog() {
 }
 
 export function metadataStub(name) {
+  const rows = structuredClone(mixed);
   return {
     name,
     async search(title, year) {
-      const row = mixed.find(item => item.title === title && item[name] && (year == null || item.year === year));
-      return row ? { title: row.title, year: row.year ?? null, id: row[name] } : null;
+      const row = rows.find(item => item.title === title && item[name] && (year == null || item.year === year));
+      return row ? { title: row.title, year: row.year ?? null, id: structuredClone(row[name]) } : null;
     }
   };
 }

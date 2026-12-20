@@ -109,6 +109,33 @@ function syncTimes(boxes: Boxes, media: MediaRange, timing: ReturnType<typeof cl
   return result;
 }
 
+/** Check the AVCDecoderConfigurationRecord framing without decoding the video bitstream. */
+function validateAvcConfig(data: Buffer) {
+  requireValid(data.length >= 7 && data[0] === 1 && data[4] === 0xff && (data[5] & 0xe0) === 0xe0);
+  let pos = 6;
+  function parameterSets(count: number, kind: number) {
+    requireValid(count > 0);
+    for (let i = 0; i < count; i++) {
+      const length = data.readUInt16BE(pos);
+      pos += 2;
+      requireValid(length >= (kind === 7 ? 5 : 2) && pos + length <= data.length);
+      requireValid((data[pos] & 0x9f) === kind);
+      pos += length;
+    }
+  }
+  parameterSets(data[5] & 31, 7);
+  parameterSets(data.readUInt8(pos++), 8);
+  if (pos < data.length) {
+    // Optional chroma format, bit depths and sequence parameter set extensions.
+    requireValid([100, 110, 122, 144].includes(data[1]) && data.length >= pos + 4);
+    requireValid((data[pos] & 0xfc) === 0xfc && (data[pos + 1] & 0xf8) === 0xf8 && (data[pos + 2] & 0xf8) === 0xf8);
+    const extensions = data[pos + 3];
+    pos += 4;
+    if (extensions) parameterSets(extensions, 13);
+  }
+  requireValid(pos === data.length);
+}
+
 export function parseMp4Index(movie: Buffer, media: MediaRange): number[] | null {
   try {
     const root = children(movie);
@@ -133,7 +160,7 @@ export function parseMp4Index(movie: Buffer, media: MediaRange): number[] | null
       requireValid(description.readBigUInt64BE() === 1n);
       const avc = one(children(description.subarray(8)), 'avc1');
       requireValid(avc.length >= 78 && avc.readUInt16BE(6) === 1);
-      requireValid(one(children(avc.subarray(78)), 'avcC').readUInt8() === 1);
+      validateAvcConfig(one(children(avc.subarray(78)), 'avcC'));
       return syncTimes(tables, media, timing, shift);
     }
   } catch { return null; }

@@ -46,7 +46,18 @@ function playback() {
     '-metadata:s:a:0', 'language=eng', '-metadata:s:a:1', 'language=fra', source);
   run('-i', source, '-i', subtitle, '-map', '0', '-map', '1', '-c', 'copy', '-disposition:s:0', 'forced', join(folder, 'Embedded.mkv'));
   run('-i', source, '-map', '0', '-c', 'copy', '-movflags', '+frag_keyframe+empty_moov', join(folder, 'Fragmented.mp4'));
-  run('-i', source, '-c:v', 'copy', '-c:a', 'ac3', join(folder, 'Surround.mkv'));
+  const surround = join(folder, 'Surround.mkv');
+  const tones = [440, 550, 660, 80, 770, 880].map(hz => `0.1*sin(2*PI*${hz}*t)`).join('|');
+  run('-i', source, '-f', 'lavfi', '-i', `aevalsrc=${tones}:s=48000:d=16:c=5.1(side)`,
+    '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', '-c:a', 'ac3', '-b:a', '448k', surround);
+  const probe = spawnSync(process.env.FFPROBE_PATH || 'ffprobe', [
+    '-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=codec_name,channels,channel_layout', '-of', 'json', surround
+  ], { windowsHide: true, encoding: 'utf8', timeout: 30000 });
+  if (probe.error || probe.status !== 0) throw probe.error || new Error(probe.stderr);
+  const audio = JSON.parse(probe.stdout).streams[0];
+  if (audio?.codec_name !== 'ac3' || audio.channels !== 6 || !['5.1', '5.1(side)'].includes(audio.channel_layout)) {
+    throw new Error(`Expected 5.1 AC-3 in Surround.mkv, got ${probe.stdout}`);
+  }
   if (process.argv.includes('--benchmark')) {
     for (const codec of ['libx264', 'copy']) {
       const log = run('-benchmark', '-i', source, '-map', '0:v:0', '-map', '0:2', '-c:v', codec,
