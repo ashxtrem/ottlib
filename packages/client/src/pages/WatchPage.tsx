@@ -160,11 +160,13 @@ function WatchPlayer({ file,intent, series, run, preferences, movieId, shelfId, 
     switchTo({ ...change, startMs: positionMs });
   }, [video, switchStartMs, source?.resumePositionMs, switchTo]);
   useEffect(()=>{
-    if(!source || !playback.expiresAtMs)return;
-    const renew=setTimeout(()=>reopen({audioOrder:source.audioOrder,burnSubtitleOrder:source.burnSubtitleOrder}),
-      Math.max(1000,playback.expiresAtMs-Date.now()-60000));
+    if(!source || !playback.expiresAtMs || !video || state.paused || state.ended)return;
+    // Reopening mounts an autoplaying surface. Recheck the live element if pause races the timer.
+    const renew=setTimeout(()=>{
+      if(!video.paused && !video.ended)reopen({audioOrder:source.audioOrder,burnSubtitleOrder:source.burnSubtitleOrder});
+    },Math.max(0,playback.expiresAtMs-Date.now()-60000));
     return ()=>clearTimeout(renew);
-  },[playback.expiresAtMs,source,reopen]);
+  },[playback.expiresAtMs,source,reopen,video,state.paused,state.ended]);
   const memory = useTrackMemory(movieId,viewer?.scope,series,{audio:preferences?.audioLanguage ?? undefined,subtitle:preferences?.subtitleLanguage ?? undefined});
   const tracks = usePlayerTracks({ video, source, reopen, restart: switchTo, remembered: memory.wanted, onPick: memory.record });
   const picture = usePictureMode(movieId);

@@ -1,4 +1,4 @@
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type { BrowsePage, BrowseItem, Season, TitleDetail, QueueIntent } from '@ottlib/shared/catalog';
 import { useCatalog, useEdit, useCapabilities } from './useCatalog';
 import { Art, ListButton, Status, button, primary, detailPath, minutes } from './Cards';
@@ -55,6 +55,9 @@ function MarkSeason({season,revision}:{season:Season;revision:string}) {
 
 function Versions({detail,collection}:{detail:TitleDetail;collection:boolean}) {
   const {item,versions}=detail;
+  const navigate=useNavigate();
+  // A missing resume edition still identifies the exact episode. A series gap does not.
+  const missingResume=!item.canPlay && item.requiresConfirmation && item.editionId!=null && item.resumePositionMs!=null;
   const {scope,caps,owner}=useCapabilities();
   const storage=pageStorage();
   const key='ottlib-cut:'+scope+':'+(item.kind==='series'?item.movieId:item.key);
@@ -80,7 +83,7 @@ function Versions({detail,collection}:{detail:TitleDetail;collection:boolean}) {
       {caps?.features.list===1 && <ListButton item={item}/>}
     </div>
     {item.reason && <p>{item.reason}</p>}
-    {(item.kind!=='series' || item.movieId) && <details open={versions.length>1}>
+    {(item.kind!=='series' || item.movieId || missingResume) && <details open={versions.length>1}>
       <summary className="cursor-pointer">Versions & file tools ({versions.length})</summary>
       {versions.map(v=><div key={v.movieId} className="my-2 flex flex-wrap items-center gap-3 rounded-lg bg-surface p-3 text-sm">
         <div className="min-w-0 flex-1 basis-56">
@@ -89,6 +92,10 @@ function Versions({detail,collection}:{detail:TitleDetail;collection:boolean}) {
           <p className="text-muted">Audio {v.audioLanguages.join(', ') || 'unknown'} · Subtitles {v.subtitleLanguages.join(', ') || 'unknown'}</p>
         </div>
         {item.canPlay && v.available && play(v.movieId,intent,'Play this file')}
+        {missingResume && v.available && <button className={button} onClick={()=>{
+          if(confirm('Your previous edition is unavailable. Play file #'+v.movieId+' with its own progress?'))
+            navigate(playerPath(item,v.movieId,intent));
+        }}>Play alternate edition</button>}
         {caps?.features.restricted?<span>File #{v.movieId}</span>:<Link className={button} to={'/movie/'+v.movieId}>File #{v.movieId} & details</Link>}
         {owner && caps?.features.markers===1 && <MarkerEditor id={v.movieId}/>}
       </div>)}
