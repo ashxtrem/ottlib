@@ -62,6 +62,10 @@ class ConnectionManager(private val store: ServerStore, private val tokens: Auth
 
     suspend fun forget() {
         store.clear()
+        disconnect()
+    }
+
+    fun disconnect() {
         active.value = null
         info.value = null
     }

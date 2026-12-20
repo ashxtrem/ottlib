@@ -56,6 +56,17 @@ class ProfileSessionStore(private val context: Context) : ProfileTokens {
             .mapNotNull { (key, value) -> if (key.name.startsWith(PREFIX) && value is String) key.name.removePrefix(PREFIX) to value else null }
             .toMap().also { cached = it }
 
+    /** A missing capability endpoint must never downgrade a previously protected origin. */
+    private fun protectedKey(server: HttpUrl) = stringPreferencesKey("protected_origin:" + origin(server))
+
+    suspend fun wasProtected(server: HttpUrl) = context.ottlibPreferences.data.first()[protectedKey(server)] != null
+
+    suspend fun verifiedPolicy(server: HttpUrl, installation: String, protected: Boolean) {
+        context.ottlibPreferences.edit {
+            if (protected) it[protectedKey(server)] = installation else it.remove(protectedKey(server))
+        }
+    }
+
     private fun key(server: HttpUrl): Preferences.Key<String> = stringPreferencesKey(PREFIX + origin(server))
 
     companion object {

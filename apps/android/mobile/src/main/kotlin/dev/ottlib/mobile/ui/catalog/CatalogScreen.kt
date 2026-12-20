@@ -46,7 +46,7 @@ fun CatalogScreen(vm: CatalogViewModel, nav: CatalogNavigation, switch: () -> Un
             items(vm.retryActions()) { ActionButton(it) }
             if (home) {
                 item { OutlinedButton(onClick = { menu = strings.getString(R.string.catalog_customize) to vm.homeActions() }) { Text(stringResource(R.string.catalog_customize)) } }
-                item { OutlinedButton(onClick = nav.files) { Text(stringResource(R.string.catalog_files)) } }
+                if (!vm.session.restricted) item { OutlinedButton(onClick = nav.files) { Text(stringResource(R.string.catalog_files)) } }
                 item { OutlinedButton(onClick = switch) { Text(stringResource(R.string.catalog_profile)) } }
             } else {
                 if (!search && vm.screen != "list") {
@@ -115,7 +115,7 @@ fun CatalogScreen(vm: CatalogViewModel, nav: CatalogNavigation, switch: () -> Un
 private fun Feature(vm: CatalogViewModel, nav: CatalogNavigation) {
     val (source, item) = vm.featured() ?: return
     val compact = windowWidth() == WindowWidth.Compact
-    val art = item.artwork[if (compact) "backdrop480" else "backdrop960"] ?: item.backdropUrl
+    val art = item.wideArt(compact)
     if (art != null) AsyncImage(appContainer().api.resolve(art), null,
         Modifier.fillMaxWidth().height(if (compact) 150.dp else 210.dp), contentScale = ContentScale.Crop)
     Text(item.title, style = MaterialTheme.typography.headlineSmall, maxLines = 2)

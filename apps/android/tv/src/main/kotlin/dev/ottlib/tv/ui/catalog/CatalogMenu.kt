@@ -91,8 +91,8 @@ internal fun FilterMenu(vm: CatalogViewModel, nav: CatalogNavigation, close: () 
             Entry(runtime, "Up to 1440 minutes") { runtime = it.take(4) }
             Entry(rating, "Minimum rating (0–10)") { rating = it.take(4) }
             ActionButton(CatalogAction("Preview", valid) { vm.change(vm.options.copy(rules = rules, seek = null)); close() })
-            Entry(name, "Filter name") { name = it.take(100) }
-            ActionButton(CatalogAction(if (vm.options.filterId == null) strings.getString(R.string.catalog_save_filter) else strings.getString(R.string.catalog_update_filter),
+            if (!vm.session.restricted) Entry(name, "Filter name") { name = it.take(100) }
+            if (!vm.session.restricted) ActionButton(CatalogAction(if (vm.options.filterId == null) strings.getString(R.string.catalog_save_filter) else strings.getString(R.string.catalog_update_filter),
                 vm.live && name.isNotBlank() && valid) {
                 vm.change(vm.options.copy(rules = rules, seek = null))
                 vm.save(name.trim())

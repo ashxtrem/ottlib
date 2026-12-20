@@ -42,7 +42,7 @@ fun TitleScreen(vm: CatalogViewModel, source: String?, nav: CatalogNavigation, b
                         if (item.directors.isNotEmpty()) Text(item.directors.joinToString(prefix = "Directed by "), maxLines = 2)
                     }
                     val art = if (compact) item.artwork["poster240"] ?: item.posterUrl
-                        else item.artwork["backdrop960"] ?: item.backdropUrl ?: item.posterUrl
+                        else item.wideArt() ?: item.posterUrl
                     if (art != null && (compact || detail.seasons.isEmpty())) AsyncImage(appContainer().api.resolve(art), null, Modifier.width(if (compact) 88.dp else 218.dp)
                         .height(132.dp), contentScale = ContentScale.Fit)
                 }
@@ -53,6 +53,11 @@ fun TitleScreen(vm: CatalogViewModel, source: String?, nav: CatalogNavigation, b
                     itemsIndexed(actions) { i, action ->
                         ActionButton(action, if (i == 0 && vm.live) Modifier.focusRequester(focus) else Modifier)
                     }
+                }
+            }
+            if (vm.live && item.available && item.canPlay && !item.requiresConfirmation) {
+                item.movieId?.let { id ->
+                    item { PlayOnTv(id, item.caption(), vm.session) }
                 }
             }
             if (detail.versions.isNotEmpty() && (detail.versions.size > 1 || item.requiresConfirmation || !item.canPlay)) item {

@@ -11,5 +11,8 @@ data class CatalogSession(val viewer: WatchViewer, val capabilities: Capabilitie
     val scope = viewerScope + capabilities.policyRevision
     val launchKey = java.security.MessageDigest.getInstance("SHA-256").digest(scope.toByteArray())
         .take(16).joinToString("") { "%02x".format(it) }
-    val enabled = listOf("catalog", "home", "list", "preferences", "filters", "search").all(capabilities::supports)
+    val restricted = "restricted" in capabilities.features
+    val protectedMedia = restricted || "protectedMedia" in capabilities.features
+    val enabled = listOf("catalog", "home", "list", "preferences", "search").all(capabilities::supports) &&
+        (restricted || capabilities.supports("filters"))
 }

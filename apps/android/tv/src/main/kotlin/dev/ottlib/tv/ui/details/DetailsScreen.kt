@@ -2,6 +2,7 @@ package dev.ottlib.tv.ui.details
 
 import androidx.compose.ui.res.stringResource
 import android.widget.Toast
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -98,6 +99,10 @@ fun DetailsScreen(
 private fun MovieDetails(movie: Movie, viewModel: DetailsViewModel, actions: DetailsActions) {
     val container = appContainer()
     val context = LocalContext.current
+    val handoffScope = androidx.compose.runtime.rememberCoroutineScope()
+    val viewer by container.negotiated.collectAsStateWithLifecycle()
+    val policy by container.catalogSession.collectAsStateWithLifecycle()
+    val external = viewer?.takeUnless { policy?.protectedMedia == true }
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val nextMovie by viewModel.nextMovie.collectAsStateWithLifecycle()
     val hidden by viewModel.hidden.collectAsStateWithLifecycle()
@@ -162,9 +167,14 @@ private fun MovieDetails(movie: Movie, viewModel: DetailsViewModel, actions: Det
                 OutlinedButton(onClick = viewModel::toggleWatched, enabled = !busy) { Text(if (movie.watched) stringResource(dev.ottlib.tv.R.string.browse_mark_unwatched) else stringResource(dev.ottlib.tv.R.string.browse_mark_watched)) }
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = forgetCard) {
                     if (movie.resumePositionMs != null) OutlinedButton(onClick = viewModel::clearProgress, enabled = !busy) { Text(stringResource(dev.ottlib.tv.R.string.browse_remove_continue)) }
-                    OutlinedButton(onClick = {
-                        val url = viewModel.streamUrl()
-                        if (url == null || !openInExternalPlayer(context, url, movie.title)) Toast.makeText(context, "No other video player is installed", Toast.LENGTH_LONG).show()
+                    if (external != null) OutlinedButton(onClick = {
+                        handoffScope.launch {
+                            val active = external ?: return@launch
+                            if (!container.mayHandoff(active)) return@launch
+                            val url = viewModel.streamUrl(active)
+                            if (!container.mayHandoff(active)) return@launch
+                            if (url == null || !openInExternalPlayer(context, url, movie.title)) Toast.makeText(context, dev.ottlib.tv.R.string.household_no_player, Toast.LENGTH_LONG).show()
+                        }
                     }, enabled = !movie.missing) { Text("Play in another app") }
                 }
                 // Its own row: the row above can already hold two long buttons and doesn't wrap.

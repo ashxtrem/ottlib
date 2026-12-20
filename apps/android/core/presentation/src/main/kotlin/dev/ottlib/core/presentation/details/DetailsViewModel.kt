@@ -149,7 +149,14 @@ class DetailsViewModel(
         viewModelScope.launch { if (hidden.value) unhide(current.hideKey()) else hide(current) }
     }
 
-    fun streamUrl(): String? = api.resolve("/api/stream/$movieId")
+    suspend fun streamUrl(viewer: dev.ottlib.core.network.WatchViewer): String? {
+        if (viewer != api.watchViewer()) return null
+        return try {
+            val source = api.playbackSource(movieId, viewer = viewer, startProgress = false)
+            api.resolve(source.streamUrl, viewer).takeIf { viewer == api.watchViewer() }
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { null }
+    }
 
     private fun mutate(block: suspend () -> Unit) {
         if (working.value) return

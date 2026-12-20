@@ -41,6 +41,8 @@ class CatalogViewModel(
     private val app: AppContainer, val session: CatalogSession, val screen: String,
     private val key: String? = null,
     private val preferredSeason: Int? = null,
+    private val preferredSeasonId: String? = null,
+    val playingEpisode: Int? = null,
 ) : ViewModel() {
     private val api = app.api.catalog
     private val viewer = session.viewer
@@ -95,7 +97,7 @@ class CatalogViewModel(
     val live get() = cached == null && session.scope == app.catalogSession.value?.scope && viewer == app.api.watchViewer()
 
     init {
-        viewModelScope.launch { app.recentSearches.flow(recentsKey).collect { recents = it } }
+        if (!session.protectedMedia) viewModelScope.launch { app.recentSearches.flow(recentsKey).collect { recents = it } }
         viewModelScope.launch {
             app.hiddenTitles.titles.collect { titles ->
                 hidden = titles.flatMap { listOf(it.key, "m:${it.id}") }.toSet()
@@ -153,7 +155,7 @@ class CatalogViewModel(
     fun visible(id: String): List<BrowseItem> {
         val excluded = hidden ?: return emptyList()
         return pages[id]?.items.orEmpty().filterNot {
-            "m:${it.movieId}" in excluded || it.key in excluded || it.seriesId in excluded
+            "m:${it.movieId}" in excluded || it.key in excluded || it.seriesId in excluded || it.showKey in excluded
         }
     }
 
@@ -191,7 +193,7 @@ class CatalogViewModel(
 
     private suspend inline fun <reified T> summary(name: String, crossinline request: suspend () -> T): T {
         val cache = app.catalogSession.value?.takeIf {
-            it.viewer == viewer && it.scope == session.scope && it.cacheAllowed &&
+            it.viewer == viewer && it.scope == session.scope && it.cacheAllowed && !it.protectedMedia &&
                 app.connection.serverInfo.value?.authRequired == false && app.profileSession.state.value.current?.hasPin == false
         }
         val scope = session.scope + cache?.capabilities?.catalogueRevision + "/" + name
@@ -250,13 +252,14 @@ class CatalogViewModel(
                 val result = summary<TitleDetail>("detail/$key") { api.title(viewer, key, screen == "show") }
                 detail = result
                 val initial = result.seasons.find { it.id == selected?.id }
-                    ?: result.seasons.find { it.season == preferredSeason } ?: result.seasons.firstOrNull()
+                    ?: result.seasons.find { it.id == preferredSeasonId }
+                    ?: result.seasons.find { it.season == (preferredSeason ?: result.item.selectedSeason) } ?: result.seasons.firstOrNull()
                 if (initial != null) season(initial)
             }
         } else {
             sections = options.sections(screen)
             sections.forEach { load(it.id) }
-            launchTask("filters") { filters = api.filters(viewer) }
+            if (!session.restricted) launchTask("filters") { filters = api.filters(viewer) }
         }
     }
 
@@ -269,6 +272,8 @@ class CatalogViewModel(
         prefs = null
         refresh(reset = true)
     }
+
+    fun isPlayingSeason(value: Season) = preferredSeasonId?.let { value.id == it } ?: (value.season == preferredSeason)
 
     fun season(value: Season) {
         selected = value
@@ -295,7 +300,12 @@ class CatalogViewModel(
             // Rebuild the previously browsed window before replacing a deep focus anchor.
             val previousSize = if (append || cached != null) 0 else pages[id]?.items?.size ?: 0
             var tail = page
-            while (entries.size < previousSize && tail.nextCursor != null && tail.items.isNotEmpty()) {
+            val focusEpisode = if (selected?.id == id && cached == null && !append) {
+                if (selected?.id == preferredSeasonId || selected?.season == preferredSeason) playingEpisode
+                else detail?.item?.takeIf { it.selectedSeason == selected?.season }?.selectedEpisode
+            } else null
+            fun needNeighbor() = focusEpisode != null && entries.lastOrNull()?.episode?.let { it <= focusEpisode } == true
+            while ((entries.size < previousSize || needNeighbor()) && tail.nextCursor != null && tail.items.isNotEmpty()) {
                 tail = api.page(viewer, row.path, row.query + ("cursor" to tail.nextCursor))
                 entries.addAll(tail.items)
             }
@@ -307,7 +317,7 @@ class CatalogViewModel(
 
     fun rememberSearch() {
         val term = options.text
-        if (term.isNotBlank()) app.appScope.launch { app.recentSearches.add(recentsKey, term) }
+        if (!session.protectedMedia && term.isNotBlank()) app.appScope.launch { app.recentSearches.add(recentsKey, term) }
     }
 
     fun forget(term: String) { viewModelScope.launch { app.recentSearches.remove(recentsKey, term) } }

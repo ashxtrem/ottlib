@@ -25,17 +25,27 @@ import dev.ottlib.tv.ui.components.ErrorMessage
 import dev.ottlib.tv.ui.components.LoadingMessage
 
 @Composable
-fun PlayerScreen(movieId: Long, fromStart: Boolean, onExit: () -> Unit, onNext: (Long) -> Unit, onDetails: (Long) -> Unit) {
+internal fun PlayerScreen(remote: dev.ottlib.tv.navigation.RemoteReceiver, movieId: Long, fromStart: Boolean, onExit: () -> Unit, onNext: (Long) -> Unit, onDetails: (Long) -> Unit) {
     val container = appContainer()
     val viewModel = viewModel(key = "player-$movieId-$fromStart") {
-        PlayerViewModel(container.api, container.playerFactory, container.playbackPreferences, container.pictureModes, container.trackChoices, container.progressPublisher, container.appScope, movieId, fromStart, container.playbackSequence, container.autoPlayStreak, container.recovery)
+        PlayerViewModel(container.api, container.playerFactory(container.api.watchViewer()), container.playbackPreferences, container.pictureModes, container.trackChoices, container.progressPublisher, container.appScope, movieId, fromStart, container.playbackSequence, container.autoPlayStreak, container.recovery, container.catalogSession.value, container.hiddenTitles, container.playbackAccess)
+    }
+    val invalidated by viewModel.invalidated.collectAsStateWithLifecycle()
+    if (invalidated) {
+        LaunchedEffect(viewModel) { onExit() }
+        return
     }
     val session by container.catalogSession.collectAsStateWithLifecycle()
+    val checking by container.checkingPolicy.collectAsStateWithLifecycle()
+    if (checking && session?.protectedMedia == true) {
+        LaunchedEffect(viewModel) { viewModel.pauseForBackground() }
+        return
+    }
     val episodes: (@Composable (() -> Unit) -> Unit)? = viewModel.seriesKey?.let { key ->
         session?.takeIf { it.enabled }?.let { bound ->
             val picker: @Composable (() -> Unit) -> Unit = { close ->
                 val series = androidx.lifecycle.viewmodel.compose.viewModel(key = "episodes-$key-${bound.scope}") {
-                    dev.ottlib.core.presentation.catalog.CatalogViewModel(container, bound, "show", key, viewModel.playingSeason)
+                    dev.ottlib.core.presentation.catalog.CatalogViewModel(container, bound, "show", key, viewModel.playingSeason, viewModel.seasonId, viewModel.playingEpisode)
                 }
                 LaunchedEffect(Unit) { viewModel.pauseForBackground() }
                 dev.ottlib.tv.ui.catalog.EpisodePicker(series, movieId, { id ->
@@ -47,6 +57,22 @@ fun PlayerScreen(movieId: Long, fromStart: Boolean, onExit: () -> Unit, onNext: 
         }
     }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    androidx.lifecycle.compose.LifecycleResumeEffect(remote, state) {
+        val ready = state as? PlayerUiState.Ready
+        remote.release = viewModel::releasePlayback
+        remote.transport = { command ->
+            when (command.action) {
+                "play" -> ready?.player?.play()
+                "pause" -> ready?.player?.pause()
+                "stop" -> { viewModel.releasePlayback(); onExit() }
+                "seek" -> ready?.player?.let { player ->
+                    command.positionMs?.takeIf { it in 0L..player.duration }?.let { player.seekTo(it) }
+                }
+                else -> Unit
+            }
+        }
+        onPauseOrDispose { remote.transport = null; remote.release = null }
+    }
     val problem by viewModel.problem.collectAsStateWithLifecycle()
     val nextMovie by viewModel.nextMovie.collectAsStateWithLifecycle()
     val completionError by viewModel.completionError.collectAsStateWithLifecycle()
@@ -59,11 +85,11 @@ fun PlayerScreen(movieId: Long, fromStart: Boolean, onExit: () -> Unit, onNext: 
     val context = LocalContext.current
     val notice by viewModel.notice.collectAsStateWithLifecycle()
     LaunchedEffect(notice) { notice?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() } }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (state is PlayerUiState.Ready) container.recovery.retry() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (state is PlayerUiState.Ready) container.recovery.retry(manual = false) }
     val openExternally = {
-        val url = viewModel.streamUrl
+        val url = viewModel.streamUrl.takeIf { container.api.watchViewer()?.let(container::mayHandoff) == true }
         if (url != null && openInExternalPlayer(context, url, viewModel.title)) onExit()
-        else Toast.makeText(context, "No other video player is installed", Toast.LENGTH_LONG).show()
+        else Toast.makeText(context, if (session?.protectedMedia == true) dev.ottlib.tv.R.string.household_protected else dev.ottlib.tv.R.string.household_no_player, Toast.LENGTH_LONG).show()
     }
 
     // Outside the Ended branch so it fires during playback; the player stays paused with its controls up on return.
@@ -129,6 +155,7 @@ fun PlayerScreen(movieId: Long, fromStart: Boolean, onExit: () -> Unit, onNext: 
                 subtitles = viewModel.subtitles,
                 onFindSubtitles = viewModel::findSubtitles,
                 credits = viewModel.credits,
+                markers = viewModel.markers.collectAsStateWithLifecycle().value,
                 upNext = nextMovie?.let { autoPlay.message(it) },
                 onSkipCredits = {
                     // Marks the title watched, then plays the next title or leaves the player (a failed save stays here).

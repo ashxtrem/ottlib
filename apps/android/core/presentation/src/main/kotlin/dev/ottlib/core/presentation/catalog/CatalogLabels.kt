@@ -4,12 +4,21 @@ import dev.ottlib.core.model.*
 import dev.ottlib.core.network.OttlibApi
 import dev.ottlib.core.presentation.*
 
-fun BrowseItem.episodeLabel() = if (season != null && episode != null) "S${season}E${episode}" else null
+fun BrowseItem.episodeLabel(): String? {
+    val s = selectedSeason ?: season ?: return null
+    val e = selectedEpisode ?: episode ?: return null
+    return "S${s}E$e"
+}
 
 fun BrowseItem.caption() = listOfNotNull(
     episodeLabel()?.takeUnless { title.contains(it, ignoreCase = true) }, title,
     if (!available) "Unavailable" else if (requiresConfirmation) reason else null,
 ).joinToString(" · ")
+
+fun BrowseItem.wideArt(compact: Boolean = false): String? {
+    val size = if (compact) 480 else 960
+    return artwork["still$size"] ?: artwork["backdrop$size"] ?: artwork["fallback480"] ?: backdropUrl
+}
 
 fun BrowseItem.meta() = listOfNotNull(
     year, formatRuntime(null, durationMs), rating?.let { "★ $it" },
@@ -28,7 +37,8 @@ fun BrowseItem.poster(api: OttlibApi) = PosterItem(
         inList -> "My List"
         else -> episodeLabel()
     }, watched, resumePositionMs, durationMs, missing = !canPlay || movieId == null || requiresConfirmation,
-    backdropUrl = api.resolve(artwork["backdrop480"] ?: backdropUrl),
+    hideKey = hideKeyOf(movieId ?: -1L, showKey),
+    backdropUrl = api.resolve(artwork["still480"] ?: artwork["backdrop480"] ?: artwork["fallback480"] ?: backdropUrl),
 )
 
 fun CatalogVersion.description() = listOfNotNull(

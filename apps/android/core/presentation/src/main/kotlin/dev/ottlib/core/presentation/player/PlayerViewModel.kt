@@ -34,6 +34,8 @@ import dev.ottlib.core.presentation.userMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
+import dev.ottlib.core.model.hideKey
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -79,7 +81,11 @@ class PlayerViewModel(
     private val sequence: PlaybackSequence,
     private val autoPlayStreak: AutoPlayStreak,
     private val recovery: PlaybackRecovery,
+    private val catalog: dev.ottlib.core.presentation.catalog.CatalogSession?,
+    private val hidden: dev.ottlib.core.data.HiddenTitleStore,
+    access: kotlinx.coroutines.flow.Flow<Pair<dev.ottlib.core.network.WatchViewer, String?>?>,
 ) : ViewModel() {
+    val invalidated = MutableStateFlow(false)
     private val state = MutableStateFlow<PlayerUiState>(PlayerUiState.Loading)
     val uiState: StateFlow<PlayerUiState> = state.asStateFlow()
     private val currentProblem = MutableStateFlow<PlaybackProblem?>(null)
@@ -108,10 +114,27 @@ class PlayerViewModel(
     private var autoPlaySeconds = 0
     private val saving = Mutex()
     private val entry = sequence.take(movieId)
-    val seriesKey = entry?.seriesKey
+    var seriesKey = entry?.seriesKey
+        private set
+    var seasonId: String? = null
+        private set
+    val playingEpisode get() = movie?.episode
+    private val time = PlayingTime()
+    val markers = MutableStateFlow<List<dev.ottlib.core.model.Marker>>(emptyList())
+
+    private suspend fun activity() {
+        val generation = progressGeneration ?: return
+        val bound = catalog?.takeIf { it.capabilities.supports("history") } ?: return
+        try {
+            kotlinx.coroutines.withTimeoutOrNull(2000L) {
+                api.catalog.household.activity(bound.viewer, movieId, dev.ottlib.core.model.ActivityReport(generation, time.elapsed()))
+            }
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { /* Statistics never invalidate a progress write. */ }
+    }
     val playingSeason get() = movie?.season
-    private val collectionId = entry?.context?.shelfId
-    private lateinit var queue: dev.ottlib.core.model.QueueContext
+    private val collectionId get() = queue.shelfId
+    @Volatile private lateinit var queue: dev.ottlib.core.model.QueueContext
     private var automatic = false
     private val refreshing = kotlinx.coroutines.sync.Mutex()
 
@@ -134,6 +157,14 @@ class PlayerViewModel(
             null
         }
         if (superseded || owner != recovery.owner()) return@withLock
+        result?.let { decision -> decision.intent?.let { queue = dev.ottlib.core.model.QueueContext(it, decision.shelfId) } }
+        val target = result?.target
+        if (target != null && target.hideKey() in hidden.keys.first()) {
+            automatic = false
+            next.value = null
+            warning.value = null
+            return@withLock
+        }
         automatic = result?.mayAdvance() == true
         next.value = result?.target
         warning.value = result?.explanation()
@@ -209,6 +240,7 @@ class PlayerViewModel(
     fun framePreviewUrl(positionMs: Long): String? = frameTemplate?.let { api.resolve(framePreviewPath(it, positionMs), playbackViewer) }
 
     private val listener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) = time.playing(isPlaying)
         override fun onPlayerError(error: PlaybackException) {
             // The device claimed it could pass DTS/TrueHD through but couldn't open that output: the sink now refuses
             // passthrough, so preparing again decodes the audio (FFmpeg) and keeps direct play, once per title.
@@ -254,17 +286,23 @@ class PlayerViewModel(
                 }
             }
         }
+        viewModelScope.launch {
+            access.first { it == null || it.first != playbackViewer || it.second != catalog?.scope }
+            superseded = true
+            releasePlayback()
+            invalidated.value = true
+        }
         autoPlayStreak.playerOpened()
-        start()
+        if (!invalidated.value) start()
     }
 
     fun recover(discard: Boolean) {
         if (state.value !is PlayerUiState.Pending) return
         state.value = PlayerUiState.Loading
-        start(discard)
+        start(discard, manual = true)
     }
 
-    private fun start(discard: Boolean = false) {
+    private fun start(discard: Boolean = false, manual: Boolean = false) {
         cover.newItem()
         startup = viewModelScope.launch {
             try {
@@ -276,12 +314,16 @@ class PlayerViewModel(
                 }
                 check(user == recovery.owner()) { "Viewer changed" }
                 owner = user
-                when (recovery.flush(user, movieId, discard)) {
+                val file = if (catalog?.capabilities?.supports("fileLookup") == true) api.catalog.file(viewer, movieId) else null
+                seasonId = file?.seasonId
+                if (file != null) seriesKey = file.titleId.takeIf { seasonId != null }
+                // Only server-authorized verified equivalents share progress. Distinct cuts are independent.
+                for (peer in (file?.peerMovieIds.orEmpty() + movieId).distinct()) when (recovery.flush(user, peer, discard, manual)) {
                     SaveStatus.StorageError -> {
                         state.value = PlayerUiState.Pending("Cannot read saved progress. Check device storage and retry.")
                         return@launch
                     }
-                    SaveStatus.Pending -> {
+                    SaveStatus.Blocked, SaveStatus.Pending -> {
                         state.value = PlayerUiState.Pending("Progress for this title is waiting to sync. Retry or discard it before starting again.")
                         return@launch
                     }
@@ -305,7 +347,14 @@ class PlayerViewModel(
                 frameTemplate = source.framePreviewUrl
                 val resumeMs = if (fromStart) 0L else source.resumePositionMs ?: 0L
                 cover.resumeAt(resumeMs, ::framePreviewUrl)
-                credits.load(source.credits, source.autoSkipCredits)
+                if (catalog?.capabilities?.supports("markers") == true) {
+                    val ranges = try { kotlinx.coroutines.withTimeoutOrNull(2500L) { api.catalog.household.markers(viewer, movieId).markers } }
+                    catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { null }
+                    markers.value = ranges.orEmpty()
+                    if (ranges != null && ranges.none { it.kind == "credits" }) credits.load(source.credits, source.autoSkipCredits)
+                    else credits.watchCredits()
+                } else credits.load(source.credits, source.autoSkipCredits)
                 val skipBackMs = settings.skipBackSeconds * 1_000L
                 val skipForwardMs = settings.skipForwardSeconds * 1_000L
                 // Read preferences before creating a decoder: cancellation during a suspended read must not leak a player.
@@ -359,11 +408,11 @@ class PlayerViewModel(
             if (user != recovery.owner()) return@launch
             val settings = preferences.current()
             if (!settings.languagesFollowLastChoice) return@launch
-            choice.audio?.language?.let { preferences.setAudioLanguage(it) }
+            choice.audio?.language?.let { preferences.setAudioLanguage(it, user.scope) }
             val subtitleLanguage = choice.subtitle?.language
             when {
-                choice.subtitlesOff -> preferences.setSubtitleLanguage(null)
-                subtitleLanguage != null -> preferences.setSubtitleLanguage(subtitleLanguage)
+                choice.subtitlesOff -> preferences.setSubtitleLanguage(null, user.scope)
+                subtitleLanguage != null -> preferences.setSubtitleLanguage(subtitleLanguage, user.scope)
             }
         }
     }
@@ -376,7 +425,7 @@ class PlayerViewModel(
 
     suspend fun related(hidden: Set<String>): List<dev.ottlib.core.model.Recommendation> {
         val viewer = playbackViewer ?: return emptyList()
-        if (movie?.mediaType == "tv" || owner != recovery.owner() || superseded) return emptyList()
+        if (catalog?.restricted == true || movie?.mediaType == "tv" || owner != recovery.owner() || superseded) return emptyList()
         return api.relatedTitles(viewer, movieId, hidden)
     }
 
@@ -526,7 +575,7 @@ class PlayerViewModel(
             else {
                 val update = PlaybackProgressUpdate(0, 0, collectionId, order)
                 val user = checkNotNull(owner)
-                val status = recovery.save(user, PendingPlayback(user.scope, movieId, update, true)).status
+                val status = recovery.save(user, PendingPlayback(user.scope, movieId, update, true), ::activity).status
                 if (!accepted(status)) {
                     completion.value = notice.value ?: "Waiting to save watched status."
                     return@withLock false
@@ -570,6 +619,7 @@ class PlayerViewModel(
             if (ended || superseded || !accepted(saved.status)) return
             saved.progress ?: return
         }
+        activity()
         val current = movie ?: return
         publication?.let { progressPublisher.progress(it, current, durationMs, result) }
     }
@@ -577,6 +627,7 @@ class PlayerViewModel(
     private fun accepted(status: SaveStatus): Boolean {
         notice.value = when (status) {
             SaveStatus.StorageError -> "Device storage failed. Progress is only in memory. Retry in Settings."
+            SaveStatus.Blocked -> "This profile cannot save this title. Retry in Settings after access is restored."
             SaveStatus.Pending -> "Progress waiting to sync. Retry or discard in Settings."
             SaveStatus.Missing, SaveStatus.Superseded -> {
                 superseded = true
@@ -603,6 +654,7 @@ class PlayerViewModel(
         startup?.cancel()
         fallback?.cancel()
         (state.value as? PlayerUiState.Ready)?.controller?.stop()
+        time.playing(false)
         session?.release()
         session = null
         serverSession?.let(::stopServerSession)

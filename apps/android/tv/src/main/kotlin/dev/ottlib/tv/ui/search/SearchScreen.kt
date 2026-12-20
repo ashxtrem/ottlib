@@ -32,9 +32,12 @@ import dev.ottlib.tv.ui.components.TvTextField
 import dev.ottlib.tv.ui.components.tryRequestFocus
 
 @Composable
-fun SearchScreen(onOpenMovie: (Long) -> Unit, onNavigate: (TopDestination) -> Unit) {
+fun SearchScreen(onOpenMovie: (Long) -> Unit, onNavigate: (TopDestination) -> Unit,
+    remoteQuery: String? = null, consumed: () -> Unit = {},
+) {
     val container = appContainer()
     val viewModel = viewModel { SearchViewModel(container.api, container.hiddenTitles.keys, container.recentSearches, container.recentSearchScope) }
+    LaunchedEffect(remoteQuery) { remoteQuery?.let { viewModel.onTextChange(it); consumed() } }
     val text by viewModel.text.collectAsStateWithLifecycle()
     val paging by viewModel.paging.collectAsStateWithLifecycle()
     val results by viewModel.results.collectAsStateWithLifecycle()

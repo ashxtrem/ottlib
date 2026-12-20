@@ -45,6 +45,29 @@ class CatalogApiTest {
         }
     }
 
+    @Test fun commandRequestsGetIndependentIdsAndRemainBoundToTheViewer() = runTest {
+        MockWebServer().use { server ->
+            var token = "first"
+            val api = OttlibApi(OkHttpClient(), { token }) { server.url("/") }
+            val viewer = checkNotNull(api.watchViewer())
+            val command = dev.ottlib.core.model.RemoteCommand("seek", positionMs = 5000)
+            val ids = mutableSetOf<java.util.UUID>()
+            repeat(2) {
+                server.enqueue(MockResponse().setResponseCode(204))
+                api.catalog.household.send(viewer, "tv", command)
+                val request = server.takeRequest()
+                assertEquals("/api/remote-sessions/tv/commands", request.path)
+                val body = OttlibJson.parseToJsonElement(request.body.readUtf8()) as kotlinx.serialization.json.JsonObject
+                assertEquals(setOf("action", "positionMs", "commandId"), body.keys)
+                ids.add(java.util.UUID.fromString(body["commandId"].toString().trim('"')))
+            }
+            assertEquals(2, ids.size)
+            token = "second"
+            assertTrue(runCatching { api.catalog.household.clear(viewer) }.isFailure)
+            assertEquals(2, server.requestCount)
+        }
+    }
+
     @Test fun sendsOnlyChosenFilters() {
         assertEquals(mapOf("genre" to "Action", "watched" to "false", "quality" to "4K"),
             FilterRules(genre = "Action", watched = false, quality = "4K").parameters())

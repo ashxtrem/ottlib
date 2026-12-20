@@ -1,7 +1,7 @@
 package dev.ottlib.core.presentation.player
 
 import dev.ottlib.core.data.PendingPlayback
-import dev.ottlib.core.data.PendingPlaybackStore
+import dev.ottlib.core.data.PendingPlaybackQueue
 import dev.ottlib.core.model.PlaybackProgressResult
 import dev.ottlib.core.network.ApiException
 import dev.ottlib.core.network.OttlibApi
@@ -18,7 +18,7 @@ import kotlinx.coroutines.sync.withLock
 
 data class PlaybackOwner(val viewer: WatchViewer, val scope: String)
 
-enum class SaveStatus { Applied, Replaced, Superseded, Pending, StorageError, Missing }
+enum class SaveStatus { Applied, Replaced, Superseded, Pending, Blocked, StorageError, Missing }
 
 // API v1 also returns applied=false when a previously accepted sequence is replayed
 // after its acknowledgement was lost. A fresh sequence will confirm a real replacement.
@@ -33,7 +33,7 @@ data class SaveResult(val status: SaveStatus, val progress: PlaybackProgressResu
 /** A retry reuses the exact ordered write. It cannot open a new generation or trigger navigation. */
 class PlaybackRecovery(
     private val api: OttlibApi,
-    private val store: PendingPlaybackStore,
+    private val store: PendingPlaybackQueue,
     private val appScope: CoroutineScope,
     val owner: () -> PlaybackOwner?,
     val resolveOwner: suspend (WatchViewer) -> PlaybackOwner? = { viewer -> owner()?.takeIf { it.viewer == viewer } },
@@ -43,6 +43,7 @@ class PlaybackRecovery(
     private val locks = Array(32) { Mutex() }
     private fun sending(movieId: Long) = locks[(movieId.hashCode() and Int.MAX_VALUE) % locks.size]
     private val live = java.util.concurrent.ConcurrentHashMap.newKeySet<PendingPlayback>()
+    private val blocked = java.util.concurrent.ConcurrentHashMap.newKeySet<Pair<String, Long>>()
     internal val conflicts = MutableSharedFlow<PendingPlayback>(extraBufferCapacity = 16)
     private val outstanding = MutableStateFlow<List<PendingPlayback>>(emptyList())
     val pending = outstanding.asStateFlow()
@@ -55,13 +56,18 @@ class PlaybackRecovery(
         return rows
     }
 
-    suspend fun save(user: PlaybackOwner, event: PendingPlayback): SaveResult = guarded {
+    suspend fun save(
+        user: PlaybackOwner, event: PendingPlayback, beforeDispatch: suspend () -> Unit = {},
+    ): SaveResult = guarded {
         require(user.scope == event.scope)
         if (!live.add(event)) return@guarded SaveResult(SaveStatus.Replaced)
         try {
             if (!store.stage(event)) return@guarded SaveResult(SaveStatus.Replaced)
             sending(event.movieId).withLock {
                 if (event !in refresh(user)) return@withLock SaveResult(SaveStatus.Replaced)
+                if ((user.scope to event.movieId) in blocked) return@withLock SaveResult(SaveStatus.Blocked)
+                if (user != owner()) return@withLock SaveResult(SaveStatus.Pending)
+                beforeDispatch()
                 dispatch(user, event, replay = false)
             }
         } finally {
@@ -83,6 +89,10 @@ class PlaybackRecovery(
         catch (error: Exception) {
             when {
                 error is ApiException && error.errorCode == "PLAYBACK_SUPERSEDED" -> SaveResult(SaveStatus.Superseded)
+                error is ApiException && error.statusCode == 403 -> {
+                    blocked.add(user.scope to event.movieId)
+                    return SaveResult(SaveStatus.Blocked)
+                }
                 error is ApiException && error.statusCode == 404 -> SaveResult(SaveStatus.Missing)
                 else -> return SaveResult(SaveStatus.Pending)
             }
@@ -110,11 +120,14 @@ class PlaybackRecovery(
         SaveResult(SaveStatus.StorageError)
     }
 
-    suspend fun flush(user: PlaybackOwner, movie: Long? = null, discard: Boolean = false): SaveStatus = guarded {
+    suspend fun flush(user: PlaybackOwner, movie: Long? = null, discard: Boolean = false, manual: Boolean = false): SaveStatus = guarded {
         if (user != owner()) return@guarded SaveResult(SaveStatus.Pending)
         for (row in refresh(user).filter { movie == null || it.movieId == movie }) {
             sending(row.movieId).withLock {
                 if (row in live || row !in refresh(user) || user != owner()) return@withLock
+                val key = user.scope to row.movieId
+                if (manual || discard) blocked.remove(key)
+                if (key in blocked) return@withLock
                 if (discard) store.remove(row)
                 else if (store.stage(row)) {
                     val result = dispatch(user, row, replay = true)
@@ -124,8 +137,13 @@ class PlaybackRecovery(
                 }
             }
         }
-        val unresolved = refresh(user).any { movie == null || it.movieId == movie }
-        SaveResult(if (unresolved) SaveStatus.Pending else SaveStatus.Applied)
+        val unresolved = refresh(user).filter { movie == null || it.movieId == movie }
+        SaveResult(when {
+            live.any { it.scope == user.scope && (movie == null || it.movieId == movie) } -> SaveStatus.Pending
+            unresolved.any { (user.scope to it.movieId) !in blocked } -> SaveStatus.Pending
+            unresolved.isNotEmpty() -> SaveStatus.Blocked
+            else -> SaveStatus.Applied
+        })
     }.status
 
     suspend fun reconnect() {
@@ -137,7 +155,10 @@ class PlaybackRecovery(
         }
     }
 
-    fun retry() { appScope.launch { owner()?.let { flush(it) } } }
+    fun retry(manual: Boolean = true) {
+        val user = owner() ?: return
+        appScope.launch { flush(user, manual = manual) }
+    }
 
     fun discard(row: PendingPlayback) {
         val user = owner()?.takeIf { it.scope == row.scope } ?: return
@@ -145,6 +166,7 @@ class PlaybackRecovery(
             guarded {
                 sending(row.movieId).withLock {
                     store.remove(row)
+                    blocked.remove(row.scope to row.movieId)
                     refresh(user)
                     SaveResult(SaveStatus.Applied)
                 }

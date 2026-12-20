@@ -13,6 +13,10 @@ class CatalogOptionsTest {
         val viewer = checkNotNull(api.watchViewer())
         val caps = dev.ottlib.core.model.Capabilities("first", "epoch", 1, "policy", "revision",
             dev.ottlib.core.model.CatalogPermissions(false, true), mapOf("catalog" to 1))
+        val kids = caps.copy(features = listOf("catalog", "search", "home", "list", "preferences", "restricted").associateWith { 1 })
+        assertTrue(CatalogSession(viewer, kids, false).enabled)
+        assertTrue(CatalogSession(viewer, kids, false).protectedMedia)
+        assertFalse(CatalogSession(viewer, kids.copy(features = kids.features - "home"), false).enabled)
         val original = CatalogSession(viewer, caps, true)
         val changed = CatalogSession(viewer, caps.copy(policyRevision = "new"), false)
         assertNotEquals(original.scope, changed.scope)

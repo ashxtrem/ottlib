@@ -33,6 +33,7 @@ import dev.ottlib.core.model.Movie
 import dev.ottlib.core.presentation.metaLine
 import dev.ottlib.core.presentation.theme.OttlibColors
 import dev.ottlib.mobile.ui.components.TitleLogo
+import dev.ottlib.mobile.ui.catalog.PlayOnTv
 
 /** Cover screen / portrait phone: backdrop banner, poster overlapping it, then everything in one column. */
 @Composable
@@ -49,6 +50,7 @@ fun CompactDetails(movie: Movie, imageUrl: String?, posterUrl: String?, busy: Bo
         }
         Column(Modifier.padding(horizontal = 16.dp).offset(y = (-24).dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             ActionButtons(movie, busy, actions, fillWidth = true)
+            if (!movie.missing) PlayOnTv(movie.id, movie.title)
             MovieInfo(movie, actions)
             CollectionRow(actions.extras.collection, actions.onOpenMovie, actions.onOpenCollection, actions.findAvailable, actions.onFindMissing)
             RecommendationsRow(actions.recommendations, actions.onOpenMovie)
@@ -70,6 +72,7 @@ fun WideDetails(movie: Movie, imageUrl: String?, posterUrl: String?, busy: Boole
             ) {
                 TitleBlock(movie, actions.extras)
                 ActionButtons(movie, busy, actions, fillWidth = false)
+                if (!movie.missing) PlayOnTv(movie.id, movie.title)
                 MovieInfo(movie, actions)
                 CollectionRow(actions.extras.collection, actions.onOpenMovie, actions.onOpenCollection, actions.findAvailable, actions.onFindMissing)
                 RecommendationsRow(actions.recommendations, actions.onOpenMovie)

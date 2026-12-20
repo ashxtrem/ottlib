@@ -56,6 +56,7 @@ class AppContainer(context: Context, val continueWatching: ContinueWatchingPubli
     /** Outlives screens: used for work that must finish after a screen closes (final progress save). */
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    val wake = dev.ottlib.core.data.WakeTarget(context)
     val deviceIdentity = DeviceIdentity(context)
     val pictureModes = PictureModeStore(context)
     val trackChoices = TrackChoiceStore(context)
@@ -85,7 +86,9 @@ class AppContainer(context: Context, val continueWatching: ContinueWatchingPubli
         .build()
 
     val api: OttlibApi = OttlibApi(httpClient, profileTokens::tokenBlocking) { connection.activeServer.value }
-    val progressPublisher = PlaybackProgressPublisher(api, continueWatching) { viewer ->
+    val progressPublisher = PlaybackProgressPublisher(api, continueWatching, permitted = { viewer ->
+        viewer == negotiated.value && catalogSession.value?.protectedMedia != true
+    }) { viewer ->
         catalogSession.value?.takeIf { it.viewer == viewer }?.launchKey
     }
     val connection = ConnectionManager(ServerStore(context), authTokens, ServerAccess(api::serverInfo, api::authStatus, api::login))
@@ -104,6 +107,19 @@ class AppContainer(context: Context, val continueWatching: ContinueWatchingPubli
     val summaries = dev.ottlib.core.data.SummaryCache(context)
     val catalogSession = MutableStateFlow<CatalogSession?>(null)
     val negotiated = MutableStateFlow<WatchViewer?>(null)
+    val checkingPolicy = MutableStateFlow(false)
+    fun concealProtectedScreens() {
+        if (catalogSession.value?.protectedMedia == true) checkingPolicy.value = true
+    }
+
+    val playbackAccess = combine(negotiated, catalogSession) { viewer, session ->
+        if (viewer == null || viewer != api.watchViewer()) null
+        else viewer to session?.scope
+    }.distinctUntilChanged()
+
+    fun mayHandoff(viewer: WatchViewer): Boolean =
+        viewer == api.watchViewer() && viewer == negotiated.value && !checkingPolicy.value &&
+            catalogSession.value?.protectedMedia != true
 
     private fun playbackOwner(): dev.ottlib.core.presentation.player.PlaybackOwner? {
         val viewer = api.watchViewer() ?: return null
@@ -160,12 +176,29 @@ class AppContainer(context: Context, val continueWatching: ContinueWatchingPubli
                 val capabilities = try { api.catalog.capabilities(viewer) }
                 catch (error: kotlinx.coroutines.CancellationException) { throw error }
                 catch (error: dev.ottlib.core.network.ApiException) {
-                    if (error.statusCode != 404) return@collectLatest
+                    if (error.statusCode != 404 || catalogSession.value?.protectedMedia == true ||
+                        runCatching { profileTokens.wasProtected(viewer.origin) }.getOrDefault(true)) {
+                        negotiated.value = null
+                        catalogSession.value = null
+                        progressPublisher.clear()
+                        return@collectLatest
+                    }
                     null
-                } catch (_: Exception) { return@collectLatest }
+                } catch (_: Exception) {
+                    if (catalogSession.value?.protectedMedia == true) {
+                        negotiated.value = null
+                        catalogSession.value = null
+                    }
+                    return@collectLatest
+                }
                 if (viewer != api.watchViewer()) return@collectLatest
                 val profile = profileSession.state.value.current
-                if (capabilities != null && profile != null && capabilities.profileId != profile.id) return@collectLatest
+                if (capabilities != null && (profile == null || capabilities.profileId != profile.id)) {
+                    negotiated.value = null
+                    catalogSession.value = null
+                    progressPublisher.clear()
+                    return@collectLatest
+                }
                 val session = capabilities?.let { CatalogSession(viewer, it, profile?.hasPin == false &&
                     connection.serverInfo.value?.authRequired == false &&
                     it.features.keys.none { feature -> feature in setOf("accessPin", "protectedMedia", "restricted") }) }
@@ -176,10 +209,28 @@ class AppContainer(context: Context, val continueWatching: ContinueWatchingPubli
                     catch (_: java.io.IOException) { /* Retry migration at next connection. */ }
                 }
                 if (viewer != api.watchViewer() || profile != profileSession.state.value.current) return@collectLatest
+                if (session != null) {
+                    try {
+                        profileTokens.verifiedPolicy(viewer.origin, session.capabilities.installationId, session.protectedMedia)
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (_: Exception) {
+                        negotiated.value = null
+                        catalogSession.value = null
+                        return@collectLatest
+                    }
+                }
+                if (viewer != api.watchViewer()) return@collectLatest
                 catalogSession.value = session
+                if (session?.protectedMedia == true) progressPublisher.clear()
                 negotiated.value = viewer
-                recovery.reconnect()
+                checkingPolicy.value = false
             }
+        }
+        // A 403 refreshes capabilities. Only a change of playback owner starts a reconnect loop.
+        appScope.launch {
+            combine(negotiated, catalogSession) { _, _ -> playbackOwner() }
+                .distinctUntilChanged()
+                .collectLatest { recovery.reconnect() }
         }
         appScope.launch {
             combine(activeViewer, permissionRevision) { viewer, revision -> viewer to revision }
@@ -200,7 +251,25 @@ class AppContainer(context: Context, val continueWatching: ContinueWatchingPubli
     }
     val autoPlayStreak = AutoPlayStreak()
     val discovery = ServerDiscovery(context)
-    val playerFactory = OttlibPlayerFactory(context, httpClient)
+    private val application = context.applicationContext
+    fun playerFactory(viewer: WatchViewer?) = OttlibPlayerFactory(application, mediaClient(viewer))
+
+    val imageCalls: okhttp3.Call.Factory = object : okhttp3.Call.Factory {
+        override fun newCall(request: okhttp3.Request): okhttp3.Call =
+            mediaClient(api.watchViewer()).newCall(request)
+    }
+
+    fun mediaClient(viewer: WatchViewer?) = httpClient.newBuilder()
+        .followRedirects(false)
+        .apply {
+            interceptors().add(0, okhttp3.Interceptor { chain ->
+                val url = chain.request().url
+                if (viewer == null || viewer != api.watchViewer() || url.scheme != viewer.origin.scheme ||
+                    url.host != viewer.origin.host || url.port != viewer.origin.port) throw java.io.IOException("Viewer changed")
+                chain.proceed(chain.request().newBuilder().tag(WatchViewer::class.java, viewer).build())
+            })
+        }
+        .build()
     val librarySync = LibrarySync(appScope, api::startScan, api::scanStatus)
     val findLauncher = FindLauncher(appScope, connection.serverInfo, api::findHandoff)
     val metadataRefresh = MetadataRefresh(appScope, api::refreshMetadata, api::metadataRefreshStatus, api::metadataUpdated, { api.resolve("/") })

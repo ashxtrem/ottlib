@@ -23,7 +23,22 @@ class OttlibApplication : Application(), AppContainerOwner, SingletonImageLoader
 
     /** Posters and backdrops are served by the Ottlib server over the same client (and device header). */
     override fun newImageLoader(context: PlatformContext): ImageLoader = ImageLoader.Builder(context)
-        .components { add(OkHttpNetworkFetcherFactory(callFactory = { container.httpClient })) }
+        .components {
+            add(coil3.intercept.Interceptor { chain ->
+                val bound = container.catalogSession.value
+                val request = if (bound?.cacheAllowed == true && !bound.protectedMedia && bound.viewer == container.api.watchViewer()) {
+                    chain.request.newBuilder()
+                        .memoryCacheKey("${bound.launchKey}:${chain.request.data}")
+                        .diskCacheKey("${bound.launchKey}:${chain.request.data}")
+                        .build()
+                } else chain.request.newBuilder()
+                    .memoryCachePolicy(coil3.request.CachePolicy.DISABLED)
+                    .diskCachePolicy(coil3.request.CachePolicy.DISABLED)
+                    .build()
+                chain.proceed(request)
+            })
+            add(OkHttpNetworkFetcherFactory(callFactory = { container.imageCalls }))
+        }
         .crossfade(true)
         // Posters are opaque JPEGs: 16-bit bitmaps halve decode memory and upload time on low-end TV chips.
         .allowRgb565(true)

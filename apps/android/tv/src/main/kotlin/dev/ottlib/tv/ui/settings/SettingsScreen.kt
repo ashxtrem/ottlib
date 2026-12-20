@@ -42,7 +42,8 @@ private enum class SettingsDialog { Audio, Subtitles, SkipBack, SkipForward, Pic
 @Composable
 fun SettingsScreen(onNavigate: (TopDestination) -> Unit, onOpenHidden: () -> Unit, onChangeServer: () -> Unit) {
     val container = appContainer()
-    val viewModel = viewModel { SettingsViewModel(container.connection, container.playbackPreferences, container.api, container.deviceIdentity) }
+    val session by container.catalogSession.collectAsStateWithLifecycle()
+    val viewModel = viewModel { SettingsViewModel(container.connection, container.playbackPreferences, container.api, container.deviceIdentity, session?.restricted == true) }
     val pending by container.recovery.pending.collectAsStateWithLifecycle()
     val diskError by container.recovery.storageError.collectAsStateWithLifecycle()
     val server by viewModel.server.collectAsStateWithLifecycle()
@@ -85,6 +86,9 @@ fun SettingsScreen(onNavigate: (TopDestination) -> Unit, onOpenHidden: () -> Uni
                 trailingContent = { Text("Change", color = OttlibColors.Accent) },
             )
 
+            session?.let { bound ->
+                androidx.compose.runtime.key(bound.viewer, bound.scope) { HouseholdSection(bound) }
+            }
             SectionTitle("Playback")
             ListItem(selected = false, onClick = { viewModel.unifiedControls(!playback.unifiedControls) },
                 headlineContent = { Text("Unified player controls") },
@@ -98,7 +102,7 @@ fun SettingsScreen(onNavigate: (TopDestination) -> Unit, onOpenHidden: () -> Uni
                 trailingContent = { Text(if (playback.autoRecover) "On" else "Off") })
             if (diskError) Text("Cannot store progress reliably. Check device storage.")
             if (pending.isNotEmpty() || diskError) {
-                androidx.tv.material3.Button(onClick = container.recovery::retry) { Text("Retry pending saves (${pending.size})") }
+                androidx.tv.material3.Button(onClick = { container.recovery.retry() }) { Text("Retry pending saves (${pending.size})") }
                 pending.forEach { row ->
                     androidx.tv.material3.Button(onClick = { container.recovery.discard(row) }) {
                         Text("Discard ${if (row.complete) "completion" else "progress"} for title #${row.movieId}")
@@ -164,8 +168,8 @@ fun SettingsScreen(onNavigate: (TopDestination) -> Unit, onOpenHidden: () -> Uni
                 modifier = Modifier.padding(start = 16.dp),
             )
 
-            SectionTitle("Library")
-            ListItem(
+            if (session?.restricted != true) SectionTitle("Library")
+            if (session?.restricted != true) ListItem(
                 selected = false,
                 onClick = onOpenHidden,
                 headlineContent = { Text("Hidden titles") },

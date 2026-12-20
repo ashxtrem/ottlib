@@ -47,10 +47,11 @@ private enum class SettingsDialog { Audio, Subtitles, SkipBack, SkipForward, Pic
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(onOpenHidden: () -> Unit, onChangeServer: () -> Unit, onSwitchProfile: () -> Unit, onManageProfiles: () -> Unit) {
+internal fun SettingsScreen(scanner: PairingScanner, onOpenHidden: () -> Unit, onChangeServer: () -> Unit, onSwitchProfile: () -> Unit, onManageProfiles: () -> Unit) {
     val container = appContainer()
+    val session by container.catalogSession.collectAsStateWithLifecycle()
     val profile by container.profileSession.state.collectAsStateWithLifecycle()
-    val viewModel = viewModel { SettingsViewModel(container.connection, container.playbackPreferences, container.api, container.deviceIdentity) }
+    val viewModel = viewModel { SettingsViewModel(container.connection, container.playbackPreferences, container.api, container.deviceIdentity, session?.restricted == true) }
     val pending by container.recovery.pending.collectAsStateWithLifecycle()
     val diskError by container.recovery.storageError.collectAsStateWithLifecycle()
     val server by viewModel.server.collectAsStateWithLifecycle()
@@ -76,16 +77,19 @@ fun SettingsScreen(onOpenHidden: () -> Unit, onChangeServer: () -> Unit, onSwitc
                     if (profile is ProfileState.Selected && profile.canSwitchProfile) {
                         Setting("Switch profile", "Watching as ${current.name}", trailing = "Switch", onClick = onSwitchProfile)
                     }
-                    Setting("Manage profiles", "Names, colours and PINs", trailing = "Manage", onClick = onManageProfiles)
+                    if (session?.restricted != true) Setting("Manage profiles", "Names, colours and PINs", trailing = "Manage", onClick = onManageProfiles)
                 }
 
+                session?.let { bound ->
+                    androidx.compose.runtime.key(bound.viewer, bound.scope) { HouseholdSection(bound, scanner) }
+                }
                 SectionTitle("Playback")
                 Setting("Automatic recovery", "Try server conversion once after a decoder failure", trailing = if (playback.autoRecover) "On" else "Off") {
                     viewModel.autoRecover(!playback.autoRecover)
                 }
                 if (diskError) Text("Cannot store progress reliably. Check device storage.")
                 if (pending.isNotEmpty() || diskError) {
-                    androidx.compose.material3.Button(onClick = container.recovery::retry) { Text("Retry pending saves (${pending.size})") }
+                    androidx.compose.material3.Button(onClick = { container.recovery.retry() }) { Text("Retry pending saves (${pending.size})") }
                     pending.forEach { row ->
                         androidx.compose.material3.Button(onClick = { container.recovery.discard(row) }) {
                             Text("Discard ${if (row.complete) "completion" else "progress"} for title #${row.movieId}")
@@ -122,7 +126,7 @@ fun SettingsScreen(onOpenHidden: () -> Unit, onChangeServer: () -> Unit, onSwitc
                 )
 
                 SectionTitle("Library")
-                Setting("Hidden titles", if (hiddenCount == 0) "Nothing hidden on this device" else "$hiddenCount hidden on this device only", trailing = "Manage", onClick = onOpenHidden)
+                if (session?.restricted != true) Setting("Hidden titles", if (hiddenCount == 0) "Nothing hidden on this device" else "$hiddenCount hidden on this device only", trailing = "Manage", onClick = onOpenHidden)
 
                 SectionTitle("App updates")
                 if (!container.canMaintain.collectAsStateWithLifecycle().value) {

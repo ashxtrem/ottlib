@@ -25,6 +25,7 @@ data class BrowseItem(
     val editionId: String?, val movieId: Long?, val inList: Boolean, val versionCount: Int,
     val directors: List<String>, val metadataIncomplete: Boolean, val requiresConfirmation: Boolean,
     val reason: String?, val canPlay: Boolean, val canMaintain: Boolean,
+    val showKey: String? = null, val selectedSeason: Int? = null, val selectedEpisode: Int? = null,
 )
 
 @Serializable
@@ -87,6 +88,7 @@ data class FilterInput(val name: String, val rules: FilterRules)
 @Serializable
 data class NextDecision(
     val target: Movie?, val reason: String, val gap: Boolean, val requiresConfirmation: Boolean, val autoplay: Boolean,
+    val intent: String? = null, val shelfId: Long? = null,
 )
 
 data class QueueContext(val intent: String, val shelfId: Long? = null) {

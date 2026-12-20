@@ -49,7 +49,7 @@ class ProfileSession(
             try {
                 return current(server, access.me().profile, profiles)
             } catch (error: ApiException) {
-                if (error.statusCode != 409) throw error
+                if (error.statusCode != 409 && error.statusCode != 403) throw error
                 tokens.clear(server)
             }
         }

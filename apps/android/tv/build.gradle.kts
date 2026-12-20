@@ -62,6 +62,7 @@ android {
 kotlin { jvmToolchain(17) }
 
 dependencies {
+    implementation("com.google.zxing:core:3.5.3")
     implementation(project(":core:data"))
     implementation(project(":core:discovery"))
     implementation(project(":core:player"))
