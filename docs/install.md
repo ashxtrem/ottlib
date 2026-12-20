@@ -32,7 +32,12 @@ Leave the launcher window open; closing it stops the server. To change the port 
 
 ### Upgrading
 
-Extract the new version next to the old one, then copy `config/` and `data/` from the old folder into the new one. Your library, settings and watch history are kept in those two folders.
+1. Finish playback and sync pending saves. In **Settings → Backups**, choose **Back up now** and check the new entry. Back up video files separately.
+2. Stop the server before copying anything. Preserve the old installation and a separate backup of `config/` and the full directory named by `appDataPath` (normally `data/`).
+3. Extract the new release alongside the old one. Copy the configuration and app data into the new installation. If the path is absolute or shared, change the new configuration to point to the working copy before first launch.
+4. Start only the new server. Check files, profiles, watch history and permissions before resuming normal use. Keep the old data untouched until you have verified the upgrade.
+
+See [schema migration, restore and rollback](catalogue-operations.md#upgrade-restore-and-rollback) for recovery steps.
 
 ### Things your OS may say
 

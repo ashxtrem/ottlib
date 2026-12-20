@@ -1,5 +1,7 @@
 # Releasing OttLib
 
+Before tagging, complete the [cross-client release checks and evidence record](experience-release.md). Include switch defaults, supported clients and recovery instructions with the release notes.
+
 Releases are built by `.github/workflows/release.yml` when a `v*` tag is pushed. It builds the Android APKs and the server bundles for every platform, then creates a **draft** GitHub release with generated notes and a `SHA256SUMS` file. Review it and click **Publish**. The user-facing install guide is [install.md](install.md).
 
 ```bash
