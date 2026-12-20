@@ -80,8 +80,8 @@ export function useMovieRecommendations(id: string | undefined) {
   return useQuery({ queryKey: ['movie-recommendations', id], enabled: Boolean(id), staleTime: 5 * 60_000, queryFn: () => api<Recommendation[]>(`/api/movies/${id}/recommendations?limit=24`) });
 }
 /** The next episode, or the next title of the shelf it was opened from (null when there is none). */
-export function useNextTitle(id: string | undefined, shelfId?: number) {
-  return useQuery({ queryKey: ['movie-next', id, shelfId], enabled: Boolean(id), queryFn: () => api<Movie | null>(`/api/movies/${id}/next${shelfId === undefined ? '' : `?shelfId=${shelfId}`}`) });
+export function useNextTitle(id: string | undefined, shelfId?: number, intent?:string) {
+  return useQuery({ queryKey: ['movie-next', id, shelfId,intent], enabled: Boolean(id), queryFn: () => intent ? api<import('@ottlib/shared/catalog').NextDecision>('/api/movies/'+id+'/next?decision=details&intent='+intent).then(d=>d.target) : api<Movie | null>(`/api/movies/${id}/next${shelfId === undefined ? '' : `?shelfId=${shelfId}`}`) });
 }
 export function useDeleteMovieFile() {
   const client = useQueryClient(); const { show } = useToast();
@@ -91,7 +91,7 @@ export function useDeleteMovieFile() {
       return result;
     }),
     onSuccess: () => {
-      ['movies', 'movie', 'movie-duplicates', 'movie-recommendations', 'movie-next', 'shelf', 'shelves', 'library-title-count', 'unavailable-movie-count', 'movie-filter-options', 'home-rows'].forEach((key) => { void client.invalidateQueries({ queryKey: [key] }); });
+      ['catalog', 'movies', 'movie', 'movie-duplicates', 'movie-recommendations', 'movie-next', 'shelf', 'shelves', 'library-title-count', 'unavailable-movie-count', 'movie-filter-options', 'home-rows'].forEach((key) => { void client.invalidateQueries({ queryKey: [key] }); });
       show('The file was deleted from disk.', 'success');
     },
     onError: (error) => {

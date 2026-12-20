@@ -6,7 +6,7 @@ export type CanPlay = (mimeType: string) => boolean;
 export type PlaybackCapabilities = Required<Pick<PlaybackRequest, 'containers' | 'video' | 'audio' | 'hdr'>>;
 
 /** Extra query fields sent when the viewer switches audio or subtitles mid-play. */
-export type PlaybackSwitch = Pick<PlaybackRequest, 'audioOrder' | 'burnSubtitleOrder' | 'startMs'>;
+export type PlaybackSwitch = Pick<PlaybackRequest, 'audioOrder' | 'burnSubtitleOrder' | 'startMs' | 'forceVideoTranscode'>;
 
 export type HlsEngine = 'native' | 'hlsjs' | 'none';
 
@@ -76,6 +76,7 @@ export function playbackQuery(capabilities: PlaybackCapabilities, change: Playba
     audio: capabilities.audio.join(','),
     hdr: String(capabilities.hdr)
   });
+  if (change.forceVideoTranscode) params.set('forceVideoTranscode','true');
   if (change.audioOrder !== undefined) params.set('audioOrder', String(change.audioOrder));
   if (change.burnSubtitleOrder !== undefined) params.set('burnSubtitleOrder', String(change.burnSubtitleOrder));
   if (change.startMs !== undefined) params.set('startMs', String(Math.max(0, Math.round(change.startMs))));

@@ -24,10 +24,10 @@ export function anchorIndex(ids: string[], anchor: Pick<Anchor, 'id' | 'index'>)
 }
 
 /** Restore by card identity, even when a lazy shelf mounts after the rest of Home. */
-export function useBrowseAnchor() {
+export function useBrowseAnchor(scope="") {
   const { pathname, search, state, key } = useLocation();
   const action = useNavigationType();
-  const storage = 'ottlib-anchor:' + pathname + search;
+  const storage = 'ottlib-anchor:' + (scope?scope+':'+key:pathname + search);
   const y: number | undefined = getLibraryRestoreScrollPosition(state) ?? state?.restoreShelfScrollY;
   const anchor = useMemo<Anchor | undefined>(() => action === 'POP' || y !== undefined
     ? readAnchor(storage) ?? (y !== undefined ? { y } as Anchor : undefined)

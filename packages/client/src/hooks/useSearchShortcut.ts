@@ -48,7 +48,7 @@ export function useSearchShortcut() {
       const action = searchShortcutAction(event, event.target instanceof HTMLElement ? event.target : null, pathname);
       if (!action) return;
       event.preventDefault();
-      if (action === 'navigate') navigate('/library');
+      if (action === 'navigate' && pathname !== '/catalog' && pathname !== '/my-list') navigate('/library');
       focusSearchWhenReady();
     };
     window.addEventListener('keydown', onKeyDown);

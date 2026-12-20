@@ -60,7 +60,7 @@ export function VideoSurface({ source, hlsEngine, startMs, onVideoElement, onPla
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null);
   const setVideoRef = useCallback((element: HTMLVideoElement | null) => { videoRef.current = element; setVideoEl(element); }, []);
-  const cueLines = useActiveCues(videoEl);
+  const cueLines = useActiveCues(videoEl,cueClearance?.style?.delay);
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const layout = usePictureLayout(box, videoRef, source.pictureArea, pictureMode);
   const errorRef = useRef(onPlaybackError); errorRef.current = onPlaybackError;

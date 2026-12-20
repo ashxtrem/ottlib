@@ -41,7 +41,7 @@ export function HomeHero({ hero }: { hero: HomeHeroData | null }) {
       {meta && <p className="text-sm text-on-art-muted">{meta}</p>}
       {movie?.overview && <p className="line-clamp-2 text-sm text-on-art-muted md:line-clamp-3 md:text-base">{movie.overview}</p>}
       <div className="flex flex-col gap-2 pt-1 md:flex-row">
-        <Link to={`/watch/${item.id}`} className={`${buttonClassName} bg-accent text-accent-foreground transition-[background-color,transform] duration-fast ease-emphasis hover:bg-accent-hover`}>
+        <Link state={{intent:resumePositionMs!=null?'resume':'single'}} to={`/watch/${item.id}`} className={`${buttonClassName} bg-accent text-accent-foreground transition-[background-color,transform] duration-fast ease-emphasis hover:bg-accent-hover`}>
           <svg aria-hidden="true" className="h-5 w-5 translate-x-px" viewBox="0 0 24 24" fill="currentColor"><path d="m8 5 11 7-11 7V5Z" /></svg>
           <span>{playText}</span>
         </Link>

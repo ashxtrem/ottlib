@@ -1,6 +1,9 @@
 import { useEffect, type ReactNode } from 'react';
 import { useCurrentProfile } from '../hooks/useProfile';
 import { ProfilePicker } from './ProfilePicker';
+import { capabilitiesSchema } from '@ottlib/shared/catalog';
+import { scopeOf } from '../catalog/useCatalog';
+import { api, ApiError } from '../hooks/apiClient';
 import { retryProgress } from '../hooks/pendingPlaybackProgress';
 
 /**
@@ -14,7 +17,14 @@ export function ProfileGate({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (profileId === undefined) return;
     const viewer = { origin: window.location.origin, profileId, token };
-    const retry = () => { void retryProgress(viewer); };
+    const retry = async () => {
+      try {
+        const caps=capabilitiesSchema.parse(await api('/api/capabilities',{},token));
+        if(caps.profileId===profileId) await retryProgress({...viewer,scope:scopeOf(caps)});
+      } catch(e) {
+        if(e instanceof ApiError && e.status===404) await retryProgress(viewer);
+      }
+    };
     retry();
     window.addEventListener('online', retry);
     window.addEventListener('focus', retry);

@@ -7,7 +7,7 @@ import { cuesToLines } from '../utils/cueLines';
  * (loaded, fires `cuechange`, draws nothing) and the page draws the lines itself. At most one of our tracks is `hidden`
  * at a time (none in iOS native fullscreen, where the browser shows it).
  */
-export function useActiveCues(video: HTMLVideoElement | null): string[] {
+export function useActiveCues(video: HTMLVideoElement | null,delay=0): string[] {
   const [lines, setLines] = useState<string[]>([]);
 
   useEffect(() => {
@@ -15,7 +15,8 @@ export function useActiveCues(video: HTMLVideoElement | null): string[] {
     const list = video.textTracks;
     let bound: TextTrack | null = null;
     const update = () => {
-      const cues = bound?.activeCues;
+      const at=video.currentTime-delay;
+      const cues = delay && bound?.cues ? Array.from(bound.cues).filter(c=>c.startTime<=at && c.endTime>at) : bound?.activeCues;
       const next = cues ? cuesToLines(Array.from(cues) as Array<TextTrackCue & { text?: string }>) : [];
       setLines((previous) => (previous.length === next.length && previous.every((line, i) => line === next[i]) ? previous : next));
     };
@@ -30,16 +31,18 @@ export function useActiveCues(video: HTMLVideoElement | null): string[] {
       update();
     };
     bind();
+    if(delay) video.addEventListener('timeupdate',update);
     list.addEventListener('change', bind);
     list.addEventListener('addtrack', bind);
     list.addEventListener('removetrack', bind);
     return () => {
+      video.removeEventListener('timeupdate',update);
       list.removeEventListener('change', bind);
       list.removeEventListener('addtrack', bind);
       list.removeEventListener('removetrack', bind);
       bound?.removeEventListener('cuechange', update);
     };
-  }, [video]);
+  }, [video,delay]);
 
   return lines;
 }

@@ -1,5 +1,5 @@
 import type { Movie } from '@ottlib/shared';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { focusRing, pressable } from './interactionStyles';
 
 export type PlayButtonVariant = 'primary' | 'compact';
@@ -31,9 +31,10 @@ export function playLabel(resumePositionMs: number | null | undefined): string {
 
 /** Opens the browser player at /watch/:id on every client; other players live in PlayMoreMenu. */
 export function PlayButton({ movie, variant = 'primary' }: { movie: Movie; variant?: PlayButtonVariant }) {
+  const collection=useLocation().state?.intent==='collection';
   const label = playLabel(movie.resumePositionMs);
   const isPrimary = variant === 'primary';
-  return <Link to={`/watch/${movie.id}`} viewTransition title={label} aria-label={label} className={isPrimary ? primaryButtonClassName : compactButtonClassName}>
+  return <Link state={{intent:movie.resumePositionMs!=null?'resume':movie.mediaType==='tv'?'series':collection?'collection':'single'}} to={`/watch/${movie.id}`} viewTransition title={label} aria-label={label} className={isPrimary ? primaryButtonClassName : compactButtonClassName}>
     <svg aria-hidden="true" className="h-5 w-5 translate-x-px" viewBox="0 0 24 24" fill="currentColor"><path d="m8 5 11 7-11 7V5Z" /></svg>
     {isPrimary ? <span>{label}</span> : <span className="sr-only">{label}</span>}
   </Link>;

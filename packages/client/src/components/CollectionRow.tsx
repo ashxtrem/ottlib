@@ -39,5 +39,5 @@ export function CollectionRow({ movieId }: { movieId: string }) {
   const findMode = useFindMode();
   const { state } = useLocation();
   if (!collection.data) return null;
-  return <CollectionRowView collection={collection.data} currentId={Number(movieId)} findMode={findMode} linkState={state} />;
+  return <CollectionRowView collection={collection.data} currentId={Number(movieId)} findMode={findMode} linkState={{...state,intent:'collection'}} />;
 }

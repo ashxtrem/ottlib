@@ -41,9 +41,9 @@ function writeRecentSearches(key: string, list: string[]): void {
 }
 
 /** The last searches for the current profile on this device. `search` is the live text: it is saved once it has stayed unchanged for 1.5 s. */
-export function useRecentSearches(search: string) {
+export function useRecentSearches(search: string, scope?: string) {
   const profileId = useCurrentProfile().data?.profile.id;
-  const key = profileId === undefined ? undefined : recentSearchesKey(profileId);
+  const key = profileId === undefined ? undefined : recentSearchesKey(profileId) + (scope ? ":" + scope : "");
   const [recents, setRecents] = useState<string[]>([]);
 
   useEffect(() => { setRecents(key === undefined ? [] : readRecentSearches(key)); }, [key]);

@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { QueueIntent } from '@ottlib/shared/catalog';
+import { startQuery } from '../utils/queue';
 import type { PlaybackSource } from '@ottlib/shared';
 import { api } from './apiClient';
 import { discardPendingProgress, recoverProgressBeforePlayback, type ProgressViewer } from './pendingPlaybackProgress';
@@ -34,7 +36,7 @@ function pingSession(url: string): Promise<unknown> {
  * GET /api/movies/:id/playback with the browser's capabilities as the query. The server may open a transcode session
  * (`sessionUrl`); it is deleted on unmount, `pagehide` and when switching to another source.
  */
-export function usePlaybackSource(movieId: number, capabilities: PlaybackCapabilities | null, viewer?: ProgressViewer): PlaybackSourceState {
+export function usePlaybackSource(movieId: number, capabilities: PlaybackCapabilities | null, viewer?: ProgressViewer, intent?: QueueIntent, shelfId?: number): PlaybackSourceState {
   const [change, setChange] = useState<PlaybackSwitch>({});
   const [state, setState] = useState<Omit<PlaybackSourceState, 'switchTo' | 'patchSource' | 'retryRecovery' | 'discardRecovery'>>({ source: null, error: null, loading: true, recoveryBlocked: false, generation: null });
   const generation = useRef<string | null | undefined>(undefined);
@@ -55,7 +57,7 @@ export function usePlaybackSource(movieId: number, capabilities: PlaybackCapabil
       }
       if (!active || (viewer && viewer.token !== getProfileToken())) return;
       const query = playbackQuery(capabilities, change);
-      const source = await api<PlaybackSource>(`/api/movies/${movieId}/playback?${query}${starting && viewer ? '&startProgress=1' : ''}`, { cache: 'no-store' }, viewer?.token);
+      const source = await api<PlaybackSource>(`/api/movies/${movieId}/playback?${query}${starting && viewer ? '&startProgress=1'+startQuery(intent,shelfId) : ''}`, { cache: 'no-store' }, viewer?.token);
       // An answer that arrives after leaving (or after another switch) still opened a session: stop it right away.
       // Safe: the server issues a distinct sessionUrl per request, so this never stops the current session.
       if (!active || (viewer && viewer.token !== getProfileToken())) { stopSession(source.sessionUrl); return; }
@@ -73,7 +75,7 @@ export function usePlaybackSource(movieId: number, capabilities: PlaybackCapabil
       stopSession(session.current);
       session.current = undefined;
     };
-  }, [movieId, capabilities, change, viewer]);
+  }, [movieId, capabilities, change, viewer, intent, shelfId]);
 
   useEffect(() => {
     const onPageHide = () => { endKeepAlive(); stopSession(session.current); session.current = undefined; };
@@ -91,7 +93,7 @@ export function usePlaybackSource(movieId: number, capabilities: PlaybackCapabil
     return () => window.removeEventListener('online', retry);
   }, [state.error, state.recoveryBlocked]);
 
-  const switchTo = useCallback((next: PlaybackSwitch) => setChange({ ...next }), []);
+  const switchTo = useCallback((next: PlaybackSwitch) => setChange(previous=>({forceVideoTranscode:previous.forceVideoTranscode,...next})), []);
   const patchSource = useCallback((changes: Partial<PlaybackSource>) => {
     setState((previous) => (previous.source ? { ...previous, source: { ...previous.source, ...changes } } : previous));
   }, []);

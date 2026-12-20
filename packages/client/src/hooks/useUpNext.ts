@@ -1,11 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { Movie } from '@ottlib/shared';
+import type { NextDecision, QueueIntent } from '@ottlib/shared/catalog';
+import { canAdvance, sameDecision } from '../utils/queue';
 import { api } from './apiClient';
-import { completeThen } from '../utils/completeThen';
 import { heldCountdownStart, reachedStartAt, upNextPhase, type UpNextPhase } from '../utils/upNextTiming';
 
-interface UpNextOptions {
+export interface DecisionOptions {
+  intent?: QueueIntent;
+  generation?: string|null;
+  series?:string;
+  run?:number;
+  blocked?:boolean;
+}
+interface UpNextOptions extends DecisionOptions {
   movieId: number;
   shelfId?: number;
   positionMs: number;
@@ -25,70 +33,89 @@ export function watchPath(movieId: number, shelfId?: number): string {
   return `/watch/${movieId}${shelfId === undefined ? '' : `?shelf=${shelfId}`}`;
 }
 
-/**
- * The next episode (or next title of the shelf) from GET /api/movies/:id/next: shown when 20 s remain, then a 10 s
- * countdown after the end that opens it. With `startAtMs` the countdown starts there instead. Cancel keeps the viewer
- * on the finished one.
- */
-export function useUpNext({ movieId, shelfId, positionMs, durationMs, ended, paused = false, startAtMs = null, beforeEarlyNext, onEarlyNextFailed }: UpNextOptions) {
-  const navigate = useNavigate();
-  // Undefined until GET /next answers.
-  const [loaded, setNext] = useState<Movie | null | undefined>(undefined);
-  const next = loaded ?? null;
-  const [cancelled, setCancelled] = useState(false);
-  const [endedAtMs, setEndedAtMs] = useState<number | null>(null);
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  const advancing = useRef(false);
+export function useUpNext({movieId,shelfId,generation,intent,series,run=0,blocked,
+  positionMs,durationMs,ended,paused=false,startAtMs=null,beforeEarlyNext,onEarlyNextFailed}:UpNextOptions) {
+  const navigate=useNavigate();
+  const [decision,set]=useState<NextDecision|null>();
+  const [cancelled,setCancelled]=useState(false);
+  const [endedAtMs,setStart]=useState<number|null>(null);
+  const [nowMs,tick]=useState(Date.now);
+  const live=useRef(false);
+  const busy=useRef(false);
+  const aborted=useRef(false);
+  const read=useCallback(async ():Promise<NextDecision|null>=>{
+    const url='/api/movies/'+movieId+'/next';
+    if(intent) return generation?api<NextDecision>(url+'?decision=details&generation='+generation):null;
+    const target=await api<Movie|null>(url+(shelfId?'?shelfId='+shelfId:''));
+    return {target,reason:'legacy',autoplay:false,requiresConfirmation:true,gap:false};
+  },[intent,generation,movieId,shelfId]);
 
-  useEffect(() => {
-    let active = true;
-    const query = shelfId === undefined ? '' : `?shelfId=${shelfId}`;
-    api<Movie | null>(`/api/movies/${movieId}/next${query}`)
-      .then((movie) => { if (active) setNext(movie ?? null); })
-      .catch(() => { if (active) setNext(null); });
-    return () => { active = false; };
-  }, [movieId, shelfId]);
+  const early=!ended && reachedStartAt(positionMs,startAtMs);
+  const near=ended || early || (durationMs>0 && durationMs-positionMs<=20000);
+  useEffect(()=>{
+    let active=true;
+    live.current=true;
+    if(!cancelled) void read().then(d=>{if(active)set(d);},()=>{if(active)set(null);});
+    return ()=>{active=false;};
+  },[read,near,cancelled]);
+  useEffect(()=>()=>{live.current=false;},[]);
 
-  // Seeking back after the end (or before the early start) clears the trigger, which stops the countdown.
-  const early = !ended && reachedStartAt(positionMs, startAtMs);
-  const triggered = ended || early;
-  const lastTick = useRef(0);
-  useEffect(() => {
-    const now = Date.now();
-    lastTick.current = now;
-    setEndedAtMs(triggered ? now : null);
-    setNowMs(now);
-  }, [triggered]);
+  const cancel=useCallback(()=>{aborted.current=true;setCancelled(true);},[]);
+  const next=decision?.target ?? null;
+  const automatic=canAdvance(decision) && run<2;
+  const triggered=automatic && !cancelled && (ended || early);
+  const hold=(early && paused) || blocked;
+  const held=useRef(false);
+  held.current=!!hold;
+  useEffect(()=>{
+    const now=Date.now();
+    setStart(triggered?now:null);
+    tick(now);
+  },[triggered]);
+  useEffect(()=>{
+    if(!triggered) return;
+    let previous=Date.now();
+    const timer=setInterval(()=>{
+      const now=Date.now();
+      if(hold) setStart(start=>start===null?null:heldCountdownStart(start,previous,now,true));
+      tick(now);
+      previous=now;
+    },250);
+    return ()=>clearInterval(timer);
+  },[triggered,hold]);
+  const timed=upNextPhase({hasNext:!!next,cancelled,positionMs,durationMs,endedAtMs,nowMs,startAtMs});
+  const phase:UpNextPhase=!automatic && near && next && !cancelled?{kind:'preview'}:timed;
 
-  // The early countdown holds while paused (the start moves forward by the paused time); the one after the end runs.
-  const hold = early && paused;
-  const counting = endedAtMs !== null && !cancelled && next !== null;
-  useEffect(() => {
-    if (!counting) return;
-    lastTick.current = Date.now();
-    const timer = setInterval(() => {
-      const now = Date.now();
-      const since = lastTick.current;
-      lastTick.current = now;
-      setEndedAtMs((start) => start === null ? null : heldCountdownStart(start, since, now, hold));
-      setNowMs(now);
-    }, 250);
-    return () => clearInterval(timer);
-  }, [counting, hold]);
-
-  const phase: UpNextPhase = upNextPhase({ hasNext: next !== null, cancelled, positionMs, durationMs, endedAtMs, nowMs, startAtMs });
-  const playNow = useCallback(() => {
-    if (!next || advancing.current) return;
-    advancing.current = true;
-    const open = () => navigate(watchPath(next.id, shelfId), { replace: true });
-    if (early && beforeEarlyNext) {
-      // A failed complete keeps the viewer here (and the countdown off, so it doesn't loop).
-      void completeThen(beforeEarlyNext, open, () => { advancing.current = false; setCancelled(true); onEarlyNextFailed?.(); });
-    } else open();
-  }, [next, shelfId, navigate, early, beforeEarlyNext, onEarlyNextFailed]);
-  const cancel = useCallback(() => setCancelled(true), []);
-
-  useEffect(() => { if (phase.kind === 'advance') playNow(); }, [phase.kind, playNow]);
-
-  return { next, nextKnown: loaded !== undefined, phase, playNow, cancel, cancelled };
+  const advance=useCallback(async (auto:boolean)=>{
+    if(busy.current || aborted.current || !live.current || blocked) return;
+    if(next && decision?.requiresConfirmation &&
+      !confirm('Check the queue ('+decision.reason+'). Continue to '+next.title+'?'))return;
+    busy.current=true;
+    try {
+      if(next && decision) {
+        const fresh=await read();
+        if(!live.current || aborted.current || (auto && held.current)) return;
+        if(!fresh || !sameDecision(decision,fresh) || (auto && !canAdvance(fresh))) {
+          set(fresh);cancel();onEarlyNextFailed?.();return;
+        }
+      }
+      if(!live.current || aborted.current || (auto && held.current)) return;
+      await beforeEarlyNext?.();
+      if(!live.current || aborted.current || (auto && held.current)) return;
+      if(!next || !decision) {navigate('/movie/'+movieId,{replace:true});return;}
+      const checked=await read();
+      if(!live.current || aborted.current || (auto && held.current)) return;
+      if(!checked || !sameDecision(decision,checked)) {set(checked);cancel();onEarlyNextFailed?.();return;}
+      const query=new URLSearchParams({intent:intent ?? 'single',run:String(auto?run+1:0)});
+      if(shelfId) query.set('shelf',String(shelfId));
+      if(series) query.set('series',series);
+      navigate('/watch/'+next.id+'?'+query,{replace:true});
+    } catch {
+      if(live.current){cancel();onEarlyNextFailed?.();}
+    } finally {busy.current=false;}
+  },[blocked,next,decision,read,cancel,beforeEarlyNext,navigate,movieId,intent,run,shelfId,series,onEarlyNextFailed]);
+  useEffect(()=>{if(phase.kind==='advance' && automatic && !hold)void advance(true);},[phase.kind,automatic,hold,advance]);
+  const notice=!near || cancelled?null:(decision?.gap?'Episode or file missing':decision?.requiresConfirmation?'Confirm next · '+decision.reason:
+    next && run>=2?'Still watching?':decision===null?'Next title unavailable':null);
+  return {next,nextKnown:decision!==undefined,phase,playNow:()=>void advance(false),cancel,cancelled,notice,automatic};
 }
