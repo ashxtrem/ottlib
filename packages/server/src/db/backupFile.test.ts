@@ -2,7 +2,8 @@ import Database from 'better-sqlite3';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import * as backups from './backupFile.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BACKUP_NAME_PATTERN, SCHEMA_VERSION, backupFileName, backupStamp, backupsDir, pruneBackups, readSchemaVersion, vacuumInto, writeSchemaVersion } from './backupFile.js';
 import { createDatabase } from './db.js';
 
@@ -59,6 +60,21 @@ describe('backup file helpers', () => {
 });
 
 describe('createDatabase backups', () => {
+  it('leaves the original version intact and permits retry after a full disk',()=>{
+    const dir=tempDir();
+    legacyLibrary(dir);
+    const failure=vi.spyOn(backups,'vacuumInto').mockImplementationOnce(()=>{
+      throw Object.assign(new Error('disk full'),{code:'SQLITE_FULL'});
+    });
+    try {
+      expect(()=>createDatabase(dir,{backupBeforeMigrate:true})).toThrow('disk full');
+    } finally {failure.mockRestore();}
+    const db=new Database(join(dir,'library.sqlite'),{readonly:true});
+    try {expect(readSchemaVersion(db)).toBe(0);} finally {db.close();}
+    createDatabase(dir,{backupBeforeMigrate:true}).close();
+    expect(backupNames(dir)).toHaveLength(1);
+  });
+
   it('writes a pre-update backup of an older library before migrating when asked', () => {
     const dir = tempDir();
     legacyLibrary(dir);

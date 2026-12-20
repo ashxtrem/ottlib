@@ -6,7 +6,7 @@ export interface Evidence {
   season: number|null; episode: number|null; genres_json: string; cast_json: string; directors_json:string|null; collection_name: string|null;
 }
 export interface CatalogFile extends Evidence {
-  titleId: string; year: number|null; missing: number; height: number|null; hdr: string|null;
+  mtime:number; titleId: string; year: number|null; missing: number; height: number|null; hdr: string|null;
   overview: string|null; rating: number|null; duration: number|null; poster: string|null; backdrop: string|null;
   collection: number|null; added: string; position: number|null; watched: number; updated: string|null;
   listed: number|null; languages: string|null; subtitles: string|null; size: number; runtime: number|null; completedAt: string|null;
@@ -18,15 +18,16 @@ export class CatalogRepository {
   constructor(private readonly db: Database.Database) {}
   transaction<T>(act: () => T) { return this.db.transaction(act)(); }
   pending() {
-    return this.db.prepare(`SELECT ${evidence},m.season,m.episode FROM catalog_files c JOIN movies m ON m.id=c.movie_id
-      WHERE dirty=1 ORDER BY movie_id LIMIT 128`).all() as Evidence[];
+    return this.db.prepare(`SELECT ${evidence},m.season,m.episode,coalesce(m.metadata_year,m.parsed_year) year,
+      (SELECT group_concat(DISTINCT language) FROM media_tracks WHERE movie_id=m.id AND track_type IN ('audio','subtitle')) languages FROM catalog_files c JOIN movies m ON m.id=c.movie_id
+      WHERE dirty=1 ORDER BY movie_id LIMIT 128`).all() as (Evidence & {year:number|null;languages:string|null})[];
   }
   project(id: number, title: string, season: number|null, episode: number|null, normalized: string) {
     this.db.prepare('UPDATE catalog_files SET title_id=COALESCE(manual_title,?),season=?,episode=?,normalized=?,dirty=0 WHERE movie_id=?')
       .run(title,season,episode,normalized,id);
   }
   files(profile: number) {
-    return this.db.prepare(`SELECT ${evidence},c.title_id titleId,c.season,c.episode,COALESCE(m.metadata_year,m.parsed_year) year,
+    return this.db.prepare(`SELECT ${evidence},m.mtime_ms mtime,c.title_id titleId,c.season,c.episode,COALESCE(m.metadata_year,m.parsed_year) year,
       m.missing,m.video_height height,m.hdr_format hdr,m.overview,m.rating,m.duration_ms duration,m.poster_file poster,
       m.backdrop_file backdrop,m.collection_id collection,m.added_at added,p.position_ms position,w.watched,p.updated_at updated,
       l.sequence listed,m.size,m.runtime,t.languages,t.subtitles,CASE WHEN w.watched THEN w.updated_at END completedAt
@@ -49,6 +50,19 @@ export class CatalogRepository {
   }
   assign(id:number,title:string,timeline:string|null) {
     this.db.prepare('UPDATE catalog_files SET manual_title=?,title_id=?,timeline=? WHERE movie_id=?').run(title,title,timeline,id);
+  }
+  interchangeable(a:number,b:number,strict:boolean) {
+    const rows=this.db.prepare(`SELECT c.timeline,c.manual_title,c.title_id,c.season,c.episode,m.duration_ms,
+      EXISTS(SELECT 1 FROM identity_changes WHERE movie_id=c.movie_id) reviewed
+      FROM catalog_files c JOIN movies m ON m.id=c.movie_id WHERE c.movie_id IN (?,?)`).all(a,b) as {
+      timeline:string|null;manual_title:string|null;title_id:string|null;season:number|null;episode:number|null;
+      duration_ms:number|null;reviewed:number
+    }[];
+    if (rows.length!==2) return false;
+    const [left,right]=rows;
+    if (!strict && !rows.some(r=>r.reviewed || r.timeline || r.manual_title || r.duration_ms!==null)) return true;
+    return Boolean(left.timeline && left.timeline===right.timeline && left.title_id && left.title_id===right.title_id &&
+      left.duration_ms && left.duration_ms===right.duration_ms && left.season===right.season && left.episode===right.episode);
   }
   verified(a:number,b:number) {
     const left=this.timeline(a);
@@ -104,8 +118,10 @@ export class CatalogRepository {
         SELECT ?,profile_id,device_id,watched,updated_at,shelf_id FROM movie_watch_state WHERE movie_id=? AND profile_id=?`).run(peer,id,profile);
     }
   }
-  artwork(id: number) {
-    return this.db.prepare('SELECT poster_file poster,backdrop_file backdrop FROM movies WHERE id=?').get(id) as
-      {poster:string|null; backdrop:string|null}|undefined;
+  artwork(id:number,profile:number) {
+    return this.db.prepare(`SELECT m.id,m.poster_file poster,m.backdrop_file backdrop,m.size,m.mtime_ms mtime,
+      c.episode,m.missing,w.watched FROM movies m JOIN catalog_files c ON m.id=c.movie_id
+      LEFT JOIN movie_watch_state w ON m.id=w.movie_id AND w.profile_id=? WHERE m.id=?`).get(profile,id) as
+      Pick<CatalogFile,'id'|'poster'|'backdrop'|'size'|'mtime'|'episode'|'missing'|'watched'>|undefined;
   }
 }

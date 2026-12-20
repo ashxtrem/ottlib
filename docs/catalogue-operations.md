@@ -9,7 +9,7 @@ Set environment variables in the process that starts OttLib and restart the serv
 | Environment variable | Default | Effect |
 | --- | --- | --- |
 | `OTTLIB_CATALOG` | On | Set to `0` to withdraw grouped browse, artwork variants, search, Home, lists, filters, preferences and identity routes. Capability discovery and queue decisions remain. |
-| `OTTLIB_VERIFIED_EDITIONS` | Off | Set to `1` to require a verified timeline match in addition to existing duplicate deletion checks. Review cuts manually even with this enabled. |
+| `OTTLIB_VERIFIED_EDITIONS` | Off | Set to `1` to require verified timelines for every removal. Even when off, a measured duration on either file or an identity correction requires a matching confirmed timeline. Review cuts manually. |
 | `OTTLIB_HISTORY` | Off | Set to `1` to enable the history API for viewing, clearing and activity reporting. Ordinary playback history collection continues when off. |
 | `OTTLIB_KIDS` | Off | Set to `1` for owner management of classifications and policies. Saved restrictions remain enforced with this switch off. |
 | `OTTLIB_PAIRING` | Off | Set to `1` for the temporary remote command relay. |
@@ -53,11 +53,21 @@ After selecting a profile, request `GET /api/capabilities`. Check individual num
 
 Old file IDs still select individual files subject to authorization. Unordered v1 writes remain arrival-ordered. Update all players before depending on cross-device ordering. See [catalogue schemas](../packages/shared/src/catalog.ts), [household schemas](../packages/shared/src/household.ts) and [native fixtures](../contract/fixtures).
 
+## Offline migration rehearsal
+
+From a development checkout with dependencies installed and the shared workspace built, run `npx tsx scripts/tv-experience/reconcile.mts`. This creates a disposable schema 24 library with 260 files, restores a backup into isolation, upgrades through 26 and checks the pre-update backup before comparing current catalogue reads. It never starts the server, scans roots or opens media.
+
+For a representative rehearsal use `npx tsx scripts/tv-experience/reconcile.mts --snapshot E:\offline\manual.sqlite` with a trusted standalone schema 24 or 26 backup. Keep it offline and private. The command copies the input before opening SQLite and rejects adjacent WAL, shared-memory and journal files. Allow space in the OS temporary directory for multiple copies. A failed run exits nonzero. After an abnormal process exit, protect and remove any leftover `ottlib-shadow-*` temporary directory.
+
+Keep the JSON output private. It includes counts by profile, file IDs for missing and unresolved entries, grouped totals and the next pending ID after a batch. The command closes and reopens SQLite, requeues a committed file, drains pending work, compares legacy rows and viewer state, then checks another startup for changes. Require zero remaining IDs and `rerunStable` before proceeding. Missing IDs can also be unresolved. For each profile the mapped count plus unresolved count must equal the file count. The rehearsal checks stored file references. Verify physical relinks, root reactivation and playback separately on disposable media.
+
+Schema 29 rebuilds search data on demand, including display, provider and parsed titles, years and track language codes. Unseen episodes omit extracted stills. Optional image work pauses while direct streams or HLS sessions are active. Cached images remain available.
+
 ## Upgrade, restore and rollback
 
 1. Pause scans and playback. Let clients sync pending saves under the original profiles. Record the release, flags, permissions, file and profile counts and a few known resumes. In **Settings → Backups**, choose **Back up now** and verify the entry.
 2. Stop the server. Keep an untouched copy of the old bundle, configuration and entire configured app-data directory including SQLite side files. Protect these copies as private data. Back up videos separately. Follow the [upgrade steps](install.md#upgrading).
-3. Start one server on the working copy. Startup applies schema 27 catalogue changes and schema 28 household changes even when optional routes are off. Initial catalogue requests may spend time building groups. Compare file totals separately from grouped titles. Verify roots, unmatched episodes, shelves, progress, profile PINs, restrictions and legacy links before resuming writes.
+3. Start one server on the working copy. Startup applies schema 27 catalogue changes, schema 28 household changes and schema 29 search refreshes even when optional routes are off. Initial catalogue requests may spend time building groups. Compare file totals separately from grouped titles. Verify roots, unmatched episodes, shelves, progress, profile PINs, restrictions and legacy links before resuming writes.
 4. For a UI regression, turn off the affected TV option or optional service first. Revoke remote sessions before disabling pairing. For grouped browse issues, test catalogue-off fallback in isolation first. Restricted clients may lose navigation. Preserve enforcement, ordering and verified deletion checks. Suspend destructive maintenance while investigating.
 5. For database recovery, stop writers and preserve the failed state and newer history separately. Rehearse recovery in isolation. On a compatible server use **Settings → Backups → Restore** directly on localhost, confirm and restart. The server stages the selected copy, keeps the previous database under `backups/before-restore-*.sqlite` and refreshes the catalogue epoch for supported snapshots. Old ordered sessions cannot continue. Reauthenticate and reconcile newer saves manually against the correct title and viewer.
 6. For a binary downgrade, use the old bundle with its matching untouched pre-upgrade data in isolation. Never point an older server at the migrated database. A prior snapshot can restore older permissions, PINs and policies. Keep clients disconnected until permissions and outstanding changes are reconciled. If the old release cannot enforce required restrictions, keep it offline. Database restore cannot recover deleted videos.

@@ -63,6 +63,53 @@ describe('catalogue projection',()=>{
     expect(stale.json()).toMatchObject({error:'REVISION_CONFLICT',restart:true});
   });
 
+  it('refreshes search facets and aliases and keeps roles and exact IDs separate',async()=>{
+    const {add,get,db}=fixture();
+    add('one');
+    db.exec(`UPDATE movies SET title_override='Compass',parsed_title='Map',imdb_id='TT12345',
+      directors_json='["Nora Test","Kai Reed"]';
+      INSERT INTO media_tracks(movie_id,track_type,track_source,track_order,language) VALUES(1,'audio','embedded',1,'hin')`);
+    expect((await get('search?q=map+2025+hin')).total).toBe(1);
+    expect((await get('search?q=atlas&group=title')).total).toBe(1);
+    expect((await get('search?q=nora&group=director')).total).toBe(1);
+    expect((await get('search?q=test+kai&group=director')).total).toBe(0);
+    expect((await get('search?q=nora&group=actor')).total).toBe(0);
+    expect((await get('search?q=tt1234')).total).toBe(0);
+    expect((await get('search?q=tt12345')).total).toBe(1);
+    db.exec("UPDATE media_tracks SET language='deu'; UPDATE movies SET metadata_year=2024");
+    expect((await get('search?q=atlas+2024+deu')).total).toBe(1);
+    expect((await get('search?q=map+2025+hin')).total).toBe(0);
+    db.exec("UPDATE movies SET metadata_status='pending'");
+    expect((await get('search?q=amelie&group=actor')).total).toBe(0);
+  });
+
+  it('finds spelling candidates beyond the first 2000 title IDs',async()=>{
+    const {add,get,db}=fixture();
+    add('one');
+    db.exec(`INSERT INTO catalog_titles(id,identity) VALUES('zzzz','manual:late');
+      UPDATE movies SET title_override='Sunrise';
+      UPDATE catalog_files SET manual_title='zzzz';
+      WITH RECURSIVE ids(n) AS (VALUES(2) UNION ALL SELECT n+1 FROM ids WHERE n<2010)
+      INSERT INTO movies(folder_id,canonical_path,raw_filename,parsed_title,size,mtime_ms,last_seen_at)
+      SELECT 1,'path'||n,n||'.mkv','Example '||n,1,1,CURRENT_TIMESTAMP FROM ids`);
+    const page=await get('search?q=sunrize');
+    expect(page.items).toMatchObject([{title:'Sunrise',reason:'Similar spelling'}]);
+  });
+
+  it('offers revisioned stills only while watched, with a local fallback',async()=>{
+    const {add,get,db,app}=fixture();
+    add('series',1);
+    const artwork=async()=>(await get('catalog?kind=episode')).items[0].artwork;
+    const unseen=await artwork();
+    expect(unseen.fallback480).toContain('/fallback/480/');
+    expect(unseen.still480).toBeUndefined();
+    db.exec('INSERT INTO movie_watch_state(movie_id,profile_id,watched) VALUES(1,1,1)');
+    const watched=await artwork();
+    expect(watched.still480).toContain('/still/480/');
+    db.exec('UPDATE movie_watch_state SET watched=0');
+    expect((await app.inject({url:watched.still480})).statusCode).toBe(404);
+  });
+
   it('keeps personal edits profile-scoped and separate from restricted maintenance',async()=>{
     const {app,db,add,get}=fixture(true);
     add('one');

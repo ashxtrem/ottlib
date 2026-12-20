@@ -23,6 +23,19 @@ async function createStream(filename = 'Example.2024.mp4') {
 }
 
 describe('StreamService', () => {
+  it('counts only active response bodies for background work',async()=>{
+    const {stream,id}=await createStream();
+    await stream.open(id,undefined,false);
+    expect(stream.active).toBe(false);
+    const response=await stream.open(id,'bytes=0-3',true);
+    expect(stream.active).toBe(true);
+    await new Promise<void>(resolve=>{
+      response.stream!.once('close',resolve);
+      response.stream!.destroy();
+    });
+    expect(stream.active).toBe(false);
+  });
+
   it.each(['Example.mp4', '東京.mp4', 'दिल्ली.mp4', '🎬.mp4'])('serves full, HEAD and range responses over HTTP for %s', async (filename) => {
     const { db, directory, id } = await createStream(filename);
     const app = buildApp(db, directory, 0);

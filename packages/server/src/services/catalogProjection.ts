@@ -36,17 +36,22 @@ export class CatalogProjection {
 
   async drain() {
     // Dirty rows are durable checkpoints. No scanner transaction can interleave the read and assignment.
-    while (this.files.transaction(() => {
+    while (this.drainBatch() === 128) await setImmediate();
+  }
+
+  drainBatch() {
+    return this.files.transaction(() => {
       const batch = this.files.pending();
       for (const file of batch) {
         const { identity, season, episode } = identify(file);
         const title = normalize(displayMovieTitle(file));
         this.files.project(file.id,this.titles.resolve(identity,identity.startsWith('file:')?undefined:file.imdb_id?.trim()),season,episode,title);
-        this.search.index(file.id,normalize([title,file.metadata_title,file.parsed_title,file.cast_json,file.metadata_status==='matched'?file.directors_json:null,file.genres_json,
+        this.search.index(file.id,normalize([title,file.title_override,file.metadata_title,file.parsed_title,file.year,file.languages,
+          file.metadata_status==='matched'?file.cast_json:null,file.metadata_status==='matched'?file.directors_json:null,file.genres_json,
           file.imdb_id,file.collection_name,episode ? 's'+season+'e'+episode+' s'+String(season).padStart(2,'0')+'e'+String(episode).padStart(2,'0') : ''].join(' ')));
       }
-      return batch.length === 128;
-    })) await setImmediate();
+      return batch.length;
+    });
   }
 
   searchIds(q: string) { return this.search.find(normalize(q).split(' ').filter(Boolean).slice(0,10)); }
