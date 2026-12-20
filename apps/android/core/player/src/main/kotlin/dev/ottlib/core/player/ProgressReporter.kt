@@ -68,7 +68,7 @@ class ProgressReporter(
         if (abs(positionMs - lastSavedPositionMs) < 1_000) return
         lastSavedPositionMs = positionMs
         val order = reserveSequence()
-        saveScope.launch { runCatching { save(positionMs, durationMs, order) } }
+        saveScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { runCatching { save(positionMs, durationMs, order) } }
     }
 
     private fun durationMs(): Long? = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: fallbackDurationMs?.takeIf { it > 0 }

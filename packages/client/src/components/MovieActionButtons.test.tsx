@@ -19,6 +19,15 @@ function render(item: Movie) {
 }
 
 describe('MovieActionButtons trailer', () => {
+  it('offers Start over only on a playable resume and keeps secondary actions in a disclosure', () => {
+    const markup = render({ ...movie, resumePositionMs: 40000 });
+    expect(markup).toContain('href="/watch/7?start=0"');
+    expect(markup).toContain('>More</summary>');
+    expect(markup).toContain('Mark as watched');
+    expect(markup).not.toContain('Manage shelves');
+    expect(render({ ...movie, missing: true, resumePositionMs: 40000 })).not.toContain('Start over');
+  });
+
   it('shows a Trailer button when the title has a trailer', () => {
     expect(render({ ...movie, trailerKey: 'abc' })).toContain('>Trailer</button>');
   });

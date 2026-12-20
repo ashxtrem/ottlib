@@ -14,7 +14,13 @@ data class ComparisonRow(val label: String, val cells: List<ComparisonCell>)
 data class CopyColumn(val movieId: Long, val heading: String, val fileName: String, val filePath: String, val isCurrent: Boolean)
 
 /** Side-by-side technical comparison of the copies of one title, mirroring the web Compare dialog. */
-data class CopyComparison(val columns: List<CopyColumn>, val rows: List<ComparisonRow>)
+data class CopyComparison(
+    val columns: List<CopyColumn>,
+    val rows: List<ComparisonRow>,
+    val deletableIds: Set<Long> = emptySet(),
+) {
+    fun eligible(id: Long) = columns.size > 1 && id in deletableIds && columns.any { it.movieId == id }
+}
 
 private const val NONE = "—"
 

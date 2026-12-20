@@ -41,7 +41,7 @@ class DetailsViewModel(
         backgroundScope: CoroutineScope,
         movieId: Long,
         sequence: PlaybackSequence,
-        hiddenTitles: HiddenTitleStore,
+        hiddenTitles: HiddenTitleStore.Bound,
     ) : this(api, continueWatching, backgroundScope, movieId, sequence, hiddenTitles.keys, hiddenTitles::hide, hiddenTitles::unhide)
 
     private val state = MutableStateFlow<LoadState<Movie>>(LoadState.Loading)
@@ -103,7 +103,7 @@ class DetailsViewModel(
             if (fresh is LoadState.Loaded || state.value !is LoadState.Loaded) state.value = fresh
             if (fresh is LoadState.Loaded) {
                 launch { loadCollection(fresh.value.collection != null) }
-                otherCopies.value = try { api.duplicates(movieId).size } catch (error: CancellationException) { throw error } catch (_: Exception) { 0 }
+                otherCopies.value = try { api.comparison(movieId).movies.size } catch (error: CancellationException) { throw error } catch (_: Exception) { 0 }
                 next.value = try { sequence.next(fresh.value) }
                 catch (error: CancellationException) { throw error }
                 catch (_: Exception) { null }
@@ -136,9 +136,12 @@ class DetailsViewModel(
     }
 
     fun clearProgress() = mutate {
-        api.clearProgress(movieId)
-        backgroundScope.launch { continueWatching.remove(movieId) }
-        state.value = LoadState.Loaded(api.movie(movieId))
+        val viewer = api.watchViewer() ?: return@mutate
+        api.clearProgress(movieId, viewer)
+        if (viewer != api.watchViewer()) return@mutate
+        backgroundScope.launch { if (viewer == api.watchViewer()) continueWatching.remove(movieId) }
+        val current = api.movie(movieId, viewer)
+        if (viewer == api.watchViewer()) state.value = LoadState.Loaded(current)
     }
 
     fun toggleHidden() {
@@ -146,7 +149,14 @@ class DetailsViewModel(
         viewModelScope.launch { if (hidden.value) unhide(current.hideKey()) else hide(current) }
     }
 
-    fun streamUrl(): String? = api.resolve("/api/stream/$movieId")
+    suspend fun streamUrl(viewer: dev.ottlib.core.network.WatchViewer): String? {
+        if (viewer != api.watchViewer()) return null
+        return try {
+            val source = api.playbackSource(movieId, viewer = viewer, startProgress = false)
+            api.resolve(source.streamUrl, viewer).takeIf { viewer == api.watchViewer() }
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { null }
+    }
 
     private fun mutate(block: suspend () -> Unit) {
         if (working.value) return

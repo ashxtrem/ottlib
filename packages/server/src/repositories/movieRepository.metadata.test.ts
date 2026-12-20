@@ -63,7 +63,7 @@ describe('MovieRepository metadata invalidation', () => {
     expect(movies.metadataTarget(1)).toEqual(target);
   });
 
-  it('preserves title overrides, watch state, progress and shelf membership on a changed rescan', () => {
+  it('preserves title and shelf membership but archives viewer data on file replacement', () => {
     const { db, movies } = fixture();
     const watches = new WatchStateRepository(db);
     const progress = new PlaybackProgressRepository(db);
@@ -79,9 +79,15 @@ describe('MovieRepository metadata invalidation', () => {
 
     movies.upsertScanned({ ...original, size: 101, title: 'Replacement', year: 2025 });
 
-    expect(movies.get(1, owner)).toMatchObject({ ...emptyMetadata, title: 'My title', titleOverride: 'My title', year: 2025, watched: true });
-    expect(movies.get(1, kid)).toMatchObject({ watched: false, resumePositionMs: 180_000 });
-    expect(progress.get(1, kid)).toEqual(savedProgress);
+    expect(movies.get(1, owner)).toMatchObject({ ...emptyMetadata, title: 'My title', titleOverride: 'My title', year: 2025, watched: false });
+    expect(movies.get(1, kid)).toMatchObject({ watched: false, resumePositionMs: null });
+    expect(progress.get(1, kid)).toBeUndefined();
+    expect(db.prepare(`SELECT profile_id AS profileId, movie_id AS movieId, progress_device AS deviceId,
+      position_ms AS positionMs, duration_ms AS durationMs, progress_at AS updatedAt, progress_shelf AS shelfId,
+      watched FROM displaced_viewer_state WHERE movie_id = 1 ORDER BY profile_id`).all()).toEqual([
+      { profileId: owner, movieId: 1, watched: 1, deviceId: null, positionMs: null, durationMs: null, updatedAt: null, shelfId: null },
+      { ...savedProgress, watched: 0 }
+    ]);
     expect(shelves.listMovieIds(1)).toEqual([1]);
     expect(shelves.listCoverMovies(1)).toEqual([{ id: 1, title: 'My title', posterUrl: null }]);
   });

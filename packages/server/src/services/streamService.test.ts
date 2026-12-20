@@ -23,6 +23,28 @@ async function createStream(filename = 'Example.2024.mp4') {
 }
 
 describe('StreamService', () => {
+  it('rejects a different file opened after restricted authorization, including range and HEAD requests', async()=>{
+    const {stream,id,directory}=await createStream();
+    const details=await stat(join(directory,'Example.2024.mp4'));
+    const expected={identity:'previous',size:details.size,mtimeMs:details.mtimeMs};
+    for (const body of [true,false])
+      await expect(stream.open(id,'bytes=0-3',body,expected)).rejects.toThrow('Movie file is unavailable');
+    expect(stream.active).toBe(false);
+  });
+
+  it('counts only active response bodies for background work',async()=>{
+    const {stream,id}=await createStream();
+    await stream.open(id,undefined,false);
+    expect(stream.active).toBe(false);
+    const response=await stream.open(id,'bytes=0-3',true);
+    expect(stream.active).toBe(true);
+    await new Promise<void>(resolve=>{
+      response.stream!.once('close',resolve);
+      response.stream!.destroy();
+    });
+    expect(stream.active).toBe(false);
+  });
+
   it.each(['Example.mp4', '東京.mp4', 'दिल्ली.mp4', '🎬.mp4'])('serves full, HEAD and range responses over HTTP for %s', async (filename) => {
     const { db, directory, id } = await createStream(filename);
     const app = buildApp(db, directory, 0);

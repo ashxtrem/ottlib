@@ -18,7 +18,12 @@ class RemoteKeys(private val player: Player, private val seeker: RemoteSeeker, p
     /** Set once a held OK has opened picture options, or an OK press began in a scrub; the rest of that press is swallowed. */
     private var okLongPressed = false
 
-    fun handle(event: KeyEvent, view: PlayerView, enabled: Boolean): Boolean {
+    fun handle(event: KeyEvent, view: PlayerView, enabled: Boolean,
+        visible: Boolean = view.isControllerFullyVisible,
+        timeline: Boolean = view.findViewById<View>(androidx.media3.ui.R.id.exo_progress)?.isFocused == true,
+        show: () -> Unit = { view.showController() },
+        hide: () -> Unit = { view.hideController() },
+    ): Boolean {
         if (seeker.scrubOpen) return handleScrub(event, enabled)
         // Swallow the remainder of the long-press, or its release would click the first option in the panel.
         if (event.keyCode in OK_KEYS && okLongPressed) {
@@ -32,15 +37,23 @@ class RemoteKeys(private val player: Player, private val seeker: RemoteSeeker, p
                 if (firstDown) openPictureOptions()
                 return true
             }
+            KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                if (firstDown) {
+                    if (event.keyCode == KeyEvent.KEYCODE_MEDIA_PAUSE || event.keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE && player.playWhenReady)
+                        player.pause() else player.play()
+                    show()
+                }
+                return true
+            }
             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> return true.also { seeker.onKey(SeekDirection.Forward, event) }
             KeyEvent.KEYCODE_MEDIA_REWIND -> return true.also { seeker.onKey(SeekDirection.Back, event) }
         }
-        if (view.isControllerFullyVisible) return openFromTimeline(event, view)
+        if (visible) return timeline && openFromTimeline(event, hide)
         return when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_LEFT -> true.also { seeker.onKey(SeekDirection.Back, event) }
             KeyEvent.KEYCODE_DPAD_RIGHT -> true.also { seeker.onKey(SeekDirection.Forward, event) }
-            in OK_KEYS -> true.also { handleOk(event, view) }
-            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> true.also { if (firstDown) view.showController() }
+            in OK_KEYS -> true.also { handleOk(event, show) }
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> true.also { if (firstDown) show() }
             else -> false
         }
     }
@@ -67,21 +80,20 @@ class RemoteKeys(private val player: Player, private val seeker: RemoteSeeker, p
      * Controls showing: ←/→ on the focused timeline hide them and open the scrub (its first step). Every other key
      * goes to PlayerView so its buttons work.
      */
-    private fun openFromTimeline(event: KeyEvent, view: PlayerView): Boolean {
+    private fun openFromTimeline(event: KeyEvent, hide: () -> Unit): Boolean {
         val direction = when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_LEFT -> SeekDirection.Back
             KeyEvent.KEYCODE_DPAD_RIGHT -> SeekDirection.Forward
             else -> return false
         }
         if (event.action != KeyEvent.ACTION_DOWN) return false
-        if (view.findViewById<View>(androidx.media3.ui.R.id.exo_progress)?.isFocused != true) return false
-        view.hideController()
+        hide()
         seeker.openFromTimeline(direction, event)
         return true
     }
 
     /** OK acts on release, so holding it can mean something else. */
-    private fun handleOk(event: KeyEvent, view: PlayerView) {
+    private fun handleOk(event: KeyEvent, show: () -> Unit) {
         when (event.action) {
             // Android flags the repeat once the system long-press timeout passes; elapsed time covers remotes that don't.
             KeyEvent.ACTION_DOWN -> if (event.repeatCount > 0 && (event.isLongPress || event.eventTime - event.downTime >= LONG_PRESS_MS)) {
@@ -89,8 +101,8 @@ class RemoteKeys(private val player: Player, private val seeker: RemoteSeeker, p
                 openPictureOptions()
             }
             KeyEvent.ACTION_UP -> {
-                if (player.isPlaying) player.pause() else player.play()
-                view.showController()
+                if (player.playWhenReady) player.pause() else player.play()
+                show()
             }
         }
     }

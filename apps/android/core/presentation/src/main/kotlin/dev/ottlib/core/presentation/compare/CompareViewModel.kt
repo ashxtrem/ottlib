@@ -30,8 +30,12 @@ class CompareViewModel(
     private val appScope: CoroutineScope,
     val movieId: Long,
 ) : ViewModel() {
+    private val viewer = api.watchViewer()
+    private var loading: kotlinx.coroutines.Job? = null
     private val state = MutableStateFlow<LoadState<CopyComparison>>(LoadState.Loading)
     val comparison: StateFlow<LoadState<CopyComparison>> = state.asStateFlow()
+    private val pending = MutableStateFlow<CopyColumn?>(null)
+    val pendingDelete = pending.asStateFlow()
     private val working = MutableStateFlow(false)
     val deleting: StateFlow<Boolean> = working.asStateFlow()
     private val failure = MutableStateFlow<String?>(null)
@@ -43,9 +47,16 @@ class CompareViewModel(
     init { load() }
 
     fun load() {
-        viewModelScope.launch {
+        loading?.cancel()
+        state.value = LoadState.Loading
+        loading = viewModelScope.launch {
             state.value = try {
-                LoadState.Loaded(compareCopies(api.movie(movieId), api.duplicates(movieId)))
+                val bound = checkNotNull(viewer)
+                val current = api.movie(movieId, bound)
+                val details = api.comparison(movieId, bound)
+                check(bound == api.watchViewer())
+                LoadState.Loaded(compareCopies(current, details.movies.distinctBy { it.id }.filterNot { it.id == movieId })
+                    .copy(deletableIds = details.deletableIds.toSet()))
             } catch (error: CancellationException) { throw error } catch (error: Exception) { LoadState.Failed(error.userMessage()) }
         }
     }
@@ -54,19 +65,33 @@ class CompareViewModel(
 
     /** Permanently deletes [copyId]'s file on the server; the server refuses to delete the only copy. */
     fun delete(copyId: Long) {
-        if (working.value) return
+        val bound = viewer ?: return
+        val comparison = (state.value as? LoadState.Loaded)?.value ?: return
+        if (working.value || bound != api.watchViewer() || !comparison.eligible(copyId)) return
+        pending.value = comparison.columns.first { it.movieId == copyId }
+        working.value = true
         viewModelScope.launch {
-            working.value = true
             try {
-                api.deleteFile(copyId)
-                appScope.launch { continueWatching.remove(copyId) }
-                val remaining = (state.value as? LoadState.Loaded)?.value?.columns?.filter { it.movieId != copyId }.orEmpty()
+                check(api.maintenanceStatus(bound).canMaintain) { "Open OttLib on the server PC to manage files." }
+                check(copyId in api.comparison(movieId, bound).deletableIds) { "This version is now comparison only." }
+                val survivor = api.deleteConfirmedCopy(copyId, bound).survivorId
+                if (bound != api.watchViewer()) return@launch
+                appScope.launch { if (bound == api.watchViewer()) continueWatching.remove(copyId) }
+                check(survivor > 0 && survivor != copyId) { "The server did not identify a surviving copy." }
                 when {
-                    copyId == movieId -> outcomes.send(CompareEvent.OpenOther(remaining.first().movieId))
-                    remaining.size < 2 -> outcomes.send(CompareEvent.Close)
+                    copyId == movieId -> outcomes.send(CompareEvent.OpenOther(survivor))
+                    comparison.columns.size == 2 -> outcomes.send(CompareEvent.Close)
                     else -> load()
                 }
-            } catch (error: CancellationException) { throw error } catch (error: Exception) { failure.value = error.userMessage() } finally { working.value = false }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                failure.value = error.userMessage()
+                load()
+            } finally {
+                pending.value = null
+                working.value = false
+            }
         }
     }
 }

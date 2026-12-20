@@ -46,7 +46,6 @@ import dev.ottlib.tv.ui.components.PosterRow
 import dev.ottlib.tv.ui.components.ScreenPadding
 import dev.ottlib.tv.ui.components.TopDestination
 import dev.ottlib.tv.ui.components.TopNavigation
-import dev.ottlib.tv.ui.components.UpdateBanner
 import dev.ottlib.tv.ui.components.tryRequestFocus
 
 /** Distance from the top of the rows list to the focused poster: room for the row title above it. */
@@ -62,7 +61,8 @@ private val RowCacheWindow = LazyLayoutCacheWindow(ahead = 320.dp, behind = 320.
 @Composable
 fun HomeScreen(onOpenMovie: (Long) -> Unit, onNavigate: (TopDestination) -> Unit) {
     val container = appContainer()
-    val viewModel = viewModel { HomeViewModel(container.api, container.librarySync, container.hiddenTitles.keys, container.activeViewer) }
+    val viewModel = viewModel { HomeViewModel(container.api, container.librarySync, container.hiddenTitles.keys, container.activeViewer, pickedHero = false) }
+    val errors by viewModel.rowErrors.collectAsStateWithLifecycle()
     val state by viewModel.rows.collectAsStateWithLifecycle()
 
     LifecycleResumeEffect(viewModel) {
@@ -74,12 +74,20 @@ fun HomeScreen(onOpenMovie: (Long) -> Unit, onNavigate: (TopDestination) -> Unit
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             TopNavigation(TopDestination.Home, onNavigate)
-            UpdateBanner(Modifier.padding(horizontal = ScreenPadding, vertical = 4.dp))
+            if (errors.isNotEmpty()) {
+                val retry = remember { FocusRequester() }
+                LaunchedEffect(state is LoadState.Loaded) {
+                    if ((state as? LoadState.Loaded)?.value.isNullOrEmpty()) retry.tryRequestFocus()
+                }
+                androidx.tv.material3.OutlinedButton(onClick = viewModel::load, modifier = Modifier.padding(horizontal = 32.dp).focusRequester(retry)) {
+                    Text("Retry · " + errors.entries.joinToString { "${it.key} — ${it.value}" }, maxLines = 1)
+                }
+            }
             when (val current = state) {
                 LoadState.Loading -> LoadingMessage()
                 is LoadState.Failed -> ErrorMessage(current.message) { viewModel.load() }
                 is LoadState.Loaded -> if (current.value.isEmpty()) {
-                    EmptyMessage("Your library is empty.\nAdd folders and run a scan from the Ottlib web app.")
+                    if (errors.isEmpty()) EmptyMessage("Your library is empty.\nAdd folders and run a scan from the Ottlib web app.")
                 } else {
                     var focused by remember { mutableStateOf<FocusTarget?>(null) }
                     val poster = focused?.let { focus ->
@@ -98,38 +106,68 @@ fun HomeScreen(onOpenMovie: (Long) -> Unit, onNavigate: (TopDestination) -> Unit
 private fun HomeRows(rows: List<HomeRow>, viewModel: HomeViewModel, onOpenMovie: (Long) -> Unit, onFocused: (FocusTarget) -> Unit) {
     val appSequence = appContainer().playbackSequence
     val restore = remember { FocusRequester() }
-    val target = viewModel.lastFocus?.takeIf { focus -> rows.any { row -> row.key == focus.rowKey && row.items.any { it.id == focus.itemId } } }
-        ?: FocusTarget(rows.first().key, rows.first().items.first().id)
+    val previous = viewModel.lastFocus
+    val row = rows.firstOrNull { it.key == previous?.rowKey }
+        ?: rows[(previous?.rowIndex ?: 0).coerceIn(rows.indices)]
+    val item = row.items.firstOrNull { it.id == previous?.itemId }
+        ?: row.items[(previous?.itemIndex ?: 0).coerceIn(row.items.indices)]
+    val target = FocusTarget(row.key, item.id)
 
     // Rows scroll so the focused poster's row title stays just below the top edge; rows scroll sideways normally.
     PivotScroll(pivot = RowPivot) { rowScroll ->
-        LazyColumn(state = rememberLazyListState(cacheWindow = RowCacheWindow), contentPadding = PaddingValues(top = 8.dp, bottom = 48.dp), verticalArrangement = Arrangement.spacedBy(28.dp)) {
+        val list = rememberLazyListState(cacheWindow = RowCacheWindow)
+        val first = remember { FocusRequester() }
+        var jumping by remember { mutableStateOf(false) }
+        androidx.activity.compose.BackHandler(enabled = list.firstVisibleItemIndex > 0 || (previous?.itemIndex ?: 0) > 0) {
+            jumping = true
+        }
+        var resetRow by remember { mutableStateOf(false) }
+        LaunchedEffect(jumping) {
+            if (jumping) {
+                list.scrollToItem(0)
+                resetRow = true
+            }
+        }
+        LazyColumn(state = list, contentPadding = PaddingValues(top = 8.dp, bottom = 48.dp), verticalArrangement = Arrangement.spacedBy(28.dp)) {
             items(rows, key = { it.key }) { row ->
                 DefaultScroll(rowScroll) {
                     PosterRow(
                         title = row.title,
+                        backdrop = viewModel::backdrop,
+                        resetToFirst = if (resetRow && row.key == rows.first().key) ({ finalAttempt ->
+                            val restored = runCatching { first.requestFocus() }.getOrDefault(false)
+                            if (restored || finalAttempt) { resetRow = false; jumping = false }
+                            restored
+                        }) else null,
+                        wide = row.key == HomeViewModel.CONTINUE_KEY,
+                        initialId = target.itemId.takeIf { target.rowKey == row.key },
                         items = row.items,
-                        onOpen = { appSequence.select(if (row.key == "continue") emptyList() else row.items.map { item -> item.id }, shelf = row.key.removePrefix("shelf-").toLongOrNull()); onOpenMovie(it.id) },
+                        onOpen = { appSequence.clear(); onOpenMovie(it.id) },
                         onFocused = { item ->
-                            val focus = FocusTarget(row.key, item.id)
+                            val focus = FocusTarget(row.key, item.id, rows.indexOf(row), row.items.indexOf(item))
                             viewModel.lastFocus = focus
                             onFocused(focus)
                         },
-                        itemModifier = { item -> if (row.key == target.rowKey && item.id == target.itemId) Modifier.focusRequester(restore) else Modifier },
+                        itemModifier = { item ->
+                            var modifier: Modifier = Modifier
+                            if (row.key == rows.first().key && item.id == row.items.first().id) modifier = modifier.focusRequester(first)
+                            if (row.key == target.rowKey && item.id == target.itemId) modifier = modifier.focusRequester(restore)
+                            modifier
+                        },
                     )
                 }
             }
         }
-    }
-    LaunchedEffect(target) { restore.tryRequestFocus() }
-}
-
-@Composable
-private fun HeroText(item: PosterItem?) {
-    Column(Modifier.padding(horizontal = ScreenPadding).padding(top = 4.dp, bottom = 8.dp).height(84.dp)) {
-        if (item == null) return@Column
-        Text(item.title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = OttlibColors.Foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        val details = listOfNotNull(item.year?.toString(), item.badge, item.resumePositionMs?.let { formatRemaining(it, item.durationMs) }, "Watched".takeIf { item.watched })
-        Text(details.joinToString("  ·  "), style = MaterialTheme.typography.titleMedium, color = OttlibColors.Muted, modifier = Modifier.padding(top = 6.dp))
+        val lost = viewModel.lastFocus?.let { previous -> rows.none { row ->
+            row.key == previous.rowKey && row.items.any { it.id == previous.itemId }
+        } } == true
+        LaunchedEffect(lost) {
+            val index = rows.indexOfFirst { it.key == target.rowKey }
+            if (list.layoutInfo.visibleItemsInfo.none { it.index == index }) list.scrollToItem(index)
+            repeat(8) {
+                androidx.compose.runtime.withFrameNanos { }
+                if (runCatching { restore.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+            }
+        }
     }
 }

@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 
+vi.mock('./hooks/useMaintenanceStatus', () => ({ useMaintenanceRecheck: () => {} }));
 vi.mock('./components/PinGate', () => ({ PinGate: ({ children }: { children: ReactNode }) => <div data-gate="pin">{children}</div> }));
 vi.mock('./components/ProfileGate', () => ({ ProfileGate: ({ children }: { children: ReactNode }) => <div data-gate="profile">{children}</div> }));
 vi.mock('./pages/WatchPage', () => ({ WatchPage: () => <p>watch page</p> }));

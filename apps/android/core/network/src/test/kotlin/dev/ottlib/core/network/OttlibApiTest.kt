@@ -21,6 +21,17 @@ class OttlibApiTest {
     private val deviceId = "3f1c2a52-8a3b-4f0e-9a51-2d6f0f5d9c11"
     private val api = OttlibApi(OkHttpClient.Builder().addInterceptor(DeviceIdInterceptor { deviceId }).build()) { server.url("/") }
 
+    @Test fun waitsForEmbeddedTextAndPreservesIssuedGrant() = runTest {
+        val path = "/api/movies/1/subtitles/embedded/4.vtt?grant=x%2By"
+        server.enqueue(MockResponse().setResponseCode(202).setHeader("Retry-After", "2"))
+        server.enqueue(MockResponse().setResponseCode(200))
+        val viewer = requireNotNull(api.watchViewer())
+        api.awaitEmbeddedSubtitle(path, viewer)
+        assertEquals("HEAD", server.takeRequest().method)
+        assertEquals(path, server.takeRequest().path)
+        assertEquals(server.url("/issued/film?grant=x%2By").toString(), api.resolve("/issued/film?grant=x%2By", viewer))
+    }
+
     @After fun tearDown() = server.shutdown()
 
     @Test

@@ -11,6 +11,7 @@ export class ApiError extends Error {
 }
 
 /** Fired when the server asks for the access PIN, so the app can show its sign-in screen. */
+export const maintenanceDeniedEvent = 'ottlib:maintenance-denied';
 export const unauthorizedEvent = 'ottlib:unauthorized';
 
 async function toApiError(response: Response): Promise<ApiError> {
@@ -28,6 +29,7 @@ export async function api<T>(path: string, options: RequestInit = {}, profileTok
   if (response.status === 401) window.dispatchEvent(new Event(unauthorizedEvent));
   if (!response.ok) {
     const error = await toApiError(response);
+    if (response.status === 403 && path !== '/api/maintenance/status' && typeof window !== 'undefined') window.dispatchEvent(new Event(maintenanceDeniedEvent));
     if (response.status === 409 && error.code === 'PROFILE_REQUIRED') reportProfileRequired(profileToken);
     throw error;
   }

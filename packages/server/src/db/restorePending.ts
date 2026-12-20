@@ -1,3 +1,4 @@
+import { rotateEpoch } from './migrations/027_catalog.js';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
@@ -49,6 +50,7 @@ export function applyPendingRestore(appDataPath: string, now: Date = new Date())
   const moved: string[] = [];
   try {
     copyFileSync(source, staged);
+    rotateEpoch(staged);
     const folded = existsSync(live) && checkpoint(live);
     for (const suffix of folded ? [''] : SIDE_FILES) {
       if (existsSync(live + suffix)) {

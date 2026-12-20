@@ -38,7 +38,7 @@ class ConnectionManager(private val store: ServerStore, private val tokens: Auth
     suspend fun connect(url: HttpUrl): ConnectResult {
         val found = try { server.serverInfo(url) } catch (error: Exception) { return unreachable(url, error) }
         compatibilityProblem(found)?.let { return ConnectResult.Incompatible(found, it) }
-        if (found.authRequired) {
+        if (found.authRequired == true) {
             val signedIn = try { server.authStatus(url).authenticated } catch (error: Exception) { return unreachable(url, error) }
             if (!signedIn) return ConnectResult.PinRequired(url)
         }
@@ -62,6 +62,10 @@ class ConnectionManager(private val store: ServerStore, private val tokens: Auth
 
     suspend fun forget() {
         store.clear()
+        disconnect()
+    }
+
+    fun disconnect() {
         active.value = null
         info.value = null
     }

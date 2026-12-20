@@ -37,6 +37,8 @@ export class OmdbProvider implements MetadataProvider, RatingsProvider {
     if (!response.ok || item.Response === 'False') throw new Error(`OMDb metadata lookup failed (${response.status}): ${item.Error ?? 'Unknown provider error'}`);
     return { providerId, title: item.Title, year: Number.parseInt(item.Year, 10) || null, overview: item.Plot === 'N/A' ? null : item.Plot,
       posterUrl: item.Poster === 'N/A' ? null : item.Poster, backdropUrl: null, genres: item.Genre === 'N/A' ? [] : item.Genre.split(', '),
+      ...(typeof item.Director==='string' && item.Director!=='N/A' ?
+        {directors:item.Director.split(',').map((name:string)=>name.trim()).filter(Boolean).slice(0,20)} : {}),
       cast: item.Actors === 'N/A' ? [] : item.Actors.split(', '), rating: Number.parseFloat(item.imdbRating) || null, runtime: Number.parseInt(item.Runtime, 10) || null,
       imdbId: item.imdbID ?? providerId };
   }

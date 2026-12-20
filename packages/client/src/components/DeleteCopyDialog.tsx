@@ -5,7 +5,7 @@ import { focusRing } from './interactionStyles';
 /** Asks before permanently deleting one copy's file. Cancel is the focused default so Enter never deletes. */
 export function DeleteCopyDialog({ copy, deleting, onCancel, onConfirm }: { copy: Movie | null; deleting: boolean; onCancel: () => void; onConfirm: () => void }) {
   const details = copy ? [formatResolution(copy.mediaInfo?.height), copy.mediaInfo?.hdrFormat, formatBytes(copy.fileSizeBytes)].filter(Boolean).join(' · ') : '';
-  return <Modal open={copy !== null} onClose={onCancel} title="Delete this copy from disk?" maxWidthClassName="max-w-lg"
+  return <Modal open={copy !== null} onClose={() => { if (!deleting) onCancel(); }} title="Delete this copy from disk?" maxWidthClassName="max-w-lg"
     footer={<>
       <button type="button" autoFocus onClick={onCancel} disabled={deleting} className={`rounded-lg border border-border-strong px-4 py-2 text-sm font-medium hover:bg-surface-raised disabled:opacity-60 ${focusRing}`}>Cancel</button>
       <button type="button" onClick={onConfirm} disabled={deleting} className={`rounded-lg bg-error px-4 py-2 text-sm font-semibold text-error-solid-foreground hover:brightness-95 disabled:opacity-60 ${focusRing}`}>{deleting ? 'Deleting…' : 'Delete file permanently'}</button>

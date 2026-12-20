@@ -20,6 +20,8 @@ import kotlinx.coroutines.launch
 import okhttp3.HttpUrl
 
 data class ConnectUiState(
+    val wakeHost: String? = null,
+    val waking: Boolean = false,
     val connecting: String? = null,
     val error: String? = null,
     val connected: Boolean = false,
@@ -36,6 +38,7 @@ class ConnectViewModel(
     private val profiles: ProfileSession,
     discovery: ServerDiscovery,
     autoConnect: Boolean,
+    private val app: dev.ottlib.core.presentation.AppContainer,
 ) : ViewModel() {
     private val state = MutableStateFlow(ConnectUiState(restoring = autoConnect))
     val uiState: StateFlow<ConnectUiState> = state.asStateFlow()
@@ -47,9 +50,43 @@ class ConnectViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     init {
+        viewModelScope.launch {
+            val url = connection.savedServer() ?: return@launch
+            if (runCatching { app.wake.read(url) }.getOrNull() != null) state.update { it.copy(wakeHost = url.host) }
+        }
         if (autoConnect) viewModelScope.launch {
             val saved = connection.savedServer()
             if (saved == null) state.update { it.copy(restoring = false) } else connect(saved, silent = true)
+        }
+    }
+
+    fun wake() {
+        if (state.value.waking) {
+            attempt?.cancel()
+            state.update { it.copy(waking = false) }
+            return
+        }
+        attempt?.cancel()
+        attempt = viewModelScope.launch {
+            state.update { it.copy(waking = true, error = null) }
+            try {
+                val url = checkNotNull(connection.savedServer())
+                check(url.host == state.value.wakeHost)
+                app.wake.send(url)
+                val reached = kotlinx.coroutines.withTimeoutOrNull(30_000L) {
+                    var ready = false
+                    while (!ready) {
+                        kotlinx.coroutines.delay(2000L)
+                        try { app.api.serverInfo(url); ready = true }
+                        catch (_: java.io.IOException) { }
+                    }
+                    true
+                }
+                if (reached == true) connect(url, false)
+                else state.update { it.copy(error = "Server did not respond in 30 seconds. Turn it on and connect manually.") }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { state.update { it.copy(error = "Could not wake server. Turn it on and connect manually.") } }
+            finally { state.update { it.copy(waking = false) } }
         }
     }
 

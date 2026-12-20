@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api, ApiError } from './apiClient';
+import { api, ApiError, maintenanceDeniedEvent } from './apiClient';
 import { clearProfileToken, getProfileToken, profileRequiredEvent, setProfileToken, subscribeProfileToken } from './profileSession';
 
 vi.mock('./useDeviceId', () => ({ getDeviceId: () => 'device-1' }));
@@ -25,6 +25,7 @@ describe('api', () => {
   beforeEach(() => {
     events = [];
     const target = new EventTarget();
+    target.addEventListener(maintenanceDeniedEvent, () => events.push(maintenanceDeniedEvent));
     target.addEventListener(profileRequiredEvent, () => events.push(profileRequiredEvent));
     target.addEventListener('ottlib:unauthorized', () => events.push('unauthorized'));
     vi.stubGlobal('window', target);
@@ -34,6 +35,13 @@ describe('api', () => {
     clearProfileToken();
   });
   afterEach(() => vi.unstubAllGlobals());
+
+  it('requests a maintenance permission refresh on denial without looping on status errors', async () => {
+    fetchMock.mockResolvedValueOnce(json(403, {})).mockResolvedValueOnce(json(403, {}));
+    await expect(api('/api/scan', { method: 'POST' })).rejects.toMatchObject({ status: 403 });
+    await expect(api('/api/maintenance/status')).rejects.toMatchObject({ status: 403 });
+    expect(events.filter(event => event === maintenanceDeniedEvent)).toHaveLength(1);
+  });
 
   const sentHeaders = () => new Headers(fetchMock.mock.calls[0][1]?.headers);
 
@@ -55,6 +63,8 @@ describe('api', () => {
 
   it('notifies subscribers of a different tab and sends a captured token with its own request', async () => {
     setProfileToken('profile-a');
+    const replace = vi.fn();
+    Object.assign(window, { location: { replace } });
     const captured = getProfileToken();
     const observed: Array<string | null> = [];
     const unsubscribe = subscribeProfileToken(() => observed.push(getProfileToken()));
@@ -69,6 +79,7 @@ describe('api', () => {
     localStorage.removeItem('ottlib-profile-session');
     window.dispatchEvent(Object.assign(new Event('storage'), { key: 'ottlib-profile-session' }));
     expect(observed).toEqual(['profile-b', null]);
+    expect(replace).toHaveBeenCalledExactlyOnceWith('/');
     unsubscribe();
   });
 

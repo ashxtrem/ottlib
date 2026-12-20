@@ -1,5 +1,6 @@
 package dev.ottlib.tv.ui.settings
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -40,7 +42,10 @@ private enum class SettingsDialog { Audio, Subtitles, SkipBack, SkipForward, Pic
 @Composable
 fun SettingsScreen(onNavigate: (TopDestination) -> Unit, onOpenHidden: () -> Unit, onChangeServer: () -> Unit) {
     val container = appContainer()
-    val viewModel = viewModel { SettingsViewModel(container.connection, container.playbackPreferences, container.api, container.deviceIdentity) }
+    val session by container.catalogSession.collectAsStateWithLifecycle()
+    val viewModel = viewModel { SettingsViewModel(container.connection, container.playbackPreferences, container.api, container.deviceIdentity, session?.restricted == true) }
+    val pending by container.recovery.pending.collectAsStateWithLifecycle()
+    val diskError by container.recovery.storageError.collectAsStateWithLifecycle()
     val server by viewModel.server.collectAsStateWithLifecycle()
     val playback by viewModel.playback.collectAsStateWithLifecycle()
     val languages by viewModel.languageOptions.collectAsStateWithLifecycle()
@@ -56,7 +61,21 @@ fun SettingsScreen(onNavigate: (TopDestination) -> Unit, onOpenHidden: () -> Uni
             Modifier.width(760.dp).padding(horizontal = ScreenPadding, vertical = 16.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            val first = remember { androidx.compose.ui.focus.FocusRequester() }
+            val options = dev.ottlib.tv.ui.components.LocalBrowse.current
+            SectionTitle(stringResource(dev.ottlib.tv.R.string.browse_profile_settings))
+            ListItem(selected = false, onClick = options::changeArt, modifier = Modifier.focusRequester(first),
+                headlineContent = { Text(stringResource(dev.ottlib.tv.R.string.browse_home_artwork)) },
+                trailingContent = { Text(if (options.cinematic) stringResource(dev.ottlib.tv.R.string.browse_cinematic) else stringResource(dev.ottlib.tv.R.string.browse_standard)) })
+            ListItem(selected = false, onClick = options::changeSize, headlineContent = { Text(stringResource(dev.ottlib.tv.R.string.browse_large_text)) },
+                trailingContent = { Text(if (options.large) "On" else "Off") })
+            ListItem(selected = false, onClick = options::changeMotion, headlineContent = { Text(stringResource(dev.ottlib.tv.R.string.browse_reduce_motion)) },
+                trailingContent = { Text(if (options.reduced) "On" else "Off") })
+            androidx.compose.runtime.LaunchedEffect(Unit) { first.requestFocus() }
             ProfileSettingsSection(switchFocus)
+            if (container.canMaintain.collectAsStateWithLifecycle().value) dev.ottlib.tv.ui.components.LibrarySyncButton()
+            else Text(stringResource(dev.ottlib.tv.R.string.browse_maintenance_pc), color = OttlibColors.Muted)
+            dev.ottlib.tv.ui.components.UpdateBanner(Modifier.padding(vertical = 4.dp))
 
             SectionTitle("Server")
             ListItem(
@@ -67,7 +86,29 @@ fun SettingsScreen(onNavigate: (TopDestination) -> Unit, onOpenHidden: () -> Uni
                 trailingContent = { Text("Change", color = OttlibColors.Accent) },
             )
 
+            session?.let { bound ->
+                androidx.compose.runtime.key(bound.viewer, bound.scope) { HouseholdSection(bound) }
+            }
             SectionTitle("Playback")
+            ListItem(selected = false, onClick = { viewModel.unifiedControls(!playback.unifiedControls) },
+                headlineContent = { Text("Unified player controls") },
+                trailingContent = { Text(if (playback.unifiedControls) "On" else "Off") })
+            ListItem(selected = false, onClick = { viewModel.matchFrameRate(!playback.matchFrameRate) },
+                headlineContent = { Text("Match display refresh rate") },
+                supportingContent = { Text("The screen may briefly go black as playback starts or stops.") },
+                trailingContent = { Text(if (playback.matchFrameRate) "On" else "Off") })
+            ListItem(selected = false, onClick = { viewModel.autoRecover(!playback.autoRecover) },
+                headlineContent = { Text("Try server conversion once after a decoder failure") },
+                trailingContent = { Text(if (playback.autoRecover) "On" else "Off") })
+            if (diskError) Text("Cannot store progress reliably. Check device storage.")
+            if (pending.isNotEmpty() || diskError) {
+                androidx.tv.material3.Button(onClick = { container.recovery.retry() }) { Text("Retry pending saves (${pending.size})") }
+                pending.forEach { row ->
+                    androidx.tv.material3.Button(onClick = { container.recovery.discard(row) }) {
+                        Text("Discard ${if (row.complete) "completion" else "progress"} for title #${row.movieId}")
+                    }
+                }
+            }
             ListItem(
                 selected = false,
                 onClick = { dialog = SettingsDialog.Audio },
@@ -87,7 +128,7 @@ fun SettingsScreen(onNavigate: (TopDestination) -> Unit, onOpenHidden: () -> Uni
                 supportingContent = {
                     Text(
                         if (playback.languagesFollowLastChoice) "Changing audio or subtitles during playback also updates the languages above"
-                        else "Track changes are remembered for that title only",
+                        else "Track changes are remembered for this title and its series",
                     )
                 },
                 trailingContent = { Text(if (playback.languagesFollowLastChoice) "On" else "Off", color = if (playback.languagesFollowLastChoice) OttlibColors.Accent else OttlibColors.Muted) },
@@ -127,8 +168,8 @@ fun SettingsScreen(onNavigate: (TopDestination) -> Unit, onOpenHidden: () -> Uni
                 modifier = Modifier.padding(start = 16.dp),
             )
 
-            SectionTitle("Library")
-            ListItem(
+            if (session?.restricted != true) SectionTitle("Library")
+            if (session?.restricted != true) ListItem(
                 selected = false,
                 onClick = onOpenHidden,
                 headlineContent = { Text("Hidden titles") },

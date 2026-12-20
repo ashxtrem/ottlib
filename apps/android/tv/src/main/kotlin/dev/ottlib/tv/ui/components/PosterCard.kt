@@ -1,6 +1,12 @@
 package dev.ottlib.tv.ui.components
 
+import android.view.KeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.foundation.background
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import dev.ottlib.core.presentation.description
+import dev.ottlib.core.presentation.formatRemaining
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
@@ -42,32 +48,57 @@ val PosterWidth: Dp = 124.dp
 private val posterShape = RoundedCornerShape(10.dp)
 
 @Composable
-fun PosterCard(item: PosterItem, onClick: () -> Unit, modifier: Modifier = Modifier, width: Dp = PosterWidth, onFocused: () -> Unit = {}) {
+fun PosterCard(item: PosterItem, onClick: () -> Unit, modifier: Modifier = Modifier, wide: Boolean = false, allowCardActions: Boolean = true, width: Dp = PosterWidth, quickActions: (() -> Unit)? = null, onFocused: () -> Unit = {}) {
     var focused by remember { mutableStateOf(false) }
-    Column(modifier.width(width)) {
+    val play = LocalCardPlay.current
+    var menu by remember(item.id) { mutableStateOf(false) }
+    val reduced = LocalBrowse.current.reduced
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    if (allowCardActions && menu) CardActions(item, onClick, play) { menu = false }
+    Column(modifier.width(width).onPreviewKeyEvent { event ->
+        if (!allowCardActions) return@onPreviewKeyEvent false
+        val key = event.nativeKeyEvent
+        when (key.keyCode) {
+            KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                if (key.action == KeyEvent.ACTION_UP && !item.missing) play(item.id, false)
+                true
+            }
+            KeyEvent.KEYCODE_MENU -> {
+                if (key.action == KeyEvent.ACTION_UP) { if (quickActions != null) quickActions() else menu = true }
+                true
+            }
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                if (key.action == KeyEvent.ACTION_DOWN && key.repeatCount > 5 && !reduced) {
+                    val direction = if (key.keyCode == KeyEvent.KEYCODE_DPAD_LEFT)
+                        androidx.compose.ui.focus.FocusDirection.Left else androidx.compose.ui.focus.FocusDirection.Right
+                    if (focus.moveFocus(direction)) focus.moveFocus(direction)
+                    true
+                } else false
+            }
+            else -> false
+        }
+    }) {
         Card(
             onClick = onClick,
-            modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).onFocusChanged { state ->
+            onLongClick = if (allowCardActions) (quickActions ?: { menu = true }) else null,
+            modifier = Modifier.fillMaxWidth().aspectRatio(if (wide) 16f / 9f else 2f / 3f).semantics { contentDescription = item.description() }.onFocusChanged { state ->
                 focused = state.isFocused
                 if (state.isFocused) onFocused()
             },
             shape = CardDefaults.shape(posterShape),
-            scale = CardDefaults.scale(focusedScale = 1.08f),
+            scale = CardDefaults.scale(focusedScale = if (reduced) 1f else 1.06f),
             border = CardDefaults.border(focusedBorder = Border(androidx.compose.foundation.BorderStroke(3.dp, OttlibColors.Accent), shape = posterShape)),
             colors = CardDefaults.colors(containerColor = OttlibColors.SurfaceRaised),
         ) {
             Box(Modifier.fillMaxSize()) {
-                if (item.posterUrl != null) {
-                    AsyncImage(model = item.posterUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                } else {
-                    Text(
-                        item.title,
-                        style = MaterialTheme.typography.titleSmall,
-                        textAlign = TextAlign.Center,
-                        color = OttlibColors.Foreground,
-                        modifier = Modifier.align(Alignment.Center).padding(12.dp),
-                    )
+                val art = if (wide) item.backdropUrl ?: item.posterUrl else item.posterUrl
+                // The caption carries the title exactly once even when the image fails.
+                Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.linearGradient(
+                    listOf(OttlibColors.SurfaceRaised, OttlibColors.Accent.copy(alpha = .28f), OttlibColors.Canvas),
+                )), contentAlignment = Alignment.Center) {
+                    Text(item.year?.toString() ?: "◈", style = MaterialTheme.typography.titleMedium, color = OttlibColors.Foreground)
                 }
+                if (art != null) AsyncImage(model = art, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 item.badge?.let { Badge(it, Modifier.align(Alignment.TopStart).padding(6.dp)) }
                 if (item.watched) WatchedMark(Modifier.align(Alignment.TopEnd).padding(6.dp))
                 // "New" sits on the bottom edge, just above the progress bar when there is one.
@@ -78,11 +109,11 @@ fun PosterCard(item: PosterItem, onClick: () -> Unit, modifier: Modifier = Modif
             }
         }
         Text(
-            item.title,
+            if (wide) listOfNotNull(item.title, item.resumePositionMs?.let { formatRemaining(it, item.durationMs) }).joinToString(" · ") else item.title,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Normal,
             color = if (focused) OttlibColors.Foreground else OttlibColors.Muted,
-            maxLines = 1,
+            maxLines = if (wide) 2 else 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 8.dp, start = 2.dp, end = 2.dp),
         )

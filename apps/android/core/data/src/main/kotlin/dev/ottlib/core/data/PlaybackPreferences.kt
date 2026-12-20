@@ -16,6 +16,10 @@ import kotlinx.coroutines.flow.map
  * language keeps the file's default track; a null subtitle language means subtitles off (forced ones still show).
  */
 data class PlaybackSettings(
+    val unifiedControls: Boolean = false,
+    val matchFrameRate: Boolean = false,
+    val autoRecover: Boolean = false,
+    val captions: CaptionStyle = CaptionStyle(),
     val audioLanguage: String? = null,
     val subtitleLanguage: String? = null,
     val subtitleSearchLanguages: List<String> = emptyList(),
@@ -37,7 +41,13 @@ data class PlaybackSettings(
     }
 }
 
-class PlaybackPreferences(private val context: Context) {
+data class CaptionStyle(val delayMs: Int = 0, val size: Int = 100, val background: Boolean = true, val lift: Int = 8)
+
+class PlaybackPreferences(private val context: Context, private val scope: () -> String? = { null }) {
+    private val unified = booleanPreferencesKey("unified_controller")
+    private val match = booleanPreferencesKey("frame_rate_match")
+    private val recover = booleanPreferencesKey("auto_recover")
+    private fun scoped(name: String) = "$name/${scope() ?: "device"}"
     private val audioKey = stringPreferencesKey("audio_language")
     private val subtitleKey = stringPreferencesKey("subtitle_language")
     private val subtitleSearchKey = stringPreferencesKey("subtitle_search_languages")
@@ -50,28 +60,50 @@ class PlaybackPreferences(private val context: Context) {
 
     val settings: Flow<PlaybackSettings> = context.ottlibPreferences.data.map {
         PlaybackSettings(
-            audioLanguage = it[audioKey],
-            subtitleLanguage = it[subtitleKey],
-            subtitleSearchLanguages = it[subtitleSearchKey]?.split(',')?.filter(String::isNotBlank).orEmpty(),
+            unifiedControls = it[unified] ?: false,
+            matchFrameRate = it[match] ?: false,
+            autoRecover = it[recover] ?: false,
+            captions = CaptionStyle(
+                it[intPreferencesKey(scoped("caption_delay"))] ?: 0,
+                it[intPreferencesKey(scoped("caption_size"))] ?: 100,
+                it[booleanPreferencesKey(scoped("caption_background"))] ?: true,
+                it[intPreferencesKey(scoped("caption_lift"))] ?: 8,
+            ),
+            audioLanguage = (it[stringPreferencesKey(scoped(audioKey.name))] ?: it[audioKey])?.ifBlank { null },
+            subtitleLanguage = (it[stringPreferencesKey(scoped(subtitleKey.name))] ?: it[subtitleKey])?.ifBlank { null },
+            subtitleSearchLanguages = (it[stringPreferencesKey(scoped(subtitleSearchKey.name))] ?: it[subtitleSearchKey])?.split(',')?.filter(String::isNotBlank).orEmpty(),
             skipBackSeconds = it[skipBackKey] ?: PlaybackSettings.DEFAULT_SKIP_SECONDS,
             skipForwardSeconds = it[skipForwardKey] ?: PlaybackSettings.DEFAULT_SKIP_SECONDS,
             defaultPictureMode = PictureMode.fromName(it[pictureModeKey]) ?: PictureMode.Fit,
             pictureHintShown = it[pictureHintKey] ?: false,
-            languagesFollowLastChoice = it[followChoiceKey] ?: false,
+            languagesFollowLastChoice = it[booleanPreferencesKey(scoped(followChoiceKey.name))] ?: it[followChoiceKey] ?: false,
             autoPlayNextSeconds = it[autoPlayKey] ?: PlaybackSettings.DEFAULT_AUTO_PLAY_SECONDS,
         )
     }
 
+    suspend fun unifiedControls(enabled: Boolean) = set(unified, enabled)
+    suspend fun matchFrameRate(enabled: Boolean) = set(match, enabled)
+    suspend fun autoRecover(enabled: Boolean) = set(recover, enabled)
+    suspend fun captions(style: CaptionStyle) {
+        val owner = scope() ?: "device"
+        context.ottlibPreferences.edit {
+            it[intPreferencesKey("caption_delay/$owner")] = style.delayMs
+            it[intPreferencesKey("caption_size/$owner")] = style.size
+            it[booleanPreferencesKey("caption_background/$owner")] = style.background
+            it[intPreferencesKey("caption_lift/$owner")] = style.lift
+        }
+    }
+
     suspend fun current(): PlaybackSettings = settings.first()
 
-    suspend fun setAudioLanguage(language: String?) = set(audioKey, language)
-    suspend fun setSubtitleLanguage(language: String?) = set(subtitleKey, language)
-    suspend fun setSubtitleSearchLanguages(languages: List<String>) = set(subtitleSearchKey, languages.joinToString(","))
+    suspend fun setAudioLanguage(language: String?, owner: String = scope() ?: "device") = set(stringPreferencesKey("${audioKey.name}/$owner"), language.orEmpty())
+    suspend fun setSubtitleLanguage(language: String?, owner: String = scope() ?: "device") = set(stringPreferencesKey("${subtitleKey.name}/$owner"), language.orEmpty())
+    suspend fun setSubtitleSearchLanguages(languages: List<String>) = set(stringPreferencesKey(scoped(subtitleSearchKey.name)), languages.joinToString(","))
     suspend fun setSkipBackSeconds(seconds: Int) = set(skipBackKey, seconds)
     suspend fun setSkipForwardSeconds(seconds: Int) = set(skipForwardKey, seconds)
     suspend fun setDefaultPictureMode(mode: PictureMode) = set(pictureModeKey, mode.name)
     suspend fun markPictureHintShown() = set(pictureHintKey, true)
-    suspend fun setLanguagesFollowLastChoice(enabled: Boolean) = set(followChoiceKey, enabled)
+    suspend fun setLanguagesFollowLastChoice(enabled: Boolean) = set(booleanPreferencesKey(scoped(followChoiceKey.name)), enabled)
     suspend fun setAutoPlayNextSeconds(seconds: Int) = set(autoPlayKey, seconds)
 
     private suspend fun <T> set(key: Preferences.Key<T>, value: T?) {

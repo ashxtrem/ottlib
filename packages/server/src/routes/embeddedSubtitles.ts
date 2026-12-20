@@ -16,7 +16,7 @@ export function registerEmbeddedSubtitleRoutes(app: FastifyInstance, playback: P
     const id = Number(params.id); const order = Number(params.order);
     try {
       if (!Number.isInteger(id) || !Number.isInteger(order) || order < 0) throw new EmbeddedSubtitleError('Subtitle track is unavailable', 404);
-      const result = await embedded.vtt(await playback.movieFile(id), order);
+      const result = await embedded.vtt(await playback.movieFile(id,request.verifiedMedia), order, request.verifiedMedia);
       if (result.state === 'extracting') {
         reply.code(202).header('retry-after', String(embeddedSubtitleRetryAfterSeconds));
         return includeBody ? reply.send({ status: 'extracting' }) : reply.send();

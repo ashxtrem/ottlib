@@ -1,5 +1,6 @@
 package dev.ottlib.mobile.ui.library
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -29,7 +30,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.ottlib.core.network.MovieSort
-import dev.ottlib.core.network.MovieQuery
 import dev.ottlib.core.presentation.Choice
 import dev.ottlib.core.presentation.appContainer
 import dev.ottlib.core.presentation.library.LibraryChoices
@@ -79,12 +79,20 @@ fun LibraryScreen(onOpenMovie: (Long) -> Unit, preset: LibraryPreset? = null, ti
                 FilterPill("Genre", filters.genre ?: "Any", filters.genre != null) { dialog = LibraryDialog.Genre }
                 FilterPill("Type", LibraryChoices.type.first { it.value == filters.mediaType }.label, filters.mediaType != null) { dialog = LibraryDialog.Type }
             }
+            if (state.error != null || state.paused) {
+                androidx.compose.material3.OutlinedButton(onClick = viewModel::retry, modifier = Modifier.padding(horizontal = 24.dp)) {
+                    androidx.compose.material3.Text(state.error?.let { "Retry · $it" } ?: stringResource(dev.ottlib.mobile.R.string.browse_hidden_load_more))
+                }
+            }
             when {
-                state.items.isEmpty() && state.error != null -> ErrorMessage(state.error!!) { viewModel.reload() }
+                state.items.isEmpty() && state.error != null -> EmptyMessage(state.error!!)
                 state.items.isEmpty() && state.loading -> LoadingMessage()
+                state.items.isEmpty() && state.paused -> EmptyMessage(stringResource(dev.ottlib.mobile.R.string.browse_hidden_titles))
                 state.items.isEmpty() -> EmptyMessage("Nothing matches these filters.")
                 else -> PosterGrid(state.items, onOpen = {
-                    container.playbackSequence.select(state.items.map { item -> item.id }, source = MovieQuery(watched = filters.watched, genre = filters.genre, mediaType = filters.mediaType, sort = filters.sort, actor = filters.actor, collection = filters.collectionId), nextCursor = state.nextCursor)
+                    if (filters.collectionId != null) {
+                        container.playbackSequence.choose(it.id, dev.ottlib.core.model.QueueContext("collection"))
+                    } else container.playbackSequence.clear()
                     onOpenMovie(it.id)
                 }, onNearEnd = viewModel::loadMore)
             }

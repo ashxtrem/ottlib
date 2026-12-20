@@ -1,0 +1,26 @@
+<resources>
+    <string name="browse_maintenance_pc">For Sync, metadata and shared changes, open OttLib on the server PC.</string>
+    <string name="browse_hidden_load_more">Load more · titles hidden on this device</string>
+    <string name="browse_hidden_match">Matching titles are hidden on this device.</string>
+    <string name="browse_hidden_titles">Titles hidden on this device.</string>
+    <string name="browse_home_artwork">Home artwork</string>
+    <string name="browse_cinematic">Cinematic</string>
+    <string name="browse_standard">Standard</string>
+    <string name="browse_large_text">Large text</string>
+    <string name="browse_reduce_motion">Reduce motion</string>
+    <string name="browse_profile_settings">Profile &amp; settings</string>
+    <string name="browse_open_version">Open version</string>
+    <string name="browse_available_versions">Available versions</string>
+    <string name="browse_comparison_only">Comparison only</string>
+    <string name="browse_comparison_help">Comparison only. Open OttLib on the server PC to manage files.</string>
+    <string name="browse_comparison_delete">★ marks the stronger picture. Deleting a copy removes its file from disk.</string>
+    <string name="browse_less">Less</string>
+    <string name="browse_more">More</string>
+    <string name="browse_start_over">Start over</string>
+    <string name="browse_resume">Resume</string>
+    <string name="browse_play">Play</string>
+    <string name="browse_details">Details</string>
+    <string name="browse_remove_continue">Remove from Continue watching</string>
+    <string name="browse_mark_watched">Mark watched</string>
+    <string name="browse_mark_unwatched">Mark unwatched</string>
+</resources>

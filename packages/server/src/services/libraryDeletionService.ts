@@ -45,7 +45,7 @@ function availableRow(movie: LibraryFileRow): boolean {
 export class LibraryDeletionService {
   private queue: Promise<unknown> = Promise.resolve();
 
-  public constructor(private readonly movies: MovieRepository) {}
+  public constructor(private readonly movies: MovieRepository, private readonly sameCut:(a:number,b:number)=>boolean) {}
 
   public async eligibleCopies(ids: number[]): Promise<Map<number, number[]>> {
     const candidates = await Promise.all(ids.map(async (id) => {
@@ -56,7 +56,7 @@ export class LibraryDeletionService {
     const rows = candidates.filter((row): row is LibraryFileRow => row !== undefined);
     const eligible = new Map<number, number[]>();
     for (const row of rows) {
-      const copies = rows.filter((other) => row.file_identity !== other.file_identity && equivalent(row, other));
+      const copies = rows.filter((other) => row.file_identity !== other.file_identity && equivalent(row, other) && this.sameCut(row.id,other.id));
       if (copies.length) eligible.set(row.id, copies.map((copy) => copy.id));
     }
     return eligible;
@@ -77,7 +77,7 @@ export class LibraryDeletionService {
 
     for (const copyId of this.movies.findDuplicateIds(id)) {
       const copy = this.movies.libraryFile(copyId);
-      if (!copy || !availableRow(copy) || !equivalent(movie, copy) || copy.file_identity === movie.file_identity) continue;
+      if (!copy || !availableRow(copy) || !equivalent(movie, copy) || !this.sameCut(movie.id,copy.id) || copy.file_identity === movie.file_identity) continue;
       if (!currentFile(copy, checkedFileSync(copy.folder_path, copy.canonical_path))) continue;
       if (!currentFile(movie, checkedFileSync(movie.folder_path, movie.canonical_path))) break;
       try {

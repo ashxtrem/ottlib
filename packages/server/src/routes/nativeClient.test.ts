@@ -1,3 +1,7 @@
+import * as household from '@ottlib/shared/household';
+import * as catalog from '@ottlib/shared/catalog';
+import { fileIdentity, fileMtimeMs } from '../services/scanner/fileIdentity.js';
+import { lstatSync } from 'node:fs';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -54,6 +58,13 @@ function fixture(overrides: AppOverrides = {}) {
 /** Replace values that vary per run (timestamps, temp paths, host details) so fixtures are stable. */
 function stable(value: unknown, media: string): unknown {
   return JSON.parse(JSON.stringify(value, (key, field) => {
+    if (['catalogueRevision','policyRevision','revision'].includes(key) && typeof field==='string') return 'revision';
+    if (key==='id' && typeof field==='string' && field.startsWith('filter-')) return 'filter-example';
+    if (key==='titleId') return '00000000-0000-4000-8000-000000000001';
+    if (key==='expiresAtMs') return 1800000000000;
+    if (['key','seriesId','editionId','installationId','dataEpoch','id'].includes(key) && typeof field==='string') {
+      return field.replace(/^[0-9a-f-]{32,36}/,'00000000-0000-4000-8000-000000000001');
+    }
     if (['addedAt', 'createdAt', 'updatedAt'].includes(key)) return '2026-01-01T00:00:00.000Z';
     if (key === 'token' && typeof field === 'string') return 'session-token';
     if (key === 'progressGeneration' && typeof field === 'string') return 'f4531855-5e2f-4272-92e9-45a3160c0425';
@@ -73,6 +84,79 @@ afterEach(() => {
 });
 
 describe('native client endpoints', () => {
+  it('publishes opt-in household fixtures',async()=>{
+    for (const flag of ['KIDS','HISTORY','PAIRING','MARKERS']) vi.stubEnv('OTTLIB_'+flag,'1');
+    const {app,db,media}=fixture();
+    try {
+      const call=async(method:'GET'|'PUT'|'POST',path:string,token?:string,payload?:Record<string,unknown>)=>{
+        const response=await app.inject({method,url:'/api/'+path,headers:token?{[PROFILE_SESSION_HEADER]:token}:{},payload});
+        expect(response.statusCode,path).toBeLessThan(300);
+        return response.json();
+      };
+      const tv=(await call('POST','profiles/1/select')).token;
+      const phone=(await call('POST','profiles/1/select')).token;
+      await call('POST','movies/1/plays',tv,{method:'intent'});
+      await snapshot('history',household.historySchema.parse(await call('GET','profiles/current/history',tv)),media);
+      const ranges={markers:[{kind:'intro',startMs:3000,endMs:60000}]};
+      await snapshot('markers',household.markersSchema.parse(await call('PUT','movies/1/markers',tv,ranges)),media);
+      const invitation=household.invitationSchema.parse(await call('POST','pairings',tv,{tvName:'Living room'}));
+      await snapshot('pairing',{...invitation,code:'a'.repeat(32)},media);
+      const grant=await call('POST','pairings/confirm',phone,{...invitation,deviceName:'Phone'});
+      await snapshot('remote-devices',household.remoteDevicesSchema.parse(await call('GET','remote-sessions',tv)),media);
+      const sent=await app.inject({method:'POST',url:'/api/remote-sessions/'+grant.id+'/commands',
+        headers:{[PROFILE_SESSION_HEADER]:phone},payload:{action:'pause',commandId:'f4531855-5e2f-4272-92e9-45a3160c0425'}});
+      expect(sent.statusCode).toBe(204);
+      await snapshot('remote-commands',household.remoteCommandsSchema.parse(await call('GET','remote-sessions/commands',tv)),media);
+      await call('PUT','profiles/1/pin',tv,{pin:'1245'});
+      await call('POST','profiles',tv,{name:'Junior',color:'#e50914'});
+      const rule=await call('PUT','profiles/2/policy',tv,{ceiling:12,allowUnrated:false,allow:[1],deny:[]});
+      await snapshot('policy',household.policySchema.parse(rule),media);
+      const access=household.mediaGrantSchema.parse(await call('POST','movies/1/media-grant',tv));
+      await snapshot('media-grant',{...access,grant:'b'.repeat(32)},media);
+    } finally {vi.unstubAllEnvs();await app.close();db.close();}
+  });
+
+  it('publishes scoped catalogue, personal data and maintenance fixtures',async()=>{
+    const {app,db,media}=fixture();
+    try {
+      const read=async(url:string)=>(await app.inject({url:'/api/'+url,headers})).json();
+      await snapshot('capabilities',catalog.capabilitiesSchema.parse(await read('capabilities')),media);
+      await snapshot('maintenance-status',await read('maintenance/status'),media);
+      const page=catalog.browsePageSchema.parse(await read('catalog?kind=movie'));
+      await snapshot('catalog',page,media);
+      await snapshot('catalog-file',catalog.catalogFileSchema.parse(await read('catalog/file/1')),media);
+      const key=page.items[0].key;
+      await snapshot('title-detail',catalog.titleDetailSchema.parse(await read('titles/'+key)),media);
+      const added=await app.inject({method:'PUT',url:'/api/profiles/current/list/'+key,headers});
+      await snapshot('membership',catalog.membershipSchema.parse(added.json()),media);
+      await snapshot('preferences',catalog.preferencesSchema.parse(await read('profiles/current/preferences')),media);
+      await app.inject({method:'POST',url:'/api/profiles/current/filters',headers,payload:{name:'Drama',rules:{genre:'Drama'}}});
+      const filters=catalog.savedFilterSchema.array().parse(await read('profiles/current/filters'));
+      await snapshot('filters',filters,media);
+      await snapshot('home',catalog.homeSchema.parse(await read('home')),media);
+
+      const movies=new MovieRepository(db);
+      const path=join(media,'Second.mkv');
+      writeFileSync(path,'x'.repeat(1000));
+      const details=lstatSync(path,{bigint:true});
+      movies.upsertScanned({folderId:1,path,filename:'Second.mkv',title:'Arrival',year:2016,size:1000,
+        mtimeMs:fileMtimeMs(details),fileIdentity:fileIdentity(details),seenAt:'2026-01-01T00:00:00.000Z'});
+      movies.applyMetadata(3,{source:'tmdb',providerId:'329865',mediaType:'movie',title:'Arrival',year:2016,overview:null,
+        posterFile:null,backdropFile:null,genres:[],cast:[],rating:null,runtime:116,imdbId:'tt2543164'});
+      const first=lstatSync(join(media,'Arrival.2016.2160p.mkv'),{bigint:true});
+      db.prepare('UPDATE movies SET mtime_ms=?,file_identity=? WHERE id=1').run(fileMtimeMs(first),fileIdentity(first));
+      db.prepare("UPDATE movies SET media_probe_status='completed',duration_ms=6960000 WHERE id=3").run();
+      const review=await read('catalog/review');
+      const confirm=await app.inject({method:'POST',url:'/api/catalog/identity',headers,
+        payload:{movieId:3,targetId:1,action:'timeline',expectedRevision:review.revision,confirmed:true}});
+      expect(confirm.statusCode).toBe(200);
+      await snapshot('duplicate-comparison',await read('movies/1/duplicates?comparison=details'),media);
+      const removed=await app.inject({method:'DELETE',url:'/api/movies/3/file?comparison=details',headers,payload:{confirmed:true}});
+      expect(removed.statusCode).toBe(200);
+      await snapshot('delete-copy',removed.json(),media);
+    } finally {await app.close();db.close();}
+  });
+
   it('searches and applies a single episode match while preserving personal state', async () => {
     const { app, db, media } = fixture();
     const candidate = { id: '42', title: 'Example Show', year: 2024, score: 0.9, mediaType: 'tv' as const, season: 3, episode: 7 };
@@ -192,6 +276,16 @@ describe('native client endpoints', () => {
       const next = await app.inject({ method: 'GET', url: '/api/movies/3/next', headers });
       expect(next.statusCode).toBe(200);
       await snapshot('next-episode', movieSchema.parse(next.json()), media);
+      const read=async(url:string)=>(await app.inject({url:'/api/'+url,headers})).json();
+      await snapshot('next-decision',catalog.nextDecisionSchema.parse(await read('movies/3/next?decision=details&intent=series')),media);
+      const show=catalog.browsePageSchema.parse(await read('catalog?kind=series')).items[0];
+      const detail=catalog.titleDetailSchema.parse(await read('series/'+show.key));
+      await snapshot('series-detail',detail,media);
+      const season=detail.seasons[0];
+      await snapshot('season',catalog.browsePageSchema.parse(await read('series/'+show.key+'/seasons/'+season.id)),media);
+      const marked=await app.inject({method:'PUT',headers,url:'/api/seasons/'+season.id+'/watch-state',
+        payload:{watched:false,expectedRevision:detail.revision,confirmedCount:season.availableCount}});
+      await snapshot('season-result',catalog.seasonResultSchema.parse(marked.json()),media);
       const complete = await app.inject({ method: 'POST', url: '/api/movies/3/complete', headers });
       expect(complete.statusCode).toBe(200);
       expect(complete.json().watched).toBe(true);

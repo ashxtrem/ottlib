@@ -55,11 +55,11 @@ fun ActionButtons(movie: Movie, busy: Boolean, actions: DetailsActions, fillWidt
                 enabled = !busy,
                 onClick = actions.onToggleWatched,
             )
-            SecondaryButton("Other app", Icons.AutoMirrored.Filled.OpenInNew, enabled = !movie.missing, onClick = actions.onPlayElsewhere)
+            actions.onPlayElsewhere?.let { SecondaryButton("Other app", Icons.AutoMirrored.Filled.OpenInNew, enabled = !movie.missing, onClick = it) }
             if (actions.findAvailable) SecondaryButton("Find in Hashlark", Icons.Filled.Search, enabled = true, onClick = actions.onFind)
         }
         if (movie.resumePositionMs != null) TextButton(onClick = actions.onClearProgress, enabled = !busy) { Text("Remove from Continue watching") }
-        if (movie.metadataStatus == "suggested") TextButton(onClick = actions.onManageMetadata) { Text("Review suggested matches") }
+        if (movie.metadataStatus == "suggested" && actions.onManageMetadata != null) TextButton(onClick = actions.onManageMetadata) { Text("Review suggested matches") }
         actions.nextMovie?.let { next ->
             Text("${next.nextLabel()}: ${next.title}", style = MaterialTheme.typography.titleMedium)
             next.episodeGapAfter(movie)?.let { Text(it, color = OttlibColors.Muted) }

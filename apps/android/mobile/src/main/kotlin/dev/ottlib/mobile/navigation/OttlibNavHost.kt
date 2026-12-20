@@ -1,6 +1,10 @@
 package dev.ottlib.mobile.navigation
 
 import android.widget.Toast
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import dev.ottlib.core.presentation.catalog.*
+import dev.ottlib.mobile.ui.catalog.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
@@ -35,13 +39,39 @@ import dev.ottlib.mobile.ui.settings.SettingsScreen
 
 @Composable
 fun OttlibNavHost() {
+    val container = appContainer()
     val nav = rememberNavController()
+    // The player remains visible while paused in PiP. Conceal it only once the activity stops.
+    androidx.lifecycle.compose.LifecycleStartEffect(container) {
+        onStopOrDispose { container.concealProtectedScreens() }
+    }
+    androidx.lifecycle.compose.LifecycleResumeEffect(container) {
+        container.refreshMaintenance()
+        onPauseOrDispose {
+            if (nav.currentDestination?.route != Routes.PLAYER) container.concealProtectedScreens()
+        }
+    }
     SyncOutcomeToasts()
     FindMessageToasts()
     val entry by nav.currentBackStackEntryAsState()
     val current = TopLevel.entries.firstOrNull { it.route == entry?.destination?.route }
     // Follows the window, not the device: a bottom bar on the Fold's cover screen, a rail when unfolded.
     val layoutType = if (current == null) NavigationSuiteType.None else NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfo())
+    val session by container.catalogSession.collectAsStateWithLifecycle()
+    val scanner = dev.ottlib.mobile.ui.settings.rememberPairingScanner(session)
+    val grouped = session?.enabled == true
+    val catalogNav = CatalogNavigation(
+        open = { item, row ->
+            val type = if (item.kind == "series") "show" else "title"
+            nav.navigate("browse/$type/${android.net.Uri.encode(item.key)}/${android.net.Uri.encode(row ?: "-")}")
+        },
+        file = { nav.navigate(Routes.details(it)) },
+        play = { id, restart ->
+            nav.navigate(Routes.player(id, restart))
+            nav.currentBackStackEntry?.savedStateHandle?.set("directCardStart", true)
+        },
+        files = { nav.navigate("files") },
+    )
     val openMovie: (Long) -> Unit = { nav.navigate(Routes.details(it)) }
     val profileSession = appContainer().profileSession
     // Keeps the profile in use until a new pick; Back on the picker cancels and returns here.
@@ -54,7 +84,7 @@ fun OttlibNavHost() {
     NavigationSuiteScaffold(
         layoutType = layoutType,
         navigationSuiteItems = {
-            TopLevel.entries.forEach { destination ->
+            TopLevel.entries.filter { grouped || it != TopLevel.MyList }.forEach { destination ->
                 item(
                     selected = destination == current,
                     onClick = { if (destination != current) nav.navigateTop(destination) },
@@ -80,9 +110,50 @@ fun OttlibNavHost() {
                     onCancelled = { nav.popBackStack() },
                 )
             }
-            composable(Routes.PROFILES_MANAGE) { ProfileManageScreen(onBack = { nav.popBackStack() }) }
-            composable(Routes.HOME) { HomeScreen(onOpenMovie = openMovie, onPlay = { nav.navigate(Routes.player(it, fromStart = false)) }, onSwitchProfile = switchProfile) }
-            composable(Routes.LIBRARY) { LibraryScreen(onOpenMovie = openMovie) }
+            composable(Routes.PROFILES_MANAGE) {
+                if (blocked(nav, true)) return@composable
+                ProfileManageScreen(onBack = { nav.popBackStack() }) }
+            composable(Routes.HOME) {
+                if (blocked(nav, false)) return@composable
+                val bound = session
+                if (bound?.enabled == true) {
+                    val vm = viewModel(key = "home-${bound.scope}") { CatalogViewModel(container, bound, "home") }
+                    CatalogScreen(vm, catalogNav, switchProfile)
+                } else HomeScreen(onOpenMovie = openMovie, onPlay = { nav.navigate(Routes.player(it, fromStart = false)) }, onSwitchProfile = switchProfile)
+            }
+            composable(Routes.LIBRARY) {
+                if (blocked(nav, false)) return@composable
+                val bound = session
+                if (bound?.enabled == true) {
+                    val vm = viewModel(key = "movie-${bound.scope}") { CatalogViewModel(container, bound, "movie") }
+                    CatalogScreen(vm, catalogNav, switchProfile)
+                } else LibraryScreen(onOpenMovie = openMovie)
+            }
+            composable("files") {
+                if (blocked(nav, true)) return@composable
+                LibraryScreen(openMovie, onBack = { nav.popBackStack() }) }
+            composable("list") {
+                if (blocked(nav, false)) return@composable
+                val bound = session
+                if (bound?.enabled == true) {
+                    val vm = viewModel(key = "list-${bound.scope}") { CatalogViewModel(container, bound, "list") }
+                    CatalogScreen(vm, catalogNav, switchProfile)
+                } else LibraryScreen(onOpenMovie = openMovie)
+            }
+        composable("browse/{type}/{key}/{row}") { destination ->
+            if (blocked(nav, false)) return@composable
+            val bound = session
+            if (bound?.enabled == true) {
+                val args = destination.arguments!!
+                val key = args.getString("key")!!
+                val vm = viewModel(key = "detail-${bound.scope}-$key") {
+                    CatalogViewModel(container, bound, args.getString("type")!!, key)
+                }
+                TitleScreen(vm, args.getString("row"), catalogNav) { nav.popBackStack() }
+            } else {
+                LaunchedEffect(Unit) { nav.popBackStack() }
+            }
+        }
             composable(
                 Routes.FILTERED,
                 arguments = listOf(
@@ -91,6 +162,7 @@ fun OttlibNavHost() {
                     navArgument("title") { type = NavType.StringType; defaultValue = "Library" },
                 ),
             ) { backStackEntry ->
+                if (blocked(nav, true)) return@composable
                 val args = backStackEntry.arguments!!
                 FilteredLibraryScreen(
                     actor = args.getString("actor"),
@@ -100,17 +172,29 @@ fun OttlibNavHost() {
                     onBack = { nav.popBackStack() },
                 )
             }
-            composable(Routes.SEARCH) { SearchScreen(onOpenMovie = openMovie) }
+            composable(Routes.SEARCH) {
+                if (blocked(nav, false)) return@composable
+                val bound = session
+                if (bound?.enabled == true) {
+                    val vm = viewModel(key = "search-${bound.scope}") { CatalogViewModel(container, bound, "search") }
+                    CatalogScreen(vm, catalogNav, switchProfile)
+                } else SearchScreen(onOpenMovie = openMovie)
+            }
             composable(Routes.SETTINGS) {
+                if (blocked(nav, false)) return@composable
                 SettingsScreen(
+                    scanner = scanner,
                     onOpenHidden = { nav.navigate(Routes.HIDDEN) },
                     onChangeServer = { nav.navigate(Routes.connect(autoConnect = false)) { popUpTo(nav.graph.id) { inclusive = true } } },
                     onSwitchProfile = switchProfile,
                     onManageProfiles = { nav.navigate(Routes.PROFILES_MANAGE) },
                 )
             }
-            composable(Routes.HIDDEN) { HiddenTitlesScreen(onOpenMovie = openMovie, onBack = { nav.popBackStack() }) }
+            composable(Routes.HIDDEN) {
+                if (blocked(nav, true)) return@composable
+                HiddenTitlesScreen(onOpenMovie = openMovie, onBack = { nav.popBackStack() }) }
             composable(Routes.DETAILS, arguments = listOf(navArgument("id") { type = NavType.LongType })) { backStackEntry ->
+                if (blocked(nav, true)) return@composable
                 DetailsScreen(
                     movieId = backStackEntry.arguments!!.getLong("id"),
                     onOpenMovie = openMovie,
@@ -129,15 +213,25 @@ fun OttlibNavHost() {
                 Routes.PLAYER,
                 arguments = listOf(navArgument("id") { type = NavType.LongType }, navArgument("fromStart") { type = NavType.BoolType; defaultValue = false }),
             ) { backStackEntry ->
+                if (container.negotiated.collectAsStateWithLifecycle().value == null) {
+                    LaunchedEffect(Unit) { if (nav.currentBackStackEntry == backStackEntry) nav.popBackStack() }
+                    return@composable
+                }
+                val origin = if (backStackEntry.savedStateHandle.get<Boolean>("directCardStart") == true) Routes.PLAYER else Routes.DETAILS
                 PlayerScreen(
                     movieId = backStackEntry.arguments!!.getLong("id"),
                     fromStart = backStackEntry.arguments!!.getBoolean("fromStart"),
                     onExit = { nav.popBackStack() },
                     onNext = { id ->
-                        nav.navigate(Routes.details(id)) { popUpTo(Routes.DETAILS) { inclusive = true } }
-                        nav.navigate(Routes.player(id, false))
+                        if (origin == Routes.PLAYER) {
+                            nav.navigate(Routes.player(id, false)) { popUpTo(Routes.PLAYER) { inclusive = true } }
+                            nav.currentBackStackEntry?.savedStateHandle?.set("directCardStart", true)
+                        } else {
+                            nav.navigate(Routes.details(id)) { popUpTo(origin) { inclusive = true } }
+                            nav.navigate(Routes.player(id, false))
+                        }
                     },
-                    onDetails = { id -> nav.navigate(Routes.details(id)) { popUpTo(Routes.DETAILS) { inclusive = true } } },
+                    onDetails = { id -> nav.navigate(Routes.details(id)) { popUpTo(origin) { inclusive = true } } },
                 )
             }
         }

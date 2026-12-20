@@ -3,6 +3,7 @@ import type { CastMember, OutsideRating } from '@ottlib/shared';
 
 /** Stored cast members carry photoUrl as a server-relative /media/people/ path, or null without a photo. */
 export interface TitleExtras {
+  directors?: string[];
   castMembers: CastMember[];
   logoFile: string | null;
   collection: { id: number; name: string } | null;
@@ -27,9 +28,9 @@ export class MovieExtrasRepository {
   public constructor(private readonly db: Database.Database) {}
 
   public applyExtras(id: number, extras: TitleExtras, now = new Date()): void {
-    this.db.prepare(`UPDATE movies SET cast_members_json = @castMembers, logo_file = @logoFile, collection_id = @collectionId, collection_name = @collectionName,
+    this.db.prepare(`UPDATE movies SET directors_json = COALESCE(@directors,directors_json), cast_members_json = @castMembers, logo_file = @logoFile, collection_id = @collectionId, collection_name = @collectionName,
       trailer_key = @trailerKey, extras_fetched_at = @now WHERE id = @id`).run({
-      id, castMembers: JSON.stringify(extras.castMembers), logoFile: extras.logoFile, collectionId: extras.collection?.id ?? null,
+      id, directors:extras.directors ? JSON.stringify(extras.directors) : null, castMembers: JSON.stringify(extras.castMembers), logoFile: extras.logoFile, collectionId: extras.collection?.id ?? null,
       collectionName: extras.collection?.name ?? null, trailerKey: extras.trailerKey, now: now.toISOString()
     });
   }

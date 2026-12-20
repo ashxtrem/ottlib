@@ -61,6 +61,8 @@ export class TmdbProvider implements MetadataProvider {
       posterUrl: item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : null, backdropUrl: item.backdrop_path ? `https://image.tmdb.org/t/p/w1280${item.backdrop_path}` : null,
       genres: (item.genres ?? []).map((genre: any) => genre.name), cast: (item.credits?.cast ?? []).slice(0, 12).map((person: any) => person.name), rating: item.vote_average ?? null,
       runtime: mediaType === 'movie' ? (item.runtime ?? null) : (item.episode_run_time?.[0] ?? null), imdbId: item.external_ids?.imdb_id ?? null,
+      ...(Array.isArray(item.credits?.crew) ? { directors: item.credits.crew.filter((person:any)=>person?.job==='Director' &&
+        typeof person.name==='string' && person.name.trim()).map((person:any)=>person.name.trim()).slice(0,20) } : {}),
       castMembers: castMembers(item.credits?.cast), logoUrl: logoUrl(item.images?.logos), trailerKey: trailerKey(item.videos?.results),
       collection: item.belongs_to_collection?.id ? { id: Number(item.belongs_to_collection.id), name: item.belongs_to_collection.name ?? '' } : null };
   }

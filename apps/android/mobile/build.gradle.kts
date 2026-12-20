@@ -17,6 +17,8 @@ android {
     compileSdk = 36
 
     defaultConfig {
+        val groupedBrowse = providers.gradleProperty("ottlib.mobile.groupedBrowse").orElse("true").get().toBooleanStrict()
+        buildConfigField("boolean", "GROUPED_BROWSE", groupedBrowse.toString())
         applicationId = "dev.ottlib.mobile"
         minSdk = 28
         targetSdk = 36
@@ -61,6 +63,7 @@ android {
 kotlin { jvmToolchain(17) }
 
 dependencies {
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation(project(":core:presentation"))
 
     implementation(platform(libs.compose.bom))

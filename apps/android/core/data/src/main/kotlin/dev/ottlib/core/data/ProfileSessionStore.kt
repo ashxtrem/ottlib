@@ -14,6 +14,7 @@ interface ProfileTokens {
     fun tokenBlocking(server: HttpUrl): String?
     suspend fun save(server: HttpUrl, token: String)
     suspend fun clear(server: HttpUrl)
+    suspend fun claimLegacyTracks(scope: String?) = Unit
     /** `origin#profileId` of the profile this device last used, to notice a profile change across restarts. */
     suspend fun lastProfile(): String?
     suspend fun saveLastProfile(key: String)
@@ -40,6 +41,10 @@ class ProfileSessionStore(private val context: Context) : ProfileTokens {
         load()
     }
 
+    override suspend fun claimLegacyTracks(scope: String?) {
+        context.ottlibPreferences.edit { TrackChoices.migrate(it, scope) }
+    }
+
     override suspend fun lastProfile(): String? = context.ottlibPreferences.data.first()[LAST_PROFILE]
 
     override suspend fun saveLastProfile(key: String) {
@@ -50,6 +55,17 @@ class ProfileSessionStore(private val context: Context) : ProfileTokens {
         context.ottlibPreferences.data.first().asMap()
             .mapNotNull { (key, value) -> if (key.name.startsWith(PREFIX) && value is String) key.name.removePrefix(PREFIX) to value else null }
             .toMap().also { cached = it }
+
+    /** A missing capability endpoint must never downgrade a previously protected origin. */
+    private fun protectedKey(server: HttpUrl) = stringPreferencesKey("protected_origin:" + origin(server))
+
+    suspend fun wasProtected(server: HttpUrl) = context.ottlibPreferences.data.first()[protectedKey(server)] != null
+
+    suspend fun verifiedPolicy(server: HttpUrl, installation: String, protected: Boolean) {
+        context.ottlibPreferences.edit {
+            if (protected) it[protectedKey(server)] = installation else it.remove(protectedKey(server))
+        }
+    }
 
     private fun key(server: HttpUrl): Preferences.Key<String> = stringPreferencesKey(PREFIX + origin(server))
 

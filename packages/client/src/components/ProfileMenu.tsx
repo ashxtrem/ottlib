@@ -1,5 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useMaintenanceStatus } from '../hooks/useMaintenanceStatus';
+import { useStartScan, useScanStatus } from '../hooks/useScanStatus';
+import { useToast } from '../hooks/useToast';
 import { useCurrentProfile, useDeselectProfile, useProfiles } from '../hooks/useProfile';
 import { canSwitchProfile } from '../utils/profileRights';
 import { ProfileAvatar } from './ProfileAvatar';
@@ -9,6 +12,11 @@ const itemClassName = `block w-full rounded-lg px-3 py-2 text-left text-sm hover
 
 /** Header chip for the current profile, with "Switch profile" (back to the picker) and a link to manage profiles. */
 export function ProfileMenu({ className = '' }: { className?: string }) {
+  const maintenance = useMaintenanceStatus();
+  const scan = useStartScan();
+  const scanning = useScanStatus().data?.status === 'running' || scan.isPending;
+  const { show } = useToast();
+  const dismiss = () => { setOpen(false); root.current?.querySelector('button')?.focus(); };
   const profile = useCurrentProfile().data?.profile;
   const count = useProfiles().data?.length ?? 1;
   const deselect = useDeselectProfile();
@@ -19,7 +27,7 @@ export function ProfileMenu({ className = '' }: { className?: string }) {
   useEffect(() => {
     if (!open) return;
     const closeOutside = (event: PointerEvent) => { if (!root.current?.contains(event.target as Node)) setOpen(false); };
-    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false); };
+    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') dismiss(); };
     document.addEventListener('pointerdown', closeOutside);
     document.addEventListener('keydown', closeOnEscape);
     root.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
@@ -34,10 +42,23 @@ export function ProfileMenu({ className = '' }: { className?: string }) {
       <span className="hidden max-w-[10rem] truncate sm:inline">{profile.name}</span>
       <span className="sr-only sm:hidden">Profile: {profile.name}</span>
     </button>
-    {open && <div id={menuId} role="menu" aria-label="Profile" className="absolute right-0 top-full z-40 mt-2 w-56 animate-pop-in rounded-xl border border-border bg-surface p-1 shadow-lg">
+    {open && <div id={menuId} role="menu" aria-label="Profile" onKeyDown={event => {
+      const entries = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role=menuitem]:not(:disabled)'));
+      const current = entries.indexOf(event.target as HTMLElement);
+      if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+      event.preventDefault();
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? entries.length - 1 : (current + (event.key === 'ArrowDown' ? 1 : -1) + entries.length) % entries.length;
+      entries[next]?.focus();
+    }} className="absolute right-0 top-full z-40 mt-2 w-56 animate-pop-in rounded-xl border border-border bg-surface p-1 shadow-lg">
       <p className="truncate px-3 py-2 text-xs text-muted">Watching as <span className="font-semibold text-foreground">{profile.name}</span></p>
       {canSwitchProfile(profile, count) && <button type="button" role="menuitem" disabled={deselect.isPending} onClick={() => deselect.mutate(undefined, { onSettled: () => setOpen(false) })} className={itemClassName}>{deselect.isPending ? 'Switching…' : 'Switch profile'}</button>}
-      <Link to="/settings#profiles" role="menuitem" onClick={() => setOpen(false)} className={itemClassName}>Manage profiles</Link>
+      <Link to="/settings" role="menuitem" onClick={() => setOpen(false)} className={itemClassName}>Settings</Link>
+      <Link to="/hidden" role="menuitem" onClick={() => setOpen(false)} className={itemClassName}>Hidden titles</Link>
+      {maintenance.data?.canMaintain && <button type="button" role="menuitem" disabled={scanning} className={itemClassName} onClick={() => {
+        dismiss();
+        scan.mutate(undefined, { onSuccess: () => show('Library scan started.', 'success'), onError: error => show(error.message, 'error') });
+      }}>{scanning ? 'Scanning…' : 'Scan library'}</button>}
+      <Link to="/settings#profiles"  role="menuitem" onClick={() => setOpen(false)} className={itemClassName}>Manage profiles</Link>
     </div>}
   </div>;
 }

@@ -6,7 +6,7 @@ export interface MovieMetadata {
   providerId: string; title: string; year: number | null; overview: string | null; posterUrl: string | null; backdropUrl: string | null;
   genres: string[]; cast: string[]; rating: number | null; runtime: number | null; imdbId: string | null;
   /** Remote photo urls; only providers with person images fill these. */
-  castMembers?: CastMember[]; logoUrl?: string | null; collection?: { id: number; name: string } | null; trailerKey?: string | null;
+  directors?: string[]; castMembers?: CastMember[]; logoUrl?: string | null; collection?: { id: number; name: string } | null; trailerKey?: string | null;
   ratings?: OutsideRating[];
 }
 export interface CollectionPart { id: string; title: string; year: number | null; posterUrl: string | null }

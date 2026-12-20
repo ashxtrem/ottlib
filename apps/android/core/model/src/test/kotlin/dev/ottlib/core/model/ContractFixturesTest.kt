@@ -18,7 +18,29 @@ class ContractFixturesTest {
     private val fixtures = File(requireNotNull(System.getProperty("contract.fixtures")) { "contract.fixtures system property is not set" })
 
     private val serializers: Map<String, KSerializer<*>> = mapOf(
+        "catalog-file" to CatalogFile.serializer(),
+        "history" to History.serializer(),
+        "markers" to Markers.serializer(),
+        "pairing" to Invitation.serializer(),
+        "remote-devices" to RemoteDevices.serializer(),
+        "remote-commands" to RemoteCommands.serializer(),
+        "policy" to Policy.serializer(),
+        "media-grant" to MediaGrant.serializer(),
+        "capabilities" to Capabilities.serializer(),
+        "catalog" to BrowsePage.serializer(),
+        "title-detail" to TitleDetail.serializer(),
+        "series-detail" to TitleDetail.serializer(),
+        "season" to BrowsePage.serializer(),
+        "season-result" to SeasonResult.serializer(),
+        "membership" to Membership.serializer(),
+        "preferences" to CatalogPreferences.serializer(),
+        "filters" to ListSerializer(SavedFilter.serializer()),
+        "home" to HomeFeed.serializer(),
+        "next-decision" to NextDecision.serializer(),
         "server-info" to ServerInfo.serializer(),
+        "maintenance-status" to MaintenanceStatus.serializer(),
+        "duplicate-comparison" to DuplicateComparison.serializer(),
+        "delete-copy" to DeleteCopyResponse.serializer(),
         "find-handoff" to FindHandoffResult.serializer(),
         "movie-list-page" to MovieListPage.serializer(),
         "recommendations" to ListSerializer(Recommendation.serializer()),
@@ -70,6 +92,14 @@ class ContractFixturesTest {
             runCatching { strict.decodeFromString(serializer, file.readText()) }
                 .onFailure { throw AssertionError("$name.json no longer matches its Kotlin model: ${it.message}", it) }
         }
+    }
+
+    @Test
+    fun catalogIncludesNullableSelectionAndEffectiveQueueFields() {
+        fun fields(name: String) = strict.parseToJsonElement(File(fixtures, "$name.json").readText()) as kotlinx.serialization.json.JsonObject
+        val detail = fields("title-detail").getValue("item") as kotlinx.serialization.json.JsonObject
+        assertTrue(detail.keys.containsAll(listOf("showKey", "selectedSeason", "selectedEpisode")))
+        assertTrue(fields("next-decision").keys.containsAll(listOf("intent", "shelfId")))
     }
 
     @Test

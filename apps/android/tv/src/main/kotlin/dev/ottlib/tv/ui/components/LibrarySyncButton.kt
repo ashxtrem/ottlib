@@ -61,7 +61,7 @@ fun LibrarySyncButton(modifier: Modifier = Modifier) {
 /** Turns the icon round and round while [spinning]; costs nothing when idle. */
 @Composable
 private fun Modifier.spinning(spinning: Boolean): Modifier {
-    if (!spinning) return this
+    if (!spinning || LocalBrowse.current.reduced) return this
     val angle by rememberInfiniteTransition(label = "sync").animateFloat(
         initialValue = 0f,
         targetValue = 360f,

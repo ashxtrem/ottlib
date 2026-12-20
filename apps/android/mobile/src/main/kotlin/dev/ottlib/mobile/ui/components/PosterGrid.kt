@@ -34,7 +34,7 @@ fun PosterGrid(items: List<PosterItem>, onOpen: (PosterItem) -> Unit, modifier: 
     val nearEnd by remember(items) {
         derivedStateOf { items.isNotEmpty() && (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= items.size - NEAR_END_ITEMS }
     }
-    LaunchedEffect(nearEnd) { if (nearEnd) onNearEnd() }
+    LaunchedEffect(nearEnd, items.size) { if (nearEnd) onNearEnd() }
 }
 
 private const val NEAR_END_ITEMS = 12

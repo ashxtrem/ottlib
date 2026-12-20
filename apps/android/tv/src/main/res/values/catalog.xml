@@ -1,0 +1,18 @@
+<resources>
+    <string name="catalog_back">Back</string>
+    <string name="catalog_back_playback">Back to playback</string>
+    <string name="catalog_customize">Customize Home</string>
+    <string name="catalog_empty">No titles yet</string>
+    <string name="catalog_empty_files">Nothing on Home yet. Open All files to browse unmatched videos.</string>
+    <string name="catalog_episodes">More episodes</string>
+    <string name="catalog_files">All files</string>
+    <string name="catalog_filters">Filters</string>
+    <string name="catalog_more">More</string>
+    <string name="catalog_options">Row options</string>
+    <string name="catalog_related">Related titles</string>
+    <string name="catalog_retry">Retry</string>
+    <string name="catalog_save_filter">Save on Home</string>
+    <string name="catalog_select_version">Play this version? Progress may differ across cuts.</string>
+    <string name="catalog_update_filter">Update saved filter</string>
+    <string name="catalog_voice">Voice</string>
+</resources>

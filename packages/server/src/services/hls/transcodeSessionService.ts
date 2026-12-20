@@ -116,7 +116,7 @@ export class TranscodeSessionService implements HlsSessionOpener {
     const dir = join(this.root, id);
     await mkdir(dir, { recursive: true });
     const session = new HlsSession({
-      id, movieId: input.movie.id, deviceId: input.deviceId, mode, plan, dir, spawn: this.spawn, ffmpegPath: ffmpeg.path,
+      id, movieId: input.movie.id, sourceVersion:input.sourceVersion, deviceId: input.deviceId, mode, plan, dir, spawn: this.spawn, ffmpegPath: ffmpeg.path,
       argsFor: (start) => buildFfmpegArgs({
         inputPath: input.movie.path, startSegment: start, startMs: plan.segments[start].start, nextStartMs: plan.segments[start + 1]?.start ?? null,
         video, audio: this.audioFor(input), burnSubtitleOrder: mode === 'transcode' ? input.decision.burnSubtitleOrder : null,
@@ -129,14 +129,14 @@ export class TranscodeSessionService implements HlsSessionOpener {
     return { playlistUrl: `${base}/main.m3u8${this.options.streamQuery(input.movie.id)}`, sessionUrl: base };
   }
 
-  public playlist(movieId: number, id: string, grantQuery = this.options.streamQuery(movieId)): string {
-    const session = this.get(movieId, id);
+  public playlist(movieId: number, id: string, grantQuery = this.options.streamQuery(movieId), expected?:string): string {
+    const session = this.get(movieId, id,expected);
     return buildHlsPlaylist(session.options.plan, grantQuery);
   }
 
-  public async init(movieId: number, id: string): Promise<string> { return this.get(movieId, id).init(); }
+  public async init(movieId: number, id: string, expected?:string): Promise<string> { return this.get(movieId, id,expected).init(); }
 
-  public async segment(movieId: number, id: string, index: number): Promise<string> { return this.get(movieId, id).segment(index); }
+  public async segment(movieId: number, id: string, index: number,expected?:string): Promise<string> { return this.get(movieId, id,expected).segment(index); }
 
   public async close(movieId: number, id: string): Promise<void> {
     this.get(movieId, id);
@@ -155,9 +155,9 @@ export class TranscodeSessionService implements HlsSessionOpener {
 
   public sessionCount(): number { return this.sessions.size; }
 
-  private get(movieId: number, id: string): HlsSession {
+  private get(movieId: number, id: string,expected?:string): HlsSession {
     const session = this.sessions.get(id);
-    if (!session || session.options.movieId !== movieId) throw new SessionNotFoundError('No such playback session');
+    if (!session || session.options.movieId !== movieId || (expected && session.options.sourceVersion!==expected)) throw new SessionNotFoundError('No such playback session');
     return session;
   }
 

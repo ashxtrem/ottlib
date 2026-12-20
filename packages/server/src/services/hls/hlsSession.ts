@@ -9,6 +9,7 @@ export interface HlsSessionOptions {
   id: string;
   movieId: number;
   deviceId?: string;
+  sourceVersion?: string;
   mode: Exclude<PlaybackMode, 'direct'>;
   plan: SegmentPlan;
   dir: string;

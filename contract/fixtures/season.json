@@ -1,0 +1,83 @@
+{
+  "items": [
+    {
+      "key": "00000000-0000-4000-8000-000000000001.s1.e1",
+      "kind": "episode",
+      "title": "Dragon Ball Z · S1E1",
+      "year": 1989,
+      "showKey": "tv:tmdb:12971",
+      "selectedSeason": 1,
+      "selectedEpisode": 1,
+      "seriesId": "00000000-0000-4000-8000-000000000001",
+      "season": 1,
+      "episode": 1,
+      "provenance": "provider",
+      "posterUrl": null,
+      "backdropUrl": null,
+      "artwork": {
+        "fallback480": "/api/artwork/3/fallback/480/27bbf2877e4b682c"
+      },
+      "overview": null,
+      "genres": [
+        "Animation"
+      ],
+      "rating": null,
+      "available": true,
+      "watched": false,
+      "rewatch": false,
+      "resumePositionMs": null,
+      "durationMs": null,
+      "editionId": "00000000-0000-4000-8000-000000000001",
+      "movieId": 3,
+      "inList": false,
+      "versionCount": 1,
+      "directors": [],
+      "metadataIncomplete": true,
+      "requiresConfirmation": false,
+      "reason": null,
+      "canPlay": true,
+      "canMaintain": true
+    },
+    {
+      "key": "00000000-0000-4000-8000-000000000001.s1.e2",
+      "kind": "episode",
+      "title": "Dragon Ball Z · S1E2",
+      "year": 1989,
+      "showKey": "tv:tmdb:12971",
+      "selectedSeason": 1,
+      "selectedEpisode": 2,
+      "seriesId": "00000000-0000-4000-8000-000000000001",
+      "season": 1,
+      "episode": 2,
+      "provenance": "provider",
+      "posterUrl": null,
+      "backdropUrl": null,
+      "artwork": {
+        "fallback480": "/api/artwork/4/fallback/480/b297e644d727e95c"
+      },
+      "overview": null,
+      "genres": [
+        "Animation"
+      ],
+      "rating": null,
+      "available": true,
+      "watched": false,
+      "rewatch": false,
+      "resumePositionMs": null,
+      "durationMs": null,
+      "editionId": "00000000-0000-4000-8000-000000000001",
+      "movieId": 4,
+      "inList": false,
+      "versionCount": 1,
+      "directors": [],
+      "metadataIncomplete": true,
+      "requiresConfirmation": false,
+      "reason": null,
+      "canPlay": true,
+      "canMaintain": true
+    }
+  ],
+  "nextCursor": null,
+  "revision": "revision",
+  "total": 2
+}

@@ -1,0 +1,67 @@
+{
+  "item": {
+    "key": "00000000-0000-4000-8000-000000000001",
+    "kind": "movie",
+    "title": "Arrival",
+    "year": 2016,
+    "showKey": null,
+    "selectedSeason": null,
+    "selectedEpisode": null,
+    "seriesId": null,
+    "season": null,
+    "episode": null,
+    "provenance": "provider",
+    "posterUrl": "/media/posters/arrival.jpg",
+    "backdropUrl": "/media/backdrops/arrival-backdrop.jpg",
+    "artwork": {
+      "poster240": "/api/artwork/1/poster/240/adff7a020d4f0b1c",
+      "poster480": "/api/artwork/1/poster/480/adff7a020d4f0b1c",
+      "backdrop480": "/api/artwork/1/backdrop/480/e047db615e22bafd",
+      "backdrop960": "/api/artwork/1/backdrop/960/e047db615e22bafd",
+      "backdrop1280": "/api/artwork/1/backdrop/1280/e047db615e22bafd"
+    },
+    "overview": "A linguist is recruited to talk to visitors.",
+    "genres": [
+      "Drama",
+      "Science Fiction"
+    ],
+    "rating": 7.6,
+    "available": true,
+    "watched": false,
+    "rewatch": false,
+    "resumePositionMs": null,
+    "durationMs": 6960000,
+    "editionId": "00000000-0000-4000-8000-000000000001",
+    "movieId": 1,
+    "inList": false,
+    "versionCount": 1,
+    "directors": [],
+    "metadataIncomplete": true,
+    "requiresConfirmation": false,
+    "reason": null,
+    "canPlay": true,
+    "canMaintain": true
+  },
+  "versions": [
+    {
+      "movieId": 1,
+      "editionId": "00000000-0000-4000-8000-000000000001",
+      "sizeBytes": 1000,
+      "audioLanguages": [
+        "eng"
+      ],
+      "subtitleLanguages": [
+        "eng"
+      ],
+      "available": true,
+      "reason": "Separate file",
+      "durationMs": 6960000,
+      "height": 2160,
+      "hdr": "HDR10",
+      "resumePositionMs": null
+    }
+  ],
+  "seasons": [],
+  "revision": "revision",
+  "resumeMovieId": 1
+}

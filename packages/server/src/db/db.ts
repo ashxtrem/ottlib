@@ -1,3 +1,7 @@
+import { ensureMovieIdWatermark } from './migrations/030_movie_id_watermark.js';
+import { ensureCatalogSearch } from './migrations/029_catalog_search.js';
+import { ensureHousehold } from './migrations/028_household.js';
+import { ensureCatalog } from './migrations/027_catalog.js';
 import Database from 'better-sqlite3';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -51,7 +55,24 @@ export function createDatabase(appDataPath: string, options: CreateDatabaseOptio
   db.pragma('foreign_keys = ON');
   db.pragma('journal_mode = WAL');
   db.pragma('busy_timeout = 5000');
-  if (options.backupBeforeMigrate) backupBeforeUpdate(db, appDataPath);
+  try {
+    if (options.backupBeforeMigrate) backupBeforeUpdate(db, appDataPath);
+    migrateThrough24(db);
+    migrate25And26(db);
+    ensureCatalog(db, appDataPath);
+    ensureHousehold(db);
+    ensureCatalogSearch(db);
+    ensureMovieIdWatermark(db);
+    // A library already on a newer schema (opened after a downgrade) keeps its version.
+    if (readSchemaVersion(db) < SCHEMA_VERSION) writeSchemaVersion(db, SCHEMA_VERSION);
+    return db;
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}
+
+export function migrateThrough24(db: Database.Database) {
   db.exec(initialMigration);
   db.exec(matchCandidatesMigration);
   ensureCandidateMediaType(db);
@@ -76,9 +97,9 @@ export function createDatabase(appDataPath: string, options: CreateDatabaseOptio
   ensurePictureArea(db);
   ensureCredits(db);
   ensureTitleExtras(db);
+}
+
+export function migrate25And26(db: Database.Database) {
   ensureLibraryFileState(db);
   db.exec(playbackGenerationsMigration);
-  // A library already on a newer schema (opened after a downgrade) keeps its version.
-  if (readSchemaVersion(db) < SCHEMA_VERSION) writeSchemaVersion(db, SCHEMA_VERSION);
-  return db;
 }

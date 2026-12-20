@@ -1,11 +1,9 @@
-import { useCallback, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useCallback, useState } from 'react';
 import type { Credits } from '@ottlib/shared';
 import { useToast } from './useToast';
-import { useUpNext, watchPath } from './useUpNext';
-import { completeThen } from '../utils/completeThen';
+import { useUpNext, type DecisionOptions } from './useUpNext';
 
-const COMPLETE_FAILED_MESSAGE = "Couldn't mark this title as watched. Try again.";
+const COMPLETE_FAILED_MESSAGE = "Could not confirm completion and the next title. Check your connection and queue.";
 
 interface CreditsRule {
   credits: Credits | null;
@@ -47,7 +45,7 @@ export function creditsButtons(input: CreditsButtonsInput): { skip: boolean; wat
   return { skip: !early, watch: early };
 }
 
-interface CreditsOptions {
+interface CreditsOptions extends DecisionOptions {
   movieId: number;
   shelfId?: number;
   credits: Credits | null;
@@ -68,28 +66,17 @@ interface CreditsOptions {
  * auto-skip is on, and otherwise offers "Skip credits", which completes the title and plays the next one or goes back
  * to the title page. Without credits, up next keeps its 20 s lead.
  */
-export function useCredits({ movieId, shelfId, credits, autoSkip, positionMs, durationMs, ended, paused, markedHereMs, complete }: CreditsOptions) {
-  const navigate = useNavigate();
+export function useCredits({ movieId, shelfId, credits, autoSkip, positionMs, durationMs, ended, paused, markedHereMs, complete, ...decision }: CreditsOptions) {
+
   const [watching, setWatching] = useState(false);
   const rule = { credits, autoSkip, watching, markedHereMs };
   const { show } = useToast();
   const onCompleteFailed = useCallback(() => show(COMPLETE_FAILED_MESSAGE, 'error'), [show]);
-  const upNext = useUpNext({ movieId, shelfId, positionMs, durationMs, ended, paused, startAtMs: creditsStartAt(rule), beforeEarlyNext: complete, onEarlyNextFailed: onCompleteFailed });
-  const buttons = creditsButtons({ ...rule, hasNext: upNext.next !== null, nextKnown: upNext.nextKnown, positionMs, ended, upNextCancelled: upNext.cancelled });
+  const upNext = useUpNext({ ...decision, movieId, shelfId, positionMs, durationMs, ended, paused, startAtMs: creditsStartAt(rule), beforeEarlyNext: complete, onEarlyNextFailed: onCompleteFailed });
+  const buttons = creditsButtons({ ...rule, hasNext: upNext.automatic, nextKnown: upNext.nextKnown, positionMs, ended, upNextCancelled: upNext.cancelled });
 
-  const skipping = useRef(false);
-  const next = upNext.next;
-  const skipCredits = useCallback(() => {
-    if (skipping.current) return;
-    skipping.current = true;
-    const open = () => {
-      if (next) navigate(watchPath(next.id, shelfId), { replace: true });
-      else navigate(`/movie/${movieId}`, { replace: true });
-    };
-    // A failed complete keeps the viewer on the player, where Skip credits can be pressed again.
-    void completeThen(complete, open, () => { skipping.current = false; onCompleteFailed(); });
-  }, [complete, next, shelfId, movieId, navigate, onCompleteFailed]);
-  const watchCredits = useCallback(() => setWatching(true), []);
+  const skipCredits = upNext.playNow;
+  const watchCredits = useCallback(() => {upNext.stopCountdown();setWatching(true);}, [upNext.stopCountdown]);
 
   return { upNext, showSkip: buttons.skip, showWatch: buttons.watch, skipCredits, watchCredits };
 }

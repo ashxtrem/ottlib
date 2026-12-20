@@ -16,8 +16,17 @@ class WatchNextPublisher(context: Context) : ContinueWatchingPublisher {
     private val resolver = context.applicationContext.contentResolver
 
     override fun upsert(entry: ContinueWatchingEntry) = safely {
+        val episode = entry.showKey != null || entry.episode != null
+        val identifier = if (entry.scope != null) "${entry.scope}:${entry.showKey ?: entry.movieId}" else entry.movieId.toString()
+        val link = Uri.parse("ottlib://movie/${entry.movieId}").buildUpon().apply {
+            entry.scope?.let { appendQueryParameter("scope", it) }
+        }.build()
         val program = WatchNextProgram.Builder()
-            .setType(TvContractCompat.WatchNextPrograms.TYPE_MOVIE)
+            .setType(if (episode) TvContractCompat.WatchNextPrograms.TYPE_TV_EPISODE else TvContractCompat.WatchNextPrograms.TYPE_MOVIE)
+            .apply {
+                entry.season?.let { setSeasonNumber(it) }
+                entry.episode?.let { setEpisodeNumber(it) }
+            }
             .setWatchNextType(if (entry.nextUp) TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_NEXT else TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_CONTINUE)
             .setLastEngagementTimeUtcMillis(System.currentTimeMillis())
             .setLastPlaybackPositionMillis(entry.positionMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
@@ -25,10 +34,10 @@ class WatchNextPublisher(context: Context) : ContinueWatchingPublisher {
             .setTitle(entry.title)
             .apply { entry.posterUrl?.let { setPosterArtUri(Uri.parse(it)) } }
             .setPosterArtAspectRatio(TvContractCompat.PreviewProgramColumns.ASPECT_RATIO_2_3)
-            .setIntentUri(Uri.parse("ottlib://movie/${entry.movieId}"))
-            .setInternalProviderId(entry.movieId.toString())
+            .setIntentUri(link)
+            .setInternalProviderId(identifier)
             .build()
-        val existing = programId(entry.movieId)
+        val existing = programId(entry.movieId, identifier)
         if (existing == null) resolver.insert(TvContractCompat.WatchNextPrograms.CONTENT_URI, program.toContentValues())
         else resolver.update(TvContractCompat.buildWatchNextProgramUri(existing), program.toContentValues(), null, null)
     }
@@ -47,11 +56,11 @@ class WatchNextPublisher(context: Context) : ContinueWatchingPublisher {
     }
 
     @SuppressLint("RestrictedApi")
-    private fun programId(movieId: Long): Long? =
+    private fun programId(movieId: Long, identifier: String? = null): Long? =
         resolver.query(TvContractCompat.WatchNextPrograms.CONTENT_URI, WatchNextProgram.PROJECTION, null, null, null)?.use { cursor ->
             while (cursor.moveToNext()) {
                 val program = WatchNextProgram.fromCursor(cursor)
-                if (program.internalProviderId == movieId.toString()) return@use program.id
+                if ((identifier != null && program.internalProviderId == identifier) || program.intentUri?.lastPathSegment == movieId.toString()) return@use program.id
             }
             null
         }

@@ -5,6 +5,9 @@ import dev.ottlib.core.data.RecentSearches
 import dev.ottlib.core.network.OttlibApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import dev.ottlib.core.presentation.TestJson
+import dev.ottlib.core.presentation.LoadState
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
@@ -60,6 +63,49 @@ class SearchRecentsTest {
             runCurrent() // Lets the cancelled producers finish on the test dispatcher before Main is reset.
             server.shutdown()
             Dispatchers.resetMain()
+        }
+    }
+
+    @Test fun hiddenResultsAndFailureDoNotStrandResult61() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        MockWebServer().use { server ->
+            try {
+                val hidden = (1..60).map { TestJson.listItem(it) }
+                server.enqueue(MockResponse().setBody("""{"items":[${hidden.joinToString()}],"nextCursor":"after60","total":61}"""))
+                server.enqueue(MockResponse().setResponseCode(503))
+                server.enqueue(MockResponse().setBody(TestJson.page(TestJson.listItem(61))))
+                server.start()
+                val api = OttlibApi(OkHttpClient()) { server.url("/") }
+                val keys = flowOf((1..60).map { "m:$it" }.toSet())
+                val vm = SearchViewModel(api, keys, FakeRecents(), flowOf("viewer"))
+                store.put("search", vm)
+                vm.onTextChange("Title")
+                vm.paging.first { it.error != null }
+                vm.loadMore()
+                runCurrent()
+                assertEquals(2, server.requestCount)
+                vm.retry()
+                val result = vm.results.first { it is LoadState.Loaded && it.value.isNotEmpty() } as LoadState.Loaded
+                assertEquals(61L, result.value.single().id)
+                vm.lastFocusedId = 61L
+                val watched = TestJson.movie(61).replace("\"watched\":false", "\"watched\":true")
+                server.enqueue(MockResponse().setBody(watched))
+                api.setWatched(61, true)
+                advanceTimeBy(500)
+                runCurrent()
+                val edited = vm.results.value as LoadState.Loaded
+                assertEquals(61L, edited.value.single().id)
+                assertEquals(true, edited.value.single().watched)
+                assertEquals(61L, vm.lastFocusedId)
+                assertEquals(4, server.requestCount)
+                server.takeRequest()
+                repeat(2) { assertEquals("after60", server.takeRequest().requestUrl?.queryParameter("cursor")) }
+            } finally {
+                store.clear()
+                runCurrent() // Finish cancelling the paging flows before restoring Main.
+                Dispatchers.resetMain()
+            }
         }
     }
 

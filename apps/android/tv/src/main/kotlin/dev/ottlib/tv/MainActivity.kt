@@ -15,11 +15,13 @@ import dev.ottlib.tv.navigation.OttlibNavHost
 import dev.ottlib.tv.ui.theme.OttlibTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 
+data class LaunchTarget(val movieId: Long, val scope: String?)
+
 class MainActivity : ComponentActivity() {
     private val keyInterceptors = KeyInterceptors()
 
     /** A movie to open once connected, from an `ottlib://movie/{id}` link (the Watch Next row). */
-    private val deepLinkMovieId = MutableStateFlow<Long?>(null)
+    private val deepLinkMovieId = MutableStateFlow<LaunchTarget?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -42,6 +44,8 @@ class MainActivity : ComponentActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean = keyInterceptors.dispatch(event) || super.dispatchKeyEvent(event)
 
-    private fun movieIdFrom(intent: Intent?): Long? =
-        intent?.data?.takeIf { it.scheme == "ottlib" && it.host == "movie" }?.lastPathSegment?.toLongOrNull()
+    private fun movieIdFrom(intent: Intent?): LaunchTarget? =
+        intent?.data?.takeIf { it.scheme == "ottlib" && it.host == "movie" }?.let { uri ->
+            uri.lastPathSegment?.toLongOrNull()?.takeIf { it > 0 }?.let { LaunchTarget(it, uri.getQueryParameter("scope")) }
+        }
 }

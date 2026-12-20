@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
 import { createDatabase } from '../db/db.js';
+import { CatalogRepository } from '../repositories/catalogRepository.js';
+import { CatalogTitleRepository } from '../repositories/catalogTitleRepository.js';
 import { MovieRepository } from '../repositories/movieRepository.js';
 import { fileIdentity, fileMtimeMs } from './scanner/fileIdentity.js';
 import { LibraryDeletionService } from './libraryDeletionService.js';
@@ -11,7 +13,7 @@ import { LibraryDeletionService } from './libraryDeletionService.js';
 const directories: string[] = [];
 afterEach(() => directories.splice(0).forEach((directory) => rmSync(directory, { force: true, recursive: true })));
 
-function library(copies: string[]) {
+function library(copies: string[], confirmed=true) {
   const directory = mkdtempSync(join(tmpdir(), 'ottlib-delete-')); directories.push(directory);
   const media = join(directory, 'media'); mkdirSync(media, { recursive: true });
   const db = createDatabase(join(directory, 'data')); db.prepare('INSERT INTO folders (path) VALUES (?)').run(media);
@@ -23,7 +25,17 @@ function library(copies: string[]) {
     movies.applyMetadata(index + 1, { source: 'tmdb', providerId: '329865', mediaType: 'movie', title: 'Arrival', year: 2016, overview: null, posterFile: null, backdropFile: null, genres: ['Drama'], cast: [], rating: 7.9, runtime: 116, imdbId: 'tt2543164' });
     return path;
   });
-  return { movies, db, paths, directory, service: new LibraryDeletionService(movies) };
+  const catalog=new CatalogRepository(db);
+  function confirmTimeline() {
+    db.exec("UPDATE movies SET media_probe_status='completed',duration_ms=100000");
+    const title=new CatalogTitleRepository(db).resolve('test');
+    for (const file of catalog.pending()) {
+      catalog.project(file.id,title,file.season,file.episode,'test');
+      catalog.assign(file.id,title,'confirmed');
+    }
+  }
+  if (confirmed) confirmTimeline();
+  return { movies, db, paths, directory, confirmTimeline, service: new LibraryDeletionService(movies,(a,b)=>catalog.interchangeable(a,b)) };
 }
 
 describe('LibraryDeletionService', () => {
@@ -37,6 +49,29 @@ describe('LibraryDeletionService', () => {
       expect(movies.get(2)).toBeDefined();
       expect(movies.findDuplicateIds(2)).toEqual([]);
     } finally { db.close(); }
+  });
+
+  it('retires a deleted highest ID across restarts and leaves ordinary rescans on their original ID', async () => {
+    const { db, directory, service, paths } = library(['Arrival.720p.mkv', 'Arrival.2160p.mkv']);
+    try {
+      expect(await service.deleteCopy(2)).toEqual({ ok: true, survivorId: 1 });
+      expect(existsSync(paths[1])).toBe(false);
+    } finally { db.close(); }
+
+    const reopened = createDatabase(join(directory, 'data'));
+    try {
+      const movies = new MovieRepository(reopened);
+      const filename = 'Other.mkv';
+      const path = join(directory, 'media', filename);
+      writeFileSync(path, 'other');
+      const stat = lstatSync(path, { bigint: true });
+      const entry = { folderId: 1, filename, path, title: 'Other', year: null, size: 5,
+        mtimeMs: fileMtimeMs(stat), fileIdentity: fileIdentity(stat), seenAt: '2026-01-01T00:00:00.000Z' };
+      expect(movies.upsertScanned(entry)).toMatchObject({ id: 3, inserted: true });
+      expect(movies.upsertScanned(entry)).toMatchObject({ id: 3, inserted: false });
+      expect(movies.get(2)).toBeUndefined();
+      expect(movies.get(1)?.title).toBe('Arrival');
+    } finally { reopened.close(); }
   });
 
   it('refuses to delete the only copy', async () => {
@@ -103,12 +138,13 @@ describe('LibraryDeletionService', () => {
   });
 
   it('allows a confirmed provider match without IMDb when both encodes have the same coordinates', async () => {
-    const { db, paths, movies, service } = library(['Atlas.S01E01.720p.mkv', 'Atlas.S01E01.2160p.mkv']);
+    const { db, paths, movies, service, confirmTimeline } = library(['Atlas.S01E01.720p.mkv', 'Atlas.S01E01.2160p.mkv'],false);
     for (const id of [1, 2]) movies.applyMetadata(id, {
       source: 'tmdb', providerId: '42', mediaType: 'tv', season: 1, episode: 1, imdbId: null, title: 'Atlas · S1E1',
       year: 2026, overview: null, posterFile: null, backdropFile: null, genres: [], cast: [], rating: null, runtime: null
     });
     try {
+      confirmTimeline();
       expect(movies.get(1)?.title).toBe('Atlas · S1E1');
       expect(await service.eligibleCopies([1, 2])).toEqual(new Map([[1, [2]], [2, [1]]]));
       expect(await service.deleteCopy(1)).toEqual({ ok: true, survivorId: 2 });
@@ -137,9 +173,10 @@ describe('LibraryDeletionService', () => {
     'Atlas.S01E01 and E02.mkv',
     'Atlas.S01E01 to E02.mkv'
   ])('refuses deletion in either direction for %s paired with a single episode', async (bundle) => {
-    const { db, paths, service } = library(['Atlas.S01E01.mkv', bundle]);
+    const { db, paths, service, confirmTimeline } = library(['Atlas.S01E01.mkv', bundle],false);
     try {
       db.exec("UPDATE movies SET metadata_media_type = 'tv', season = 1, episode = 1");
+      confirmTimeline();
       expect((await service.eligibleCopies([1, 2])).size).toBe(0);
       expect(await service.deleteCopy(1)).toMatchObject({ ok: false, status: 409 });
       expect(await service.deleteCopy(2)).toMatchObject({ ok: false, status: 409 });
@@ -162,6 +199,48 @@ describe('LibraryDeletionService', () => {
       expect(existsSync(paths[0])).toBe(false);
       expect(paths.slice(1).map((path) => readFileSync(path, 'utf8'))).toEqual(['video', 'video']);
     } finally { await app.close(); db.close(); }
+  });
+
+  it.each([undefined,false,true])('requires owner confirmation with editions capability %s',async verifiedEditions=>{
+    const {db,paths,directory}=library(['One.mkv','Two.mkv'],false);
+    const app=buildApp(db,join(directory,'data'),8081,{verifiedEditions});
+    try {
+      const url='/api/movies/1/duplicates?comparison=details';
+      expect((await app.inject({url})).json().deletableIds).toEqual([]);
+      expect((await app.inject({method:'DELETE',url:'/api/movies/1/file'})).statusCode).toBe(409);
+      expect((await app.inject({url:'/api/movies/1/duplicates'})).json()).toEqual([]);
+      expect((await app.inject({method:'DELETE',url:'/api/movies/1/file?comparison=details',payload:{confirmed:true}})).statusCode).toBe(409);
+      expect(paths.every(path=>existsSync(path))).toBe(true);
+      db.exec("UPDATE movies SET media_probe_status='completed',duration_ms=100000");
+      db.exec("UPDATE movies SET media_probe_status='pending' WHERE id=2");
+      const review=async()=> (await app.inject({url:'/api/catalog/review'})).json().revision;
+      const pending=await app.inject({method:'POST',url:'/api/catalog/identity',
+        payload:{movieId:1,targetId:2,action:'timeline',expectedRevision:await review(),confirmed:true}});
+      expect(pending.statusCode).toBe(409);
+      db.exec("UPDATE movies SET media_probe_status='completed' WHERE id=2");
+      const revision=await review();
+      const confirm=await app.inject({method:'POST',url:'/api/catalog/identity',
+        payload:{movieId:1,targetId:2,action:'timeline',expectedRevision:revision,confirmed:true}});
+      expect(confirm.statusCode).toBe(200);
+      expect((await app.inject({url})).json().deletableIds).toEqual([1,2]);
+      new MovieRepository(db).clearMediaInfo(2);
+      expect((await app.inject({url})).json().deletableIds).toEqual([]);
+      expect((await app.inject({method:'DELETE',url:'/api/movies/1/file'})).statusCode).toBe(409);
+    } finally {await app.close();db.close();}
+  });
+
+  it('enforces cut evidence in legacy mode even after the reviewed files change',async()=>{
+    const {db,paths,service}=library(['One.mkv','Two.mkv'],false);
+    try {
+      db.exec('UPDATE movies SET duration_ms=100000+id');
+      expect((await service.eligibleCopies([1,2])).size).toBe(0);
+      expect(await service.deleteCopy(1)).toMatchObject({status:409});
+      db.exec("UPDATE movies SET media_probe_status='completed',duration_ms=100000");
+      expect(await service.deleteCopy(1)).toMatchObject({status:409});
+      db.exec("UPDATE catalog_files SET timeline='verified'; UPDATE movies SET duration_ms=NULL");
+      expect(await service.deleteCopy(1)).toMatchObject({status:409});
+      expect(paths.every(path=>existsSync(path))).toBe(true);
+    } finally {db.close();}
   });
 
   it('reports an unknown title', async () => {

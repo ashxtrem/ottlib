@@ -68,14 +68,14 @@ function PreviewPanel({ movie, anchor, handlers, open, onToggleWatched, onTraile
   const image = details?.backdropUrl ?? movie.posterUrl;
   const facts = previewFacts(movie.year, formatRuntime(details?.runtime, movie.durationMs), details?.rating);
   const chips = qualityChips(movie);
-  return <div ref={panel} role="group" aria-label={`${movie.title} preview`} {...handlers} style={style} className={`fixed z-40 overflow-hidden rounded-xl bg-surface shadow-2xl ring-1 ring-accent transition-[opacity,transform] duration-base ease-standard motion-reduce:scale-100 ${entered ? 'scale-100 opacity-100' : 'scale-[var(--preview-start)] opacity-0'}`}>
+  return <div ref={panel} data-preview-source={open.sourceId} role="group" aria-label={`${movie.title} preview`} {...handlers} style={style} className={`fixed z-40 overflow-hidden rounded-xl bg-surface shadow-2xl ring-1 ring-accent transition-[opacity,transform] duration-base ease-standard motion-reduce:scale-100 ${entered ? 'scale-100 opacity-100' : 'scale-[var(--preview-start)] opacity-0'}`}>
     <div className="relative aspect-video bg-surface-raised">{image && <img src={image} alt="" className="h-full w-full object-cover" />}</div>
     <div className="space-y-2 p-3">
       <h3 className="line-clamp-1 font-semibold text-foreground">{movie.title}</h3>
       {(facts || chips.length > 0) && <div className="flex flex-wrap items-center gap-2 text-xs text-muted">{facts && <span>{facts}</span>}{chips.map((chip) => <span key={chip} className="rounded border border-border px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-foreground">{chip}</span>)}</div>}
       {details?.overview && <p className="line-clamp-2 text-sm text-muted">{details.overview}</p>}
       <div className="flex flex-wrap items-center gap-2 pt-1">
-        {!movie.missing && <Link to={open.playTo} viewTransition className={`inline-flex h-9 items-center gap-1.5 rounded-lg bg-accent px-3 text-sm font-semibold text-accent-foreground hover:bg-accent-hover ${pressable} ${focusRing}`}><svg aria-hidden="true" className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor"><path d="m8 5 11 7-11 7V5Z" /></svg>{playLabel(movie.resumePositionMs)}</Link>}
+        {!movie.missing && <Link to={open.playTo} state={{intent:movie.resumePositionMs!=null?'resume':movie.showKey?'series':'single'}} viewTransition className={`inline-flex h-9 items-center gap-1.5 rounded-lg bg-accent px-3 text-sm font-semibold text-accent-foreground hover:bg-accent-hover ${pressable} ${focusRing}`}><svg aria-hidden="true" className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor"><path d="m8 5 11 7-11 7V5Z" /></svg>{playLabel(movie.resumePositionMs)}</Link>}
         <button type="button" onClick={onToggleWatched} aria-pressed={movie.watched} aria-label={movie.watched ? `Mark ${movie.title} as unwatched` : `Mark ${movie.title} as watched`} className={secondaryButton}>{movie.watched ? 'Watched' : 'Mark watched'}</button>
         <Link to={open.to} state={open.state} onClick={open.onClick} className={secondaryButton}>Details</Link>
         {details?.trailerKey && <button type="button" onClick={() => onTrailer(details.trailerKey!)} className={secondaryButton}>Trailer</button>}

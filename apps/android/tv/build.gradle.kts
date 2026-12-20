@@ -17,6 +17,8 @@ android {
     compileSdk = 36
 
     defaultConfig {
+        val groupedBrowse = providers.gradleProperty("ottlib.tv.groupedBrowse").orElse("true").get().toBooleanStrict()
+        buildConfigField("boolean", "GROUPED_BROWSE", groupedBrowse.toString())
         applicationId = "dev.ottlib.tv"
         minSdk = 28
         targetSdk = 36
@@ -62,6 +64,7 @@ android {
 kotlin { jvmToolchain(17) }
 
 dependencies {
+    implementation("com.google.zxing:core:3.5.3")
     implementation(project(":core:data"))
     implementation(project(":core:discovery"))
     implementation(project(":core:player"))

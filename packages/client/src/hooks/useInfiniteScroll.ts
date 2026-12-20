@@ -9,7 +9,7 @@ interface InfiniteScrollOptions {
 export function useInfiniteScroll(target: RefObject<Element | null>, { enabled, loading, onLoadMore }: InfiniteScrollOptions): void {
   useEffect(() => {
     const element = target.current;
-    if (!element || !enabled || loading) return;
+    if (!element || !enabled || loading || typeof IntersectionObserver === "undefined") return;
     const observer = new IntersectionObserver(([entry]) => {
       if (entry.isIntersecting) onLoadMore();
     }, { rootMargin: '600px' });

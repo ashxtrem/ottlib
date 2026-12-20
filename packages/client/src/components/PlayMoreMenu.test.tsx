@@ -4,6 +4,7 @@ import type { Movie } from '@ottlib/shared';
 import { PlayMoreMenu, PlayMoreMenuList, playMoreEntries } from './PlayMoreMenu';
 import { useIsLocalClient } from '../hooks/useIsLocalClient';
 
+vi.mock('../hooks/useMaintenanceStatus', () => ({ useMaintenanceStatus: () => ({ data: { canMaintain: true } }) }));
 vi.mock('../hooks/useIsLocalClient', () => ({ useIsLocalClient: vi.fn() }));
 vi.mock('../hooks/useToast', () => ({ useToast: () => ({ show: vi.fn() }) }));
 
@@ -34,6 +35,9 @@ describe('PlayMoreMenuList', () => {
   it('renders a menu with only the matching items', () => {
     const plain = menuMarkup(false, desktop);
     expect(plain).toContain('role="menu"');
+    expect(plain).toContain('w-full max-w-xs');
+    expect(plain).not.toContain('absolute');
+    expect(plain).toContain('min-w-0 break-words');
     expect(plain).toContain('Open in VLC');
     expect(plain).not.toContain('Open in app');
     expect(plain).not.toContain('Play on the server PC');

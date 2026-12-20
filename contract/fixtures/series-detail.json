@@ -1,0 +1,67 @@
+{
+  "item": {
+    "key": "00000000-0000-4000-8000-000000000001",
+    "kind": "series",
+    "title": "Dragon Ball Z",
+    "year": 1989,
+    "showKey": "tv:tmdb:12971",
+    "selectedSeason": 1,
+    "selectedEpisode": 1,
+    "seriesId": "00000000-0000-4000-8000-000000000001",
+    "season": null,
+    "episode": null,
+    "provenance": "provider",
+    "posterUrl": null,
+    "backdropUrl": null,
+    "artwork": {
+      "fallback480": "/api/artwork/3/fallback/480/27bbf2877e4b682c"
+    },
+    "overview": null,
+    "genres": [
+      "Animation"
+    ],
+    "rating": null,
+    "available": true,
+    "watched": false,
+    "rewatch": false,
+    "resumePositionMs": null,
+    "durationMs": null,
+    "editionId": "00000000-0000-4000-8000-000000000001",
+    "movieId": 3,
+    "inList": false,
+    "versionCount": 1,
+    "directors": [],
+    "metadataIncomplete": true,
+    "requiresConfirmation": false,
+    "reason": null,
+    "canPlay": true,
+    "canMaintain": true
+  },
+  "versions": [
+    {
+      "movieId": 3,
+      "editionId": "00000000-0000-4000-8000-000000000001",
+      "sizeBytes": 1,
+      "audioLanguages": [],
+      "subtitleLanguages": [],
+      "available": true,
+      "reason": "Separate file",
+      "durationMs": null,
+      "height": null,
+      "hdr": null,
+      "resumePositionMs": null
+    }
+  ],
+  "seasons": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001.s1",
+      "season": 1,
+      "count": 2,
+      "availableCount": 2,
+      "watchedCount": 0,
+      "gaps": []
+    }
+  ],
+  "revision": "revision",
+  "resumeMovieId": 3
+}

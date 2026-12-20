@@ -3,6 +3,7 @@ import type { Readable } from 'node:stream';
 import { framePreviewConfig } from '../../config/framePreview.js';
 import type { FfmpegBinary } from '../../providers/transcode/ffmpegLocator.js';
 import type { MovieRepository } from '../../repositories/movieRepository.js';
+import { versionKey, type ScannedVersion } from '../scanner/fileIdentity.js';
 import type { PlaybackService } from '../playbackService.js';
 
 /** The part of a child process a grab uses; tests pass a fake. */
@@ -62,20 +63,21 @@ export class FrameService {
    * The JPEG for [requestedMs] of a movie, or null when the request was cancelled (superseded by a newer one, or [signal] aborted).
    * Throws MovieUnavailableError for an unknown or unreadable movie and FrameError when no frame could be made.
    */
-  public async frame(movieId: number, requestedMs: number, client: string, signal?: AbortSignal): Promise<Buffer | null> {
+  public async frame(movieId: number, requestedMs: number, client: string, signal?: AbortSignal, expected?:ScannedVersion): Promise<Buffer | null> {
     const key = `${client}|${movieId}`;
     this.active.get(key)?.cancel();
     const ticket = new Ticket(); this.active.set(key, ticket);
     const abort = () => ticket.cancel();
     if (signal?.aborted) ticket.cancel(); else signal?.addEventListener('abort', abort, { once: true });
     try {
-      const file = await this.playback.movieFile(movieId);
+      const file = await this.playback.movieFile(movieId,expected);
       if (ticket.cancelled) return null;
       const timeMs = this.snap(movieId, requestedMs);
-      const cacheKey = `${movieId}:${timeMs}`;
+      const cacheKey = `${movieId}:${timeMs}:${expected ? versionKey(expected) : ""}`;
       const hit = this.cache.get(cacheKey);
       if (hit) { this.cache.delete(cacheKey); this.cache.set(cacheKey, hit); return hit; }
       const jpeg = await this.grab(file.path, timeMs, ticket);
+      if (jpeg && expected) await this.playback.movieFile(movieId,expected);
       if (jpeg) this.remember(cacheKey, jpeg);
       return jpeg;
     } finally {

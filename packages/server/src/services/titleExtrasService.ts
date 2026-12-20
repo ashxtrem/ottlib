@@ -38,6 +38,7 @@ export class TitleExtrasService {
     const [castMembers, logoFile] = await Promise.all([this.cacheCast(providerName, show), this.cacheFile(show.logoUrl ?? null, 'logos', `${providerName}-logo`)]);
     const stored = keepStored ? this.extras.extrasFor(movieId) : undefined;
     this.extras.applyExtras(movieId, {
+      directors:show.directors ?? (keepStored ? undefined : []),
       castMembers: this.mergeCast(castMembers, stored?.castMembers ?? []), logoFile: logoFile ?? stored?.logoFile ?? null,
       collection: show.collection ?? stored?.collection ?? null, trailerKey: show.trailerKey ?? stored?.trailerKey ?? null
     });
