@@ -15,6 +15,14 @@ My List belongs to a profile. Shared shelves belong to the library. Hiding on An
 
 The server stores Home row order and visibility, personalization, language preferences and separate autoplay choices for series and ordered shelves per profile. Defaults use the server row order, no hidden rows, personalization on, no language preference and both autoplay options on. Individual clients may offer only some of these controls. TV artwork, larger text and reduced motion are local choices. **Standard** is the default Home presentation. Try **Cinematic** in TV Settings and return to Standard if scrolling slows down.
 
+### Grouped Home on TV
+
+Use Left and Right to browse a row and Up and Down to move directly between rows of cards. Press OK to open a title. Press Menu or hold OK on a card to see its actions, followed by the available row actions. On an eligible shelf, choose **Play all in shelf order** to start the sequence.
+
+To rearrange Home, open **Profile → Customize Home** and select a numbered row. Choose **Move up**, **Move down** or **Hide row**. **Reset row order and visibility** restores the default arrangement for that profile.
+
+For individual videos, unrestricted viewers can open **Profile → All files**. If the library contains only unmatched videos and Home is empty, the **All files** shortcut also appears directly on Home.
+
 ## What plays next
 
 Starting a single film from search does not queue the other results. In clients using explicit queues, choose series playback for consecutive episodes or start an ordered shelf to follow its sequence. Resume can restore a saved queue. Starting the title as a single item leaves that queue behind. Collections require confirmation. Check the next title when the order changes, an episode is missing, a version is uncertain or the next title was already watched. Restricted profiles use single-item playback.

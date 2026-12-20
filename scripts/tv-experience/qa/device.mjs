@@ -63,6 +63,7 @@ export async function browse({ root, origin, requests, save, mediaStarts, unmatc
   const play = n => /^(Play|Resume)(\s|$)/i.test(n.label);
   const tv = mode === 'tv';
   const start = requests.length;
+  const priorStarts = mediaStarts.length;
   await adb('reverse', '--no-rebind', endpoint, endpoint);
   try {
     record(await shell('am', 'start', '-W', '-n', pkg + '/.MainActivity'));
@@ -95,20 +96,42 @@ export async function browse({ root, origin, requests, save, mediaStarts, unmatc
       await key('DPAD_CENTER');
     } else await tap(target);
     let nodes;
-    const card = await find(title);
+    const movie = /Atlas QA|Beacon QA|Copper QA/;
+    const series = /Delta Show|Echo Show|Foxtrot Show/;
+    let selected;
+    async function focusedCard(pattern) {
+      const card = await find((node, _, tree) => {
+        if (!pattern.test(node.label) || !focused(tree, node)) return false;
+        assert(!tree.some(n => ['Row options', 'Customize Home', 'All files'].includes(n.label)),
+          'Unexpected Home control');
+        return true;
+      });
+      return card.label.match(pattern)[0];
+    }
+    const card = await find(tv ? n => movie.test(n.label) : title);
     await shot('home');
     if (tv) {
-      await key('DPAD_RIGHT');
-      await wait(450);
-      await shot('right');
-      await key('DPAD_LEFT');
-      await wait(450);
-      nodes = await dump();
-      if (nodes.some(n => (title(n) || play(n)) && focused(nodes, n))) await key('DPAD_CENTER');
-      else {
-        record('Home focus unlabeled or outside card. Using card tap.');
-        await tap(card);
+      const first = await focusedCard(movie);
+      for (let i = 0; i < 2; i++) {
+        await key('DPAD_RIGHT');
+        const second = await focusedCard(movie);
+        assert.notEqual(second, first);
+        if (!i) await shot('right');
+        await key('DPAD_RIGHT');
+        assert.equal(new Set([first, second, await focusedCard(movie)]).size, 3);
+        await key('DPAD_LEFT');
+        assert.equal(await focusedCard(movie), second);
+        await key('DPAD_LEFT');
+        assert.equal(await focusedCard(movie), first);
+        await key('DPAD_DOWN');
+        await focusedCard(series);
+        if (!i) await shot('down');
+        await key('DPAD_UP');
+        assert.equal(await focusedCard(movie), first);
       }
+      assert.equal(mediaStarts.length, priorStarts, 'Browsing started playback');
+      selected = first;
+      await key('DPAD_CENTER');
     } else {
       // Hero text can repeat the card label, so prefer the tappable row below it.
       const matches = (await dump()).filter(title);
@@ -120,9 +143,10 @@ export async function browse({ root, origin, requests, save, mediaStarts, unmatc
       nodes = await dump();
       if (!streaming()) {
         await shot('details');
-        const action = nodes.find(play) ?? await find(play);
-        if (tv && focused(nodes, action)) await key('DPAD_CENTER');
-        else await tap(action);
+        if (tv) {
+          await find((node, _, tree) => play(node) && focused(tree, node) && tree.some(n => n.label.includes(selected)));
+          await key('DPAD_CENTER');
+        } else await tap(nodes.find(play) ?? await find(play));
       }
     }
     for (let i = 0; i < 20 && !streaming(); i++) await wait(400);
@@ -132,10 +156,12 @@ export async function browse({ root, origin, requests, save, mediaStarts, unmatc
     assert(streaming(), 'No successful media response');
     await key('BACK');
     await wait(900);
-    await find((node, _, snapshot) => title(node) &&
+    if (tv) {
+      await find((node, _, tree) => node.label.includes(selected) &&
+        tree.some(n => (play(n) || n.label.includes(selected)) && focused(tree, n)));
+    } else await find((node, _, snapshot) => title(node) &&
       snapshot.some(n => ['All files', '+ My List', 'Remove from My List', 'File details &amp; more', 'File details & more'].includes(n.label)));
     await shot('back');
-    await find(title);
     record(await shell('dumpsys', 'meminfo', pkg).then(out => out.match(/TOTAL PSS:.*|TOTAL\s+\d+.*/g)));
     await shell('am', 'force-stop', pkg);
     unmatch();
