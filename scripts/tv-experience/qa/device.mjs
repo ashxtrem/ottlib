@@ -17,6 +17,7 @@ export async function browse({ root, origin, requests, save }, mode, serial, avd
   assert.equal(await shell('pm', 'list', 'packages', '-u', pkg), '', 'Use a clean clone with no prior app data');
   const apk = join('apps', 'android', mode, 'build', 'outputs', 'apk', 'debug', mode + '-debug.apk');
   assert.match((await adb('install', apk)).toString(), /Success/);
+  assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
   const endpoint = 'tcp:' + new URL(origin).port;
   const trace = [];
   const record = value => { trace.push({ time: Date.now(), value }); console.log(value); };
@@ -59,15 +60,23 @@ export async function browse({ root, origin, requests, save }, mode, serial, avd
     await wait(600);
     await key('MOVE_END', ...Array(30).fill('DEL'));
     await input('text', origin);
-    const field = await find(n => n.field && n.label.includes(origin));
-    assert(field.label.startsWith(origin));
-    await key('ENTER');
-    await wait(1600);
-    let nodes = await dump();
-    if (nodes.some(n => n.field)) {
-      if (/mInputShown=true/.test(await shell('dumpsys', 'input_method'))) await key('BACK');
-      await tap(await find(n => n.label === 'Connect'));
+    if (/mInputShown=true/.test(await shell('dumpsys', 'input_method'))) await key('BACK');
+    // Discovery can steal focus or move the manual controls. Never submit via Enter.
+    async function manualTarget() {
+      const nodes = await dump();
+      assert(nodes.some(n => n.label === 'Searching…'), 'Discovery populated or obscured the server list');
+      const fields = nodes.filter(n => n.field);
+      assert.equal(fields.length, 1);
+      assert.equal(fields[0].label, origin);
+      const buttons = nodes.filter(n => n.label === 'Connect');
+      assert.equal(buttons.length, 1);
+      assert(buttons[0].y > fields[0].y, 'Unexpected manual Connect position');
+      return buttons[0];
     }
+    const target = await manualTarget();
+    assert.deepEqual(await manualTarget(), target, 'Connect target changed');
+    await tap(target);
+    let nodes;
     const card = await find(title);
     await shot('home');
     if (tv) {
@@ -108,7 +117,7 @@ export async function browse({ root, origin, requests, save }, mode, serial, avd
     await shot('failure').catch(() => {});
     throw error;
   } finally {
-    save('device', trace);
-    await adb('reverse', '--remove', endpoint);
+    try { save('device', trace); }
+    finally { await adb('reverse', '--remove', endpoint); }
   }
 }
