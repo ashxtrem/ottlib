@@ -1,0 +1,22 @@
+{
+  "installationId": "00000000-0000-4000-8000-000000000001",
+  "dataEpoch": "00000000-0000-4000-8000-000000000001",
+  "profileId": 1,
+  "policyRevision": "revision",
+  "catalogueRevision": "revision",
+  "permissions": {
+    "localOnly": false,
+    "canMaintain": true
+  },
+  "features": {
+    "fileLookup": 1,
+    "catalog": 1,
+    "queue": 1,
+    "home": 1,
+    "search": 1,
+    "list": 1,
+    "preferences": 1,
+    "filters": 1,
+    "artwork": 1
+  }
+}

@@ -1,0 +1,55 @@
+{
+  "movies": [
+    {
+      "id": 3,
+      "title": "Arrival",
+      "year": 2016,
+      "rawFilename": "Second.mkv",
+      "filePath": "D:\\Movies\\Second.mkv",
+      "titleOverride": null,
+      "overview": null,
+      "posterUrl": null,
+      "backdropUrl": null,
+      "genres": [],
+      "cast": [],
+      "rating": null,
+      "runtime": 116,
+      "imdbId": "tt2543164",
+      "metadataStatus": "matched",
+      "metadataSource": "tmdb",
+      "mediaType": "movie",
+      "season": null,
+      "episode": null,
+      "showKey": null,
+      "fileSizeBytes": 1000,
+      "mediaInfo": {
+        "container": null,
+        "durationMs": 6960000,
+        "width": null,
+        "height": null,
+        "videoCodec": null,
+        "videoProfile": null,
+        "videoBitRate": null,
+        "hdrFormat": null,
+        "tracks": [],
+        "pictureWidth": null,
+        "pictureHeight": null
+      },
+      "watched": false,
+      "resumePositionMs": null,
+      "missing": false,
+      "addedAt": "2026-01-01T00:00:00.000Z",
+      "shelves": [],
+      "castMembers": [],
+      "logoUrl": null,
+      "ratings": [],
+      "collection": null,
+      "trailerKey": null,
+      "fresh": "new"
+    }
+  ],
+  "deletableIds": [
+    1,
+    3
+  ]
+}
