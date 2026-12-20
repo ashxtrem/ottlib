@@ -83,7 +83,8 @@ export async function browse({ root, origin, requests, save }, mode, serial, avd
     assert.deepEqual(await manualTarget(), target, 'Connect target changed');
     if (tv) {
       await key('DPAD_DOWN');
-      assert.deepEqual(await manualTarget(true), target, 'Manual Connect moved after focus');
+      const { label, x, y } = await manualTarget(true);
+      assert.deepEqual({ label, x, y }, { label: target.label, x: target.x, y: target.y }, 'Manual Connect moved after focus');
       await key('DPAD_CENTER');
     } else await tap(target);
     let nodes;
