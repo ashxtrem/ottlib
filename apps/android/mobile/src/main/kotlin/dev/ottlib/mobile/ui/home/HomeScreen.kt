@@ -74,7 +74,7 @@ fun HomeScreen(onOpenMovie: (Long) -> Unit, onPlay: (Long) -> Unit, onSwitchProf
                     if (errors.isEmpty()) EmptyMessage("Your library is empty.\nAdd folders and run a scan from the Ottlib web app.")
                 } else {
                     // Opening or playing a title (from a row or the hero) queues the rest of its row; Continue watching queues nothing.
-                    val queueFrom = { row: HomeRow -> container.playbackSequence.select(if (row.key == "continue") emptyList() else row.items.map { it.id }, shelf = row.key.removePrefix("shelf-").toLongOrNull()) }
+                    val queueFrom = { _: HomeRow -> container.playbackSequence.clear() }
                     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                         hero?.let { featured ->
                             // The row the hero was picked from (Continue, else Unwatched), else any row holding it.
@@ -86,8 +86,8 @@ fun HomeScreen(onOpenMovie: (Long) -> Unit, onPlay: (Long) -> Unit, onSwitchProf
                                 HomeHero(
                                     featured,
                                     width,
-                                    onPlay = { if (heroRow != null) queueFrom(heroRow) else container.playbackSequence.select(emptyList(), shelf = null); onPlay(featured.item.id) },
-                                    onDetails = { if (heroRow != null) queueFrom(heroRow) else container.playbackSequence.select(emptyList(), shelf = null); onOpenMovie(featured.item.id) },
+                                    onPlay = { if (heroRow != null) queueFrom(heroRow) else container.playbackSequence.clear(); onPlay(featured.item.id) },
+                                    onDetails = { if (heroRow != null) queueFrom(heroRow) else container.playbackSequence.clear(); onOpenMovie(featured.item.id) },
                                 )
                             }
                         }

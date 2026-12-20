@@ -43,7 +43,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 sealed interface PlayerUiState {
-    data class Pending(val message: String) : PlayerUiState
+    data class Pending(val message: String, val canDiscard: Boolean = true) : PlayerUiState
     data object Loading : PlayerUiState
     data class Ready(val player: ExoPlayer, val title: String, val controls: PlayerControls, val controller: dev.ottlib.core.player.PlaybackController) : PlayerUiState
     data class Failed(val message: String) : PlayerUiState
@@ -103,18 +103,57 @@ class PlayerViewModel(
     private val completion = MutableStateFlow<String?>(null)
     val completionError = completion.asStateFlow()
     // A countdown that started at the credits marks the title watched as it fires, and the screen moves on only once that is saved.
-    private val countdown = AutoPlayCountdown(viewModelScope, autoPlayStreak) { if (ended) completionSaved else finishEarly() }
+    private val countdown = AutoPlayCountdown(viewModelScope, autoPlayStreak) { confirmCountdown() }
     val autoPlay: StateFlow<AutoPlayState> = countdown.state
     private var autoPlaySeconds = 0
     private val saving = Mutex()
-    private val collectionId = sequence.collectionFor(movieId)
-    private val owner = recovery.owner()
-    private val playbackViewer = owner?.viewer
+    private val entry = sequence.take(movieId)
+    val seriesKey = entry?.seriesKey
+    val playingSeason get() = movie?.season
+    private val collectionId = entry?.context?.shelfId
+    private lateinit var queue: dev.ottlib.core.model.QueueContext
+    private var automatic = false
+    private val refreshing = kotlinx.coroutines.sync.Mutex()
+
+    fun advance(id: Long): Boolean {
+        val target = next.value ?: return false
+        if (id != target.id || superseded || !completionSaved || owner != recovery.owner()) return false
+        sequence.choose(target.id, queue, seriesKey.takeIf { target.mediaType == "tv" && queue.shelfId == null })
+        return true
+    }
+
+    private suspend fun refreshNext() = refreshing.withLock {
+        val viewer = playbackViewer ?: return@withLock
+        val current = movie ?: return@withLock
+        val result = try { sequence.decision(current, viewer, queue, progressGeneration) }
+        catch (error: CancellationException) { throw error }
+        catch (error: Exception) {
+            if (error is dev.ottlib.core.network.ApiException && error.errorCode == "PLAYBACK_SUPERSEDED") {
+                accepted(SaveStatus.Superseded)
+            }
+            null
+        }
+        if (superseded || owner != recovery.owner()) return@withLock
+        automatic = result?.mayAdvance() == true
+        next.value = result?.target
+        warning.value = result?.explanation()
+    }
+
+    private suspend fun confirmCountdown(): Boolean {
+        val id = next.value?.id ?: return false
+        if (!(if (ended) completionSaved else finishEarly())) return false
+        refreshNext()
+        val valid = !superseded && automatic && id == next.value?.id && owner == recovery.owner()
+        if (!valid) { player?.pause(); state.value = PlayerUiState.Ended }
+        return valid
+    }
+    private var owner = recovery.owner()
+    private val playbackViewer = owner?.viewer ?: api.watchViewer()
     val notice = MutableStateFlow<String?>(null)
     @Volatile private var superseded = false
     private var lastSequence = 0L
     private val sequenceLock = Any()
-    private val publication = playbackViewer?.let { progressPublisher.start(it, movieId) }
+    private var publication: PlaybackProgressPublisher.Session? = null
     private var progressGeneration: String? = null
     private var progressReporter: ProgressReporter? = null
     private var completionOrder: PlaybackOrder? = null
@@ -157,7 +196,7 @@ class PlayerViewModel(
         })
 
     /** The skip pill, the early up-next countdown and the Credits panel. */
-    val credits = CreditsController(viewModelScope, countdown, upcoming = { next.value?.id }, autoPlaySeconds = { autoPlaySeconds },
+    val credits = CreditsController(viewModelScope, countdown, upcoming = { next.value?.id?.takeIf { automatic } }, autoPlaySeconds = { autoPlaySeconds },
         saveMark = { api.setCreditsMark(movieId, it) }, saveAutoSkip = { api.setAutoSkip(movieId, it) })
 
     fun findSubtitles() = subtitles.open(movie)
@@ -230,7 +269,13 @@ class PlayerViewModel(
         startup = viewModelScope.launch {
             try {
                 val viewer = checkNotNull(playbackViewer) { "No Ottlib server selected" }
-                val user = checkNotNull(owner)
+                val user = owner ?: recovery.resolveOwner(viewer)
+                if (user == null) {
+                    state.value = PlayerUiState.Pending("Could not verify this profile with the server. Retry to reconnect.", canDiscard = false)
+                    return@launch
+                }
+                check(user == recovery.owner()) { "Viewer changed" }
+                owner = user
                 when (recovery.flush(user, movieId, discard)) {
                     SaveStatus.StorageError -> {
                         state.value = PlayerUiState.Pending("Cannot read saved progress. Check device storage and retry.")
@@ -243,22 +288,16 @@ class PlayerViewModel(
                     else -> Unit
                 }
                 check(user == recovery.owner()) { "Viewer changed" }
-                val details = async { api.movie(movieId, viewer) }
-                val source = api.playbackSource(movieId, viewer = viewer, startProgress = true)
+                publication = progressPublisher.start(viewer, movieId)
+                val loaded = api.movie(movieId, viewer).also { movie = it }
+                check(user == recovery.owner())
+                queue = sequence.context(loaded, entry, fromStart)
+                val source = api.playbackSource(movieId, viewer = viewer, startProgress = true, queue = queue.takeIf { sequence.supported(viewer) })
                 serverSession = source.sessionUrl
                 streamUrl = api.resolve(source.streamUrl, viewer)
                 progressGeneration = source.progressGeneration
-                val loaded = details.await().also { movie = it }
                 cover.detailsLoaded(loaded.title, api.resolve(loaded.backdropUrl, viewer))
-                viewModelScope.launch nextTitle@{
-                    val candidate = try { sequence.next(loaded) }
-                    catch (error: CancellationException) { throw error }
-                    catch (_: Exception) { null }
-                    if (superseded || user != recovery.owner()) return@nextTitle
-                    next.value = candidate
-                    warning.value = next.value?.episodeGapAfter(loaded)
-                    startAutoPlay()
-                }
+                viewModelScope.launch { refreshNext(); startAutoPlay() }
                 val settings = preferences.current()
                 autoPlaySeconds = settings.autoPlayNextSeconds
                 picture.value = pictureModes.get(movieId) ?: settings.defaultPictureMode
@@ -332,7 +371,13 @@ class PlayerViewModel(
     /** Once the title has ended and the next one is known, whichever comes last. */
     private fun startAutoPlay() {
         val upcoming = next.value ?: return
-        if (ended && completionSaved && !superseded && completion.value == null) countdown.start(upcoming.id, autoPlaySeconds)
+        if (automatic && ended && completionSaved && !superseded && completion.value == null) countdown.start(upcoming.id, autoPlaySeconds)
+    }
+
+    suspend fun related(hidden: Set<String>): List<dev.ottlib.core.model.Recommendation> {
+        val viewer = playbackViewer ?: return emptyList()
+        if (movie?.mediaType == "tv" || owner != recovery.owner() || superseded) return emptyList()
+        return api.relatedTitles(viewer, movieId, hidden)
     }
 
     fun cancelAutoPlay() = countdown.cancel()
@@ -343,7 +388,7 @@ class PlayerViewModel(
      */
     fun skipCredits(onDone: (Long?) -> Unit) {
         countdown.cancel()
-        viewModelScope.launch { if (finishEarly()) onDone(next.value?.id) }
+        viewModelScope.launch { if (finishEarly()) { refreshNext(); if (automatic || next.value == null) onDone(next.value?.id) else { player?.pause(); state.value = PlayerUiState.Ended } } }
     }
 
     /**
@@ -487,6 +532,8 @@ class PlayerViewModel(
                     return@withLock false
                 }
             }
+            if (superseded || owner != recovery.owner()) return@withLock false
+            refreshNext()
             if (superseded || owner != recovery.owner()) return@withLock false
             completionSaved = true
             completion.value = null

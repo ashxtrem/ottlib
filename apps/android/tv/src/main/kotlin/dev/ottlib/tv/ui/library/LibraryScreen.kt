@@ -23,7 +23,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import dev.ottlib.core.network.MovieSort
-import dev.ottlib.core.network.MovieQuery
 import dev.ottlib.core.presentation.Choice
 import dev.ottlib.core.presentation.appContainer
 import dev.ottlib.core.presentation.library.LibraryChoices
@@ -91,8 +90,9 @@ fun LibraryGrid(onOpenMovie: (Long) -> Unit, preset: LibraryPreset?, header: @Co
                 state.items,
                 onOpen = {
                     // filters already carry the preset's actor and collection, so the queue holds only this grid's titles.
-                    val source = MovieQuery(watched = filters.watched, genre = filters.genre, mediaType = filters.mediaType, sort = filters.sort, actor = filters.actor, collection = filters.collectionId)
-                    container.playbackSequence.select(state.items.map { item -> item.id }, source = source, nextCursor = state.nextCursor)
+                    if (filters.collectionId != null) {
+                        container.playbackSequence.choose(it.id, dev.ottlib.core.model.QueueContext("collection"))
+                    } else container.playbackSequence.clear()
                     onOpenMovie(it.id)
                 },
                 onNearEnd = viewModel::loadMore,

@@ -36,6 +36,8 @@ class PlaybackRecovery(
     private val store: PendingPlaybackStore,
     private val appScope: CoroutineScope,
     val owner: () -> PlaybackOwner?,
+    val resolveOwner: suspend (WatchViewer) -> PlaybackOwner? = { viewer -> owner()?.takeIf { it.viewer == viewer } },
+    private val publishedReplay: suspend (PlaybackOwner, PendingPlayback, SaveResult) -> Unit = { _, _, _ -> },
 ) {
     // Keep retries for a slow, unrelated title from holding up foreground playback.
     private val locks = Array(32) { Mutex() }
@@ -87,6 +89,12 @@ class PlaybackRecovery(
         }
         store.remove(event)
         refresh(user)
+        // Retried writes carry their original order. Publication must never cause a replay.
+        if (replay && result.status == SaveStatus.Applied && user == owner()) {
+            try { publishedReplay(user, event, result) }
+            catch (error: CancellationException) { throw error }
+            catch (_: Exception) { /* The launcher will reconcile on the next accepted update. */ }
+        }
         if (result.status == SaveStatus.Superseded || result.status == SaveStatus.Missing) {
             conflicts.emit(event)
             if (result.status == SaveStatus.Superseded) runCatching { api.refreshWatchState(event.movieId, user.viewer) }

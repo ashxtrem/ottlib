@@ -31,6 +31,9 @@ import dev.ottlib.core.presentation.theme.OttlibColors
 enum class TopDestination(val label: String, val icon: ImageVector) {
     Home("Home", Icons.Filled.Home),
     Library("Library", Icons.AutoMirrored.Filled.List),
+    Movies("Movies", Icons.AutoMirrored.Filled.List),
+    Series("Series", Icons.AutoMirrored.Filled.List),
+    MyList("My List", Icons.AutoMirrored.Filled.List),
     Search("Search", Icons.Filled.Search),
     Settings("Profile", Icons.Filled.Settings),
 }
@@ -45,7 +48,11 @@ fun TopNavigation(current: TopDestination, onNavigate: (TopDestination) -> Unit,
     ) {
         Text("Ottlib", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = OttlibColors.Accent)
         Spacer(Modifier.width(24.dp))
-        TopDestination.entries.forEach { destination ->
+        val session = dev.ottlib.core.presentation.appContainer().catalogSession.collectAsStateWithLifecycle().value
+        val grouped = session?.enabled == true
+        TopDestination.entries.filter {
+            if (grouped) it != TopDestination.Library else it !in listOf(TopDestination.Movies, TopDestination.Series, TopDestination.MyList)
+        }.forEach { destination ->
             val selected = destination == current
             Surface(
                 modifier = Modifier.semantics { this.selected = selected },
@@ -59,8 +66,8 @@ fun TopNavigation(current: TopDestination, onNavigate: (TopDestination) -> Unit,
                 ),
                 scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
             ) {
-                Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(destination.icon, contentDescription = null, modifier = Modifier.size(20.dp))
+                Row(Modifier.padding(horizontal = if (grouped) 10.dp else 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!grouped) Icon(destination.icon, contentDescription = null, modifier = Modifier.size(20.dp))
                     Text(destination.label, style = MaterialTheme.typography.labelLarge)
                 }
             }

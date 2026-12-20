@@ -11,6 +11,7 @@ import dev.ottlib.core.presentation.ContinueWatchingPublisher
 class PlaybackProgressPublisher(
     private val api: OttlibApi,
     private val publisher: ContinueWatchingPublisher,
+    private val launchKey: (WatchViewer) -> String? = { null },
 ) {
     internal class Session(val viewer: WatchViewer, val movieId: Long)
     private class TitleState(var session: Session? = null, var revision: Long = 0)
@@ -29,6 +30,11 @@ class PlaybackProgressPublisher(
         session
     }
 
+    /** An acknowledged retry belongs to the existing local playback if one is open. */
+    internal fun replay(viewer: WatchViewer, movieId: Long): Session = synchronized(lock) {
+        titles[movieId]?.session?.takeIf { it.viewer == viewer } ?: start(viewer, movieId)
+    }
+
     fun clear() = synchronized(lock) {
         titles.clear()
         publisher.clear()
@@ -42,7 +48,8 @@ class PlaybackProgressPublisher(
             if (!result.applied || !isCurrent(session)) return
             val resume = result.resumePositionMs
             if (resume == null) publisher.remove(movie.id)
-            else publisher.upsert(ContinueWatchingEntry(movie.id, movie.title, api.resolve(movie.posterUrl, session.viewer), resume, durationMs))
+            else publisher.upsert(ContinueWatchingEntry(movie.id, movie.title, api.resolve(movie.posterUrl, session.viewer), resume, durationMs,
+                scope = launchKey(session.viewer), showKey = movie.showKey, season = movie.season, episode = movie.episode))
             title(movie.id).revision++
         }
     }
@@ -61,7 +68,8 @@ class PlaybackProgressPublisher(
             val state = title(nextMovieId)
             if (state.revision != nextRevision) return
             publisher.upsert(ContinueWatchingEntry(queued.id, queued.title, api.resolve(queued.posterUrl, session.viewer),
-                queued.resumePositionMs ?: 0, queued.durationMs ?: 0, nextUp = queued.nextUp != null))
+                queued.resumePositionMs ?: 0, queued.durationMs ?: 0, nextUp = queued.nextUp != null,
+                scope = launchKey(session.viewer), showKey = queued.showKey))
             state.revision++
         }
     }

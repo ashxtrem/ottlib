@@ -142,7 +142,7 @@ private fun HomeRows(rows: List<HomeRow>, viewModel: HomeViewModel, onOpenMovie:
                         wide = row.key == HomeViewModel.CONTINUE_KEY,
                         initialId = target.itemId.takeIf { target.rowKey == row.key },
                         items = row.items,
-                        onOpen = { appSequence.select(if (row.key == "continue") emptyList() else row.items.map { item -> item.id }, shelf = row.key.removePrefix("shelf-").toLongOrNull()); onOpenMovie(it.id) },
+                        onOpen = { appSequence.clear(); onOpenMovie(it.id) },
                         onFocused = { item ->
                             val focus = FocusTarget(row.key, item.id, rows.indexOf(row), row.items.indexOf(item))
                             viewModel.lastFocus = focus

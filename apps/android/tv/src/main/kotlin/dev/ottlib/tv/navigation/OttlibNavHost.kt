@@ -2,6 +2,9 @@ package dev.ottlib.tv.navigation
 
 import android.app.Activity
 import android.widget.Toast
+import androidx.lifecycle.viewmodel.compose.viewModel
+import dev.ottlib.core.presentation.catalog.*
+import dev.ottlib.tv.ui.catalog.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -14,6 +17,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import dev.ottlib.core.data.ProfileState
@@ -36,7 +40,7 @@ import dev.ottlib.tv.ui.settings.SettingsScreen
 import kotlinx.coroutines.flow.MutableStateFlow
 
 @Composable
-fun OttlibNavHost(deepLinkMovieId: MutableStateFlow<Long?>) {
+fun OttlibNavHost(deepLinkMovieId: MutableStateFlow<dev.ottlib.tv.LaunchTarget?>) {
     val permissions = appContainer()
     androidx.lifecycle.compose.LifecycleResumeEffect(permissions) {
         permissions.refreshMaintenance()
@@ -55,15 +59,26 @@ fun OttlibNavHost(deepLinkMovieId: MutableStateFlow<Long?>) {
 
     // A movie link (Watch Next row) opens once a server is connected. On a cold start the Connect screen's own
     // "go Home and clear the back stack" runs after connecting, so the link is opened from onConnected instead.
-    val openPendingMovie = {
-        deepLinkMovieId.value?.let { movieId ->
+    val negotiated by container.negotiated.collectAsStateWithLifecycle()
+    val destination by nav.currentBackStackEntryAsState()
+    LaunchedEffect(pendingMovieId, negotiated, destination) {
+        val target = pendingMovieId ?: return@LaunchedEffect
+        val viewer = negotiated ?: return@LaunchedEffect
+        if (destination?.destination?.route in listOf(null, Routes.CONNECT, Routes.PROFILES)) return@LaunchedEffect
+        val scope = container.catalogSession.value?.launchKey
+        if (target.scope != null && target.scope != scope) {
             deepLinkMovieId.value = null
-            nav.navigate(Routes.details(movieId))
+            Toast.makeText(context, "This title belongs to a different server or profile.", Toast.LENGTH_LONG).show()
+            return@LaunchedEffect
         }
-    }
-    LaunchedEffect(pendingMovieId) {
-        val route = nav.currentDestination?.route
-        if (pendingMovieId != null && activeServer != null && route != Routes.CONNECT && route != Routes.PROFILES) openPendingMovie()
+        val movie = try { container.api.movie(target.movieId, viewer) }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { null }
+        deepLinkMovieId.value = null
+        if (viewer == container.api.watchViewer() && movie != null && !movie.missing && scope == container.catalogSession.value?.launchKey) {
+            container.playbackSequence.choose(movie.id, dev.ottlib.core.model.QueueContext("resume"))
+            nav.navigate(Routes.details(movie.id))
+        } else Toast.makeText(context, "This title is no longer available.", Toast.LENGTH_LONG).show()
     }
 
     // The picker opens from Switch profile (pushed, so Back returns) or from a 409 PROFILE_REQUIRED on any request
@@ -79,11 +94,25 @@ fun OttlibNavHost(deepLinkMovieId: MutableStateFlow<Long?>) {
         else nav.navigate(Routes.PROFILES) { popUpTo(nav.graph.id) { inclusive = true } }
     }
 
+    val session by container.catalogSession.collectAsStateWithLifecycle()
+    val grouped = session?.enabled == true
+    val catalogNav = CatalogNavigation(
+        open = { item, row ->
+            val type = if (item.kind == "series") "show" else "title"
+            nav.navigate("browse/$type/${android.net.Uri.encode(item.key)}/${android.net.Uri.encode(row ?: "-")}")
+        },
+        file = { nav.navigate(Routes.details(it)) },
+        play = { id, restart ->
+            nav.navigate(Routes.player(id, restart))
+            nav.currentBackStackEntry?.savedStateHandle?.set("directCardStart", true)
+        },
+        files = { nav.navigate("files") },
+    )
     val openMovie: (Long) -> Unit = { nav.navigate(Routes.details(it)) }
     val navigateTop: (TopDestination) -> Unit = { nav.navigateTop(it) }
 
     dev.ottlib.tv.ui.components.BrowseOptionsProvider(play = { id, fromStart ->
-        container.playbackSequence.select(emptyList(), shelf = null)
+        container.playbackSequence.clear()
         nav.navigate(Routes.player(id, fromStart))
         nav.currentBackStackEntry?.savedStateHandle?.set("directCardStart", true)
     }) {
@@ -96,7 +125,6 @@ fun OttlibNavHost(deepLinkMovieId: MutableStateFlow<Long?>) {
                         nav.navigate(Routes.PROFILES) { popUpTo(nav.graph.id) { inclusive = true } }
                     } else {
                         nav.navigate(Routes.HOME) { popUpTo(nav.graph.id) { inclusive = true } }
-                        openPendingMovie()
                     }
                 },
             )
@@ -108,15 +136,61 @@ fun OttlibNavHost(deepLinkMovieId: MutableStateFlow<Long?>) {
                 // Every screen below the picker belonged to the previous profile: start again from Home.
                 onPicked = {
                     nav.navigate(Routes.HOME) { popUpTo(nav.graph.id) { inclusive = true } }
-                    openPendingMovie()
                 },
                 onCancelled = { if (!nav.popBackStack()) nav.navigate(Routes.HOME) { popUpTo(nav.graph.id) { inclusive = true } } },
                 onExit = { activity?.finish() },
             )
         }
-        composable(Routes.HOME) { HomeScreen(onOpenMovie = openMovie, onNavigate = navigateTop) }
+        composable(Routes.HOME) {
+            val bound = session
+            if (bound?.enabled == true) {
+                val vm = viewModel(key = "home-${bound.scope}") { CatalogViewModel(container, bound, "home") }
+                CatalogScreen(vm, catalogNav, TopDestination.Home, navigateTop)
+            } else HomeScreen(onOpenMovie = openMovie, onNavigate = navigateTop)
+        }
         composable(Routes.LIBRARY) { LibraryScreen(onOpenMovie = openMovie, onNavigate = navigateTop) }
-        composable(Routes.SEARCH) { SearchScreen(onOpenMovie = openMovie, onNavigate = navigateTop) }
+        composable("files") { dev.ottlib.tv.ui.library.LibraryGrid(openMovie, null) { dev.ottlib.tv.ui.components.TopNavigation(TopDestination.Library, navigateTop) } }
+        composable("movie") {
+            val bound = session
+            if (bound?.enabled == true) {
+                val vm = viewModel(key = "movie-${bound.scope}") { CatalogViewModel(container, bound, "movie") }
+                CatalogScreen(vm, catalogNav, TopDestination.Movies, navigateTop)
+            } else LibraryScreen(onOpenMovie = openMovie, onNavigate = navigateTop)
+        }
+        composable("series") {
+            val bound = session
+            if (bound?.enabled == true) {
+                val vm = viewModel(key = "series-${bound.scope}") { CatalogViewModel(container, bound, "series") }
+                CatalogScreen(vm, catalogNav, TopDestination.Series, navigateTop)
+            } else LibraryScreen(onOpenMovie = openMovie, onNavigate = navigateTop)
+        }
+        composable("list") {
+            val bound = session
+            if (bound?.enabled == true) {
+                val vm = viewModel(key = "list-${bound.scope}") { CatalogViewModel(container, bound, "list") }
+                CatalogScreen(vm, catalogNav, TopDestination.MyList, navigateTop)
+            } else LibraryScreen(onOpenMovie = openMovie, onNavigate = navigateTop)
+        }
+        composable("browse/{type}/{key}/{row}") { destination ->
+            val bound = session
+            if (bound?.enabled == true) {
+                val args = destination.arguments!!
+                val key = args.getString("key")!!
+                val vm = viewModel(key = "detail-${bound.scope}-$key") {
+                    CatalogViewModel(container, bound, args.getString("type")!!, key)
+                }
+                TitleScreen(vm, args.getString("row"), catalogNav) { nav.popBackStack() }
+            } else {
+                LaunchedEffect(Unit) { nav.popBackStack() }
+            }
+        }
+        composable(Routes.SEARCH) {
+            val bound = session
+            if (bound?.enabled == true) {
+                val vm = viewModel(key = "search-${bound.scope}") { CatalogViewModel(container, bound, "search") }
+                CatalogScreen(vm, catalogNav, TopDestination.Search, navigateTop)
+            } else SearchScreen(onOpenMovie = openMovie, onNavigate = navigateTop)
+        }
         composable(Routes.SETTINGS) {
             SettingsScreen(
                 onNavigate = navigateTop,
@@ -177,8 +251,13 @@ fun OttlibNavHost(deepLinkMovieId: MutableStateFlow<Long?>) {
                 fromStart = entry.arguments!!.getBoolean("fromStart"),
                 onExit = { nav.popBackStack() },
                     onNext = { id ->
-                        nav.navigate(Routes.details(id)) { popUpTo(origin) { inclusive = true } }
-                        nav.navigate(Routes.player(id, false))
+                        if (origin == Routes.PLAYER) {
+                            nav.navigate(Routes.player(id, false)) { popUpTo(Routes.PLAYER) { inclusive = true } }
+                            nav.currentBackStackEntry?.savedStateHandle?.set("directCardStart", true)
+                        } else {
+                            nav.navigate(Routes.details(id)) { popUpTo(origin) { inclusive = true } }
+                            nav.navigate(Routes.player(id, false))
+                        }
                     },
                     onDetails = { id -> nav.navigate(Routes.details(id)) { popUpTo(origin) { inclusive = true } } },
             )

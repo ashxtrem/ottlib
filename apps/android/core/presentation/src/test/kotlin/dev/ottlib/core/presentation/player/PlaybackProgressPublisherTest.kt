@@ -49,6 +49,20 @@ class PlaybackProgressPublisherTest {
         }
     }
 
+    @Test fun replayDoesNotReplaceTheCurrentPlayer() = runTest {
+        MockWebServer().use { server ->
+            val api = OttlibApi(OkHttpClient()) { server.url("/") }
+            val viewer = checkNotNull(api.watchViewer())
+            val movie = Json { ignoreUnknownKeys = true }.decodeFromString(Movie.serializer(), TestJson.movie(7))
+            val publisher = Publisher()
+            val scoped = PlaybackProgressPublisher(api, publisher)
+            val current = scoped.start(viewer, 7)
+            scoped.progress(scoped.replay(viewer, 7), movie, 1_000_000, PlaybackProgressResult(60_000, false))
+            scoped.progress(current, movie, 1_000_000, PlaybackProgressResult(90_000, false))
+            assertEquals(listOf(60_000L, 90_000L), publisher.upserts.map { it.positionMs })
+        }
+    }
+
     @Test fun newerLocalPlaybackPreventsPublishingAnOlderAcceptedResponseForTheSameMovie() = runTest {
         MockWebServer().use { server ->
             val api = OttlibApi(OkHttpClient()) { server.url("/") }

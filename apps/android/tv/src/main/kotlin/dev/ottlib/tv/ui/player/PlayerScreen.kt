@@ -30,6 +30,22 @@ fun PlayerScreen(movieId: Long, fromStart: Boolean, onExit: () -> Unit, onNext: 
     val viewModel = viewModel(key = "player-$movieId-$fromStart") {
         PlayerViewModel(container.api, container.playerFactory, container.playbackPreferences, container.pictureModes, container.trackChoices, container.progressPublisher, container.appScope, movieId, fromStart, container.playbackSequence, container.autoPlayStreak, container.recovery)
     }
+    val session by container.catalogSession.collectAsStateWithLifecycle()
+    val episodes: (@Composable (() -> Unit) -> Unit)? = viewModel.seriesKey?.let { key ->
+        session?.takeIf { it.enabled }?.let { bound ->
+            val picker: @Composable (() -> Unit) -> Unit = { close ->
+                val series = androidx.lifecycle.viewmodel.compose.viewModel(key = "episodes-$key-${bound.scope}") {
+                    dev.ottlib.core.presentation.catalog.CatalogViewModel(container, bound, "show", key, viewModel.playingSeason)
+                }
+                LaunchedEffect(Unit) { viewModel.pauseForBackground() }
+                dev.ottlib.tv.ui.catalog.EpisodePicker(series, movieId, { id ->
+                    viewModel.releasePlayback()
+                    onNext(id)
+                }, close)
+            }
+            picker
+        }
+    }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val problem by viewModel.problem.collectAsStateWithLifecycle()
     val nextMovie by viewModel.nextMovie.collectAsStateWithLifecycle()
@@ -60,7 +76,7 @@ fun PlayerScreen(movieId: Long, fromStart: Boolean, onExit: () -> Unit, onNext: 
                 androidx.compose.foundation.layout.Column(Modifier.align(androidx.compose.ui.Alignment.Center)) {
                     androidx.tv.material3.Text(current.message, color = Color.White)
                     androidx.tv.material3.Button(onClick = { viewModel.recover(false) }, modifier = Modifier.focusRequester(focus)) { androidx.tv.material3.Text("Retry") }
-                    androidx.tv.material3.Button(onClick = { viewModel.recover(true) }) { androidx.tv.material3.Text("Discard pending save") }
+                    if (current.canDiscard) androidx.tv.material3.Button(onClick = { viewModel.recover(true) }) { androidx.tv.material3.Text("Discard pending save") }
                     androidx.tv.material3.Button(onClick = onExit) { androidx.tv.material3.Text("Back") }
                 }
                 LaunchedEffect(Unit) { focus.requestFocus() }
@@ -72,7 +88,15 @@ fun PlayerScreen(movieId: Long, fromStart: Boolean, onExit: () -> Unit, onNext: 
             is PlayerUiState.Failed -> ErrorMessage(current.message, actionLabel = "Back", onAction = onExit)
             PlayerUiState.Ended -> {
                 LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.cancelAutoPlay() }
+                val hidden by container.hiddenTitles.keys.collectAsStateWithLifecycle(initialValue = null)
+                val related by androidx.compose.runtime.produceState(
+                    emptyList<dev.ottlib.core.model.Recommendation>(), nextMovie, hidden,
+                ) {
+                    val excluded = hidden
+                    value = if (nextMovie == null && excluded != null) viewModel.related(excluded) else emptyList()
+                }
                 PlaybackEnded(
+                    related = related,
                     next = nextMovie,
                     posterUrl = container.api.resolve(nextMovie?.posterUrl),
                     warning = nextWarning,
@@ -80,7 +104,7 @@ fun PlayerScreen(movieId: Long, fromStart: Boolean, onExit: () -> Unit, onNext: 
                     autoPlay = autoPlay,
                     onRetry = viewModel::saveCompletion,
                     onCancelAutoPlay = viewModel::cancelAutoPlay,
-                    onPlay = { id -> viewModel.releasePlayback(); onNext(id) },
+                    onPlay = { id -> if (viewModel.advance(id)) { viewModel.releasePlayback(); onNext(id) } },
                     onDetails = { id -> viewModel.releasePlayback(); onDetails(id) },
                     onClose = { viewModel.releasePlayback(); onExit() },
                 )
@@ -110,9 +134,10 @@ fun PlayerScreen(movieId: Long, fromStart: Boolean, onExit: () -> Unit, onNext: 
                     // Marks the title watched, then plays the next title or leaves the player (a failed save stays here).
                     viewModel.skipCredits { nextId ->
                         viewModel.releasePlayback()
-                        if (nextId != null) onNext(nextId) else onExit()
+                        if (nextId != null) { if (viewModel.advance(nextId)) onNext(nextId) } else onExit()
                     }
                 },
+                episodes = episodes,
                 framePreview = viewModel::framePreviewUrl,
             ) }
         }
@@ -120,7 +145,7 @@ fun PlayerScreen(movieId: Long, fromStart: Boolean, onExit: () -> Unit, onNext: 
 
     // Collected only while the screen is started, so the next title never begins behind another app.
     LaunchedEffect(autoPlay) {
-        (autoPlay as? AutoPlayState.Due)?.let { viewModel.releasePlayback(); onNext(it.movieId) }
+        (autoPlay as? AutoPlayState.Due)?.let { if (viewModel.advance(it.movieId)) { viewModel.releasePlayback(); onNext(it.movieId) } }
     }
 
     problem?.let { shown ->

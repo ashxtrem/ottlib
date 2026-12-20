@@ -93,7 +93,7 @@ fun SearchScreen(onOpenMovie: (Long) -> Unit) {
                 is LoadState.Loaded -> if (current.value.isEmpty() && paging.hiddenOnly) {
                     EmptyMessage(if (paging.busy) "Searching…" else stringResource(dev.ottlib.mobile.R.string.browse_hidden_match))
                 } else if (current.value.isEmpty()) NoMatch(text.trim(), findAvailable, onFind = { container.findLauncher.find(text.trim()) })
-                else PosterGrid(current.value, onNearEnd = viewModel::loadMore, onOpen = { container.playbackSequence.select(current.value.map { item -> item.id }); onOpenMovie(it.id) })
+                else PosterGrid(current.value, onNearEnd = viewModel::loadMore, onOpen = { container.playbackSequence.clear(); onOpenMovie(it.id) })
             }
         }
     }
