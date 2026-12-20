@@ -8,8 +8,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.material3.Button
-import androidx.material3.Text
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
 import androidx.media3.common.Player
 import dev.ottlib.core.model.Marker
 import dev.ottlib.core.presentation.player.skipAt

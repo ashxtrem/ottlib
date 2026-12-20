@@ -9,8 +9,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.layout.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
-import androidx.material3.Button
-import androidx.material3.Text
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
 import dev.ottlib.core.presentation.appContainer
 
 /** Resolve policy before mounting any screen that can expose a previous viewer's data. */

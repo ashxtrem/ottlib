@@ -6,8 +6,8 @@ import dev.ottlib.mobile.R
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.*
-import androidx.material3.Button
-import androidx.material3.Text
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
 import dev.ottlib.core.presentation.*
 import dev.ottlib.core.presentation.catalog.CatalogSession
 import dev.ottlib.core.model.RemoteCommand

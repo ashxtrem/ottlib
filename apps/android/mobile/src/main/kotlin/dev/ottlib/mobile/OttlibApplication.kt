@@ -35,7 +35,7 @@ class OttlibApplication : Application(), AppContainerOwner, SingletonImageLoader
                     .memoryCachePolicy(coil3.request.CachePolicy.DISABLED)
                     .diskCachePolicy(coil3.request.CachePolicy.DISABLED)
                     .build()
-                chain.proceed(request)
+                chain.withRequest(request).proceed()
             })
             add(OkHttpNetworkFetcherFactory(callFactory = { container.imageCalls }))
         }
