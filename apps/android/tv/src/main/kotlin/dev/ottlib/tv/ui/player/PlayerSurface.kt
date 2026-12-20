@@ -73,6 +73,7 @@ fun PlayerSurface(
     subtitles: SubtitleSearchController,
     onFindSubtitles: () -> Unit,
     credits: CreditsController,
+    markers: List<dev.ottlib.core.model.Marker>,
     /** The up-next countdown's message while it runs during playback (it started at the credits). */
     upNext: String?,
     onSkipCredits: () -> Unit,
@@ -92,6 +93,7 @@ fun PlayerSurface(
     val subtitleFocus = remember { FocusRequester() }
     val creditsFocus = remember { FocusRequester() }
     val creditsState by credits.state.collectAsStateWithLifecycle()
+    var markerFocused by remember { mutableStateOf(false) }
     var pillFocused by remember { mutableStateOf(false) }
     val childOpen = panelOpen || subtitlesOpen || creditsOpen
     val anyPanelOpen = childOpen || menu != null
@@ -148,7 +150,7 @@ fun PlayerSurface(
         val view = playerView ?: return@InterceptKeys false
         // An open scrub takes every key (OK must not press a focused credits pill, Back must not leave the player).
         if (seeker.scrubOpen) return@InterceptKeys remoteKeys.handle(event, view, enabled = keysEnabled && !anyPanelOpen)
-        if (pillFocused && !controlsVisible && keysEnabled && !anyPanelOpen) {
+        if ((pillFocused || markerFocused) && !controlsVisible && keysEnabled && !anyPanelOpen) {
             // OK presses the pill; D-pad directions fall through to the player (seek, or show the controls with focus on them).
             if (event.keyCode !in PILL_PASS_THROUGH_KEYS) return@InterceptKeys false
             view.requestFocus()
@@ -240,6 +242,12 @@ fun PlayerSurface(
                 Button(onClick = { playerView?.clearFocus(); creditsOpen = true }, modifier = Modifier.focusRequester(creditsFocus).then(holdControls)) { Text("Credits") }
                 Button(onClick = { playerView?.clearFocus(); onFindSubtitles(); subtitlesOpen = true },
                     modifier = Modifier.focusRequester(subtitleFocus).then(holdControls)) { Text("Find subtitles") }
+            }
+        }
+        if (!controlsVisible && !anyPanelOpen && scrubState == null && keysEnabled && !pillVisible) {
+            MarkerButton(player, markers, Modifier.align(Alignment.BottomEnd).onFocusChanged { markerFocused = it.isFocused }) {
+                markerFocused = false
+                if (!controlsVisible && !anyPanelOpen) playerView?.requestFocus()
             }
         }
         if (pillVisible) {

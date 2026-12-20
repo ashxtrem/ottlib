@@ -45,7 +45,7 @@ import dev.ottlib.tv.ui.components.tryRequestFocus
 @Composable
 fun ConnectScreen(autoConnect: Boolean, onConnected: (ConnectOutcome) -> Unit) {
     val container = appContainer()
-    val viewModel = viewModel { ConnectViewModel(container.connection, container.profileSession, container.discovery, autoConnect) }
+    val viewModel = viewModel { ConnectViewModel(container.connection, container.profileSession, container.discovery, autoConnect, container) }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val servers by viewModel.servers.collectAsStateWithLifecycle()
 
@@ -105,7 +105,10 @@ fun ConnectScreen(autoConnect: Boolean, onConnected: (ConnectOutcome) -> Unit) {
             }
         }
         state.connecting?.let { Text("Connecting to $it…", style = MaterialTheme.typography.bodyLarge, color = OttlibColors.Accent) }
-        state.error?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = OttlibColors.Error) }
+        if (state.wakeHost != null && state.connecting == null) Button(onClick = viewModel::wake) {
+                Text(if (state.waking) androidx.compose.ui.res.stringResource(dev.ottlib.tv.R.string.household_cancel_wake) else "Wake ${state.wakeHost}")
+            }
+            state.error?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = OttlibColors.Error) }
     }
 
     LaunchedEffect(servers.isEmpty()) { firstFocus.tryRequestFocus() }

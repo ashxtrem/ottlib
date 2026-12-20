@@ -11,6 +11,7 @@ import dev.ottlib.core.presentation.ContinueWatchingPublisher
 class PlaybackProgressPublisher(
     private val api: OttlibApi,
     private val publisher: ContinueWatchingPublisher,
+    private val permitted: (WatchViewer) -> Boolean = { true },
     private val launchKey: (WatchViewer) -> String? = { null },
 ) {
     internal class Session(val viewer: WatchViewer, val movieId: Long)
@@ -41,7 +42,7 @@ class PlaybackProgressPublisher(
     }
 
     private fun isCurrent(session: Session): Boolean =
-        titles[session.movieId]?.session === session && session.viewer == api.watchViewer()
+        titles[session.movieId]?.session === session && session.viewer == api.watchViewer() && permitted(session.viewer)
 
     internal fun progress(session: Session, movie: Movie, durationMs: Long, result: PlaybackProgressResult) {
         synchronized(lock) {
@@ -63,13 +64,16 @@ class PlaybackProgressPublisher(
         }
         if (nextMovieId == null) return
         val queued = api.continueWatching(viewer = session.viewer).find { it.id == nextMovieId } ?: return
+        val episode = if (queued.showKey != null && launchKey(session.viewer) != null) {
+            runCatching { api.movie(nextMovieId, session.viewer) }.getOrNull() ?: return
+        } else null
         synchronized(lock) {
             if (!isCurrent(session)) return
             val state = title(nextMovieId)
             if (state.revision != nextRevision) return
             publisher.upsert(ContinueWatchingEntry(queued.id, queued.title, api.resolve(queued.posterUrl, session.viewer),
                 queued.resumePositionMs ?: 0, queued.durationMs ?: 0, nextUp = queued.nextUp != null,
-                scope = launchKey(session.viewer), showKey = queued.showKey))
+                scope = launchKey(session.viewer), showKey = queued.showKey, season = episode?.season, episode = episode?.episode))
             state.revision++
         }
     }

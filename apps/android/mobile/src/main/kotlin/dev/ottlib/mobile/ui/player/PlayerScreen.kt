@@ -28,14 +28,14 @@ import dev.ottlib.mobile.ui.components.LoadingMessage
 fun PlayerScreen(movieId: Long, fromStart: Boolean, onExit: () -> Unit, onNext: (Long) -> Unit, onDetails: (Long) -> Unit) {
     val container = appContainer()
     val viewModel = viewModel(key = "player-$movieId-$fromStart") {
-        PlayerViewModel(container.api, container.playerFactory, container.playbackPreferences, container.pictureModes, container.trackChoices, container.progressPublisher, container.appScope, movieId, fromStart, container.playbackSequence, container.autoPlayStreak, container.recovery)
+        PlayerViewModel(container.api, container.playerFactory(container.api.watchViewer()), container.playbackPreferences, container.pictureModes, container.trackChoices, container.progressPublisher, container.appScope, movieId, fromStart, container.playbackSequence, container.autoPlayStreak, container.recovery, container.catalogSession.value, container.hiddenTitles)
     }
     val session by container.catalogSession.collectAsStateWithLifecycle()
     val episodes: (@Composable (() -> Unit) -> Unit)? = viewModel.seriesKey?.let { key ->
         session?.takeIf { it.enabled }?.let { bound ->
             val picker: @Composable (() -> Unit) -> Unit = { close ->
                 val series = androidx.lifecycle.viewmodel.compose.viewModel(key = "episodes-$key-${bound.scope}") {
-                    dev.ottlib.core.presentation.catalog.CatalogViewModel(container, bound, "show", key, viewModel.playingSeason)
+                    dev.ottlib.core.presentation.catalog.CatalogViewModel(container, bound, "show", key, viewModel.playingSeason, viewModel.seasonId, viewModel.playingEpisode)
                 }
                 LaunchedEffect(Unit) { viewModel.pauseForBackground() }
                 dev.ottlib.mobile.ui.catalog.EpisodePicker(series, movieId, { id ->
@@ -64,9 +64,9 @@ fun PlayerScreen(movieId: Long, fromStart: Boolean, onExit: () -> Unit, onNext: 
     LaunchedEffect(notice) { notice?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() } }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (state is PlayerUiState.Ready) container.recovery.retry() }
     val openExternally = {
-        val url = viewModel.streamUrl
+        val url = viewModel.streamUrl.takeUnless { session?.protectedMedia == true }
         if (url != null && openInExternalPlayer(context, url, viewModel.title)) onExit()
-        else Toast.makeText(context, "No other video player is installed", Toast.LENGTH_LONG).show()
+        else Toast.makeText(context, if (session?.protectedMedia == true) "Protected media requires the built-in player" else "No other video player is installed", Toast.LENGTH_LONG).show()
     }
 
     FullscreenEffect(inPictureInPicture)
@@ -145,6 +145,11 @@ fun PlayerScreen(movieId: Long, fromStart: Boolean, onExit: () -> Unit, onNext: 
                     startCover = cover,
                 )
             }
+        }
+        val ready = state as? PlayerUiState.Ready
+        if (ready != null && problem == null && !inPictureInPicture) {
+            MarkerButton(ready.player, viewModel.markers.collectAsStateWithLifecycle().value,
+                Modifier.align(androidx.compose.ui.Alignment.BottomEnd))
         }
     }
 

@@ -81,7 +81,7 @@ fun CatalogScreen(vm: CatalogViewModel, nav: CatalogNavigation, tab: TopDestinat
                 }
             }
             items(vm.retryActions()) { ActionButton(it) }
-            if (home) item { OutlinedButton(onClick = nav.files) { Text(stringResource(R.string.catalog_files)) } }
+            if (home) if (!vm.session.restricted) item { OutlinedButton(onClick = nav.files) { Text(stringResource(R.string.catalog_files)) } }
             if (!home && !search && vm.screen != "list" && vm.options.sort == "title") {
                 item { OutlinedButton(onClick = {
                     menu = "Jump to" to (listOf("All") + ('A'..'Z').map(Char::toString)).map { letter ->
@@ -164,7 +164,7 @@ private fun Hero(item: BrowseItem?) {
     LaunchedEffect(cinematic, item?.key, item?.artwork) {
         if (!cinematic) return@LaunchedEffect
         delay(250)
-        art = item?.artwork?.get("backdrop960") ?: item?.backdropUrl
+        art = item?.wideArt()
     }
     Row(Modifier.fillMaxWidth().height(113.dp).padding(horizontal = ScreenPadding)) {
         Column(Modifier.weight(1f)) {

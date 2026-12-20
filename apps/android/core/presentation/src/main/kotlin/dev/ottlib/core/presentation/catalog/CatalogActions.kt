@@ -35,7 +35,7 @@ fun CatalogViewModel.actions(
         add(CatalogAction(if (item.watched) "Mark unwatched" else "Mark watched", active) { watched(id, !item.watched) })
     }
     val file = id ?: title?.versions?.firstOrNull()?.movieId
-    if (file != null) {
+    if (file != null && !session.restricted) {
         add(CatalogAction("File details & more", active) {
             prepare(file, source, item, false)
             nav.file(file)
@@ -88,7 +88,7 @@ fun CatalogViewModel.discoveryActions(nav: CatalogNavigation): List<CatalogActio
     tri("HDR", rules.hdr) { rules.copy(hdr = it) }
     for (quality in listOf("4K", "1080p", "720p")) rule(quality, rules.copy(quality = quality))
     rule("Unmatched files", rules.copy(kind = "unresolved"))
-    add(CatalogAction("All files", live, nav.files))
+    if (!session.restricted) add(CatalogAction("All files", live, nav.files))
     for (filter in filters) {
         option("Apply · ${filter.name}", options.copy(rules = filter.rules, filterId = filter.id))
         add(CatalogAction("Delete filter · ${filter.name}", live) { remove(filter.id) })

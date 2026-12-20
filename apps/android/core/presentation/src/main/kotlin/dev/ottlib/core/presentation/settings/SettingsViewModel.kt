@@ -22,6 +22,7 @@ class SettingsViewModel(
     private val preferences: PlaybackPreferences,
     private val api: OttlibApi,
     deviceIdentity: DeviceIdentity,
+    restricted: Boolean = false,
 ) : ViewModel() {
     val server: StateFlow<ServerInfo?> = connection.serverInfo
     val serverUrl: String? get() = connection.activeServer.value?.toString()
@@ -38,8 +39,8 @@ class SettingsViewModel(
 
     init {
         viewModelScope.launch { device.value = deviceIdentity.deviceId() }
-        viewModelScope.launch { runCatching { api.autoSkipDefaults() }.onSuccess { skipDefaults.value = it } }
-        viewModelScope.launch {
+        if (!restricted) viewModelScope.launch { runCatching { api.autoSkipDefaults() }.onSuccess { skipDefaults.value = it } }
+        if (!restricted) viewModelScope.launch {
             runCatching { api.filterOptions().audioLanguages }.onSuccess { library -> languages.value = (library + commonLanguages).distinct() }
         }
     }

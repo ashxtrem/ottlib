@@ -49,8 +49,9 @@ private enum class SettingsDialog { Audio, Subtitles, SkipBack, SkipForward, Pic
 @Composable
 fun SettingsScreen(onOpenHidden: () -> Unit, onChangeServer: () -> Unit, onSwitchProfile: () -> Unit, onManageProfiles: () -> Unit) {
     val container = appContainer()
+    val session by container.catalogSession.collectAsStateWithLifecycle()
     val profile by container.profileSession.state.collectAsStateWithLifecycle()
-    val viewModel = viewModel { SettingsViewModel(container.connection, container.playbackPreferences, container.api, container.deviceIdentity) }
+    val viewModel = viewModel { SettingsViewModel(container.connection, container.playbackPreferences, container.api, container.deviceIdentity, session?.restricted == true) }
     val pending by container.recovery.pending.collectAsStateWithLifecycle()
     val diskError by container.recovery.storageError.collectAsStateWithLifecycle()
     val server by viewModel.server.collectAsStateWithLifecycle()
@@ -76,10 +77,13 @@ fun SettingsScreen(onOpenHidden: () -> Unit, onChangeServer: () -> Unit, onSwitc
                     if (profile is ProfileState.Selected && profile.canSwitchProfile) {
                         Setting("Switch profile", "Watching as ${current.name}", trailing = "Switch", onClick = onSwitchProfile)
                     }
-                    Setting("Manage profiles", "Names, colours and PINs", trailing = "Manage", onClick = onManageProfiles)
+                    if (session?.restricted != true) Setting("Manage profiles", "Names, colours and PINs", trailing = "Manage", onClick = onManageProfiles)
                 }
 
-                SectionTitle("Playback")
+                session?.let { bound ->
+                androidx.compose.runtime.key(bound.viewer, bound.scope) { HouseholdSection(bound) }
+            }
+            SectionTitle("Playback")
                 Setting("Automatic recovery", "Try server conversion once after a decoder failure", trailing = if (playback.autoRecover) "On" else "Off") {
                     viewModel.autoRecover(!playback.autoRecover)
                 }
@@ -122,7 +126,7 @@ fun SettingsScreen(onOpenHidden: () -> Unit, onChangeServer: () -> Unit, onSwitc
                 )
 
                 SectionTitle("Library")
-                Setting("Hidden titles", if (hiddenCount == 0) "Nothing hidden on this device" else "$hiddenCount hidden on this device only", trailing = "Manage", onClick = onOpenHidden)
+                if (session?.restricted != true) Setting("Hidden titles", if (hiddenCount == 0) "Nothing hidden on this device" else "$hiddenCount hidden on this device only", trailing = "Manage", onClick = onOpenHidden)
 
                 SectionTitle("App updates")
                 if (!container.canMaintain.collectAsStateWithLifecycle().value) {

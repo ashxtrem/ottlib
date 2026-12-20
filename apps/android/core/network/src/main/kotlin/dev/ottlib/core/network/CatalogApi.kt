@@ -16,7 +16,7 @@ class CatalogApi internal constructor(
     private val changed: () -> Unit,
 ) {
     private val profile = "profiles/current"
-    private suspend fun call(
+    internal suspend fun call(
         viewer: WatchViewer, path: String, query: Map<String, String?> = emptyMap(),
         method: String = "GET", body: String? = null,
     ): String {
@@ -26,13 +26,17 @@ class CatalogApi internal constructor(
             query.forEach { (name, value) -> if (value != null) addQueryParameter(name, value) }
         }.build()
         val payload = body?.toRequestBody("application/json".toMediaType())
-            ?: if (method == "PUT") ByteArray(0).toRequestBody() else null
+            ?: if (method == "PUT" || method == "POST") ByteArray(0).toRequestBody() else null
         val request = Request.Builder().url(url).tag(WatchViewer::class.java, viewer).method(method, payload).build()
         val text = client.newCall(request).awaitBody()
         check(viewer == current())
-        if (method != "GET") changed()
+        if (method != "GET" && (path.startsWith("$profile/") || path.startsWith("seasons/"))) changed()
         return text
     }
+
+    val household = HouseholdApi(this)
+    suspend fun file(viewer: WatchViewer, id: Long): CatalogFile =
+        OttlibJson.decodeFromString(call(viewer, "catalog/file/$id"))
 
     suspend fun capabilities(viewer: WatchViewer): Capabilities = OttlibJson.decodeFromString(call(viewer, "capabilities"))
     suspend fun home(viewer: WatchViewer): HomeFeed = OttlibJson.decodeFromString(call(viewer, "home"))

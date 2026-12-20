@@ -54,7 +54,7 @@ fun TitleScreen(vm: CatalogViewModel, source: String?, nav: CatalogNavigation, b
                         if (item.directors.isNotEmpty()) Text(item.directors.joinToString(prefix = "Directed by "), maxLines = 2)
                     }
                     val art = if (compact) item.artwork["poster240"] ?: item.posterUrl
-                        else item.artwork["backdrop960"] ?: item.backdropUrl ?: item.posterUrl
+                        else item.wideArt() ?: item.posterUrl
                     if (art != null) AsyncImage(appContainer().api.resolve(art), null, Modifier.width(if (compact) 88.dp else 218.dp)
                         .height(132.dp), contentScale = ContentScale.Fit)
                 }

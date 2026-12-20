@@ -30,6 +30,20 @@ class PlaybackProgressPublisherTest {
         override fun clear() = Unit
     }
 
+    @Test fun policyCanForbidLauncherWritesAndQueueReads() = runTest {
+        MockWebServer().use { server ->
+            val api = OttlibApi(OkHttpClient()) { server.url("/") }
+            val publisher = Publisher()
+            val blocked = PlaybackProgressPublisher(api, publisher, permitted = { false })
+            val session = blocked.start(checkNotNull(api.watchViewer()), 7)
+            val movie = Json { ignoreUnknownKeys = true }.decodeFromString(Movie.serializer(), TestJson.movie(7))
+            blocked.progress(session, movie, 1000, PlaybackProgressResult(100L, true))
+            blocked.completion(session, 8)
+            assertTrue(publisher.upserts.isEmpty())
+            assertEquals(0, server.requestCount)
+        }
+    }
+
     @Test fun lateProgressAndCompletionAreIgnoredForTheSameMovieAfterASwitch() = runTest {
         MockWebServer().use { server ->
             var token = "original"
