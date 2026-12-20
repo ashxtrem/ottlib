@@ -203,7 +203,11 @@ export function buildApp(db: Database.Database, appDataPath: string, port: numbe
   registerHousehold(app,policy,playHistory,new RemoteRelay(policy,profileSessionRecords),new MediaMarkers(movies),
     new MarkerTrial(movies,locate,()=>hlsSessions.sessionCount()>0),overrides.localMaintenanceOnly ?? false);
   const catalog = new CatalogService(catalogFiles, new InstallationRepository(db), projection, preferences,
-    new ProfileListRepository(db), new SavedFilterRepository(db), new CatalogFeed(shelfRecords, shelfMovies), progress, catalogEnabled, editions, policy.allowed, policy.features);
+    new ProfileListRepository(db), new SavedFilterRepository(db), new CatalogFeed(shelfRecords, shelfMovies), progress, catalogEnabled, editions, policy.allowed,profileId=>{
+      const info=policy.features(profileId);
+      if (pins.enabled()) info.features.accessPin=1;
+      return info;
+    });
   registerCatalogRoutes(app, catalog, new CatalogArtwork(catalogFiles, appDataPath, locate, () => hlsSessions.sessionCount() > 0),
     overrides.localMaintenanceOnly ?? false, new CatalogIdentity(catalog, profileRecords, catalogFiles,
       new CatalogTitleRepository(db), new IdentityChangeRepository(db),new ProfileListRepository(db),new DisplacedViewerStateRepository(db)), catalogEnabled);

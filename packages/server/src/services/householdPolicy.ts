@@ -33,11 +33,12 @@ export class HouseholdPolicy {
   get epoch() { return this.revision; }
   restricted = (profile:number)=>this.policies.has(profile);
   features = (profile:number)=>{
+    const epoch=this.refresh();
     const features:Record<string,number>={};
     for (const [key,value] of Object.entries(this.flags)) if (value) features[key]=1;
     if (this.active) features.protectedMedia=1;
     if (this.restricted(profile)) features.restricted=1;
-    return {epoch:this.revision,features};
+    return {epoch,features};
   };
 
   allowed = (profile:number,movie:number)=>{

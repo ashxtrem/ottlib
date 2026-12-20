@@ -49,6 +49,13 @@ export const remoteCommandSchema = z.union([
   z.object({action:z.literal('text'),text:z.string().max(128).regex(/^[^\p{C}]*$/u)}).strict(),
   z.object({action:z.literal('choose'),movieId:id}).strict()
 ]);
+export const remoteCommandRequestSchema = z.union([
+  remoteCommandSchema.options[0].extend({commandId:z.string().uuid()}),
+  remoteCommandSchema.options[1].extend({commandId:z.string().uuid()}),
+  remoteCommandSchema.options[2].extend({commandId:z.string().uuid()}),
+  remoteCommandSchema.options[3].extend({commandId:z.string().uuid()})
+]);
+export type RemoteCommandRequest=z.infer<typeof remoteCommandRequestSchema>;
 export const remoteCommandsSchema = z.object({commands:z.array(remoteCommandSchema)});
 export type RemoteCommand = z.infer<typeof remoteCommandSchema>;
 export type RemoteDevice = z.infer<typeof remoteDeviceSchema>;

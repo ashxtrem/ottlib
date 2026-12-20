@@ -27,15 +27,15 @@ export class PlaybackHistoryRepository {
 
   clear(profile:number) {
     this.db.transaction(()=>{
-      // Retain the cumulative time watermark, so a duplicate heartbeat cannot restore cleared minutes.
-      this.db.prepare(`UPDATE playback_generations SET cleared_ms=cleared_ms+coalesce((
-        SELECT viewed_ms FROM playback_history h WHERE h.generation=playback_generations.generation),0)
-        WHERE profile_id=?`).run(profile);
+      // A late heartbeat, save or completion may still update progress but cannot reopen cleared history.
+      this.db.prepare('UPDATE playback_generations SET history_cleared=1 WHERE profile_id=?').run(profile);
       this.db.prepare('DELETE FROM playback_history WHERE profile_id=?').run(profile);
     })();
   }
 
   generation(input:StartPlayback, generation:string) {
+    if (this.db.prepare(`SELECT 1 FROM playback_generations WHERE profile_id=? AND movie_id=?
+      AND generation=? AND history_cleared=1`).get(input.profileId,input.movieId,generation)) return;
     const existing=this.db.prepare('SELECT id FROM playback_history WHERE generation=? AND displaced_origin IS NULL').pluck().get(generation);
     if (existing) return Number(existing);
     const id=this.start(input);
@@ -44,14 +44,15 @@ export class PlaybackHistoryRepository {
   }
 
   activity(profile:number,movie:number,generation:string,playedMs:number,deviceId:string|null) {
-    const active=this.db.prepare(`SELECT activated_ms,cleared_ms FROM playback_generations
-      WHERE profile_id=? AND movie_id=? AND generation=?`).get(profile,movie,generation) as
-      {activated_ms:number|null;cleared_ms:number}|undefined;
+    const active=this.db.prepare(`SELECT activated_ms FROM playback_generations
+      WHERE profile_id=? AND movie_id=? AND generation=? AND completed=0 AND history_cleared=0`).get(profile,movie,generation) as
+      {activated_ms:number|null}|undefined;
     if (!active?.activated_ms) return false;
     if (playedMs>Date.now()-active.activated_ms+1000) return false;
-    if (playedMs<=active.cleared_ms) return true;
+    if (playedMs===0) return true;
     const id=this.generation({profileId:profile,movieId:movie,deviceId,startPositionMs:0,method:'android_app'},generation);
-    this.db.prepare('UPDATE playback_history SET viewed_ms=max(viewed_ms,?) WHERE id=?').run(playedMs-active.cleared_ms,id);
+    if (!id) return false;
+    this.db.prepare('UPDATE playback_history SET viewed_ms=max(viewed_ms,?) WHERE id=?').run(playedMs,id);
     return true;
   }
 

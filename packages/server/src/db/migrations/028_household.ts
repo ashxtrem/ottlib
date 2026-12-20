@@ -12,7 +12,7 @@ export function ensureHousehold(db: Database.Database) {
     add('playback_history','generation','TEXT');
     add('playback_history','viewed_ms','INTEGER NOT NULL DEFAULT 0');
     add('playback_generations','activated_ms','INTEGER');
-    add('playback_generations','cleared_ms','INTEGER NOT NULL DEFAULT 0');
+    add('playback_generations','history_cleared','INTEGER NOT NULL DEFAULT 0');
     add('installation_state','policy_epoch','INTEGER NOT NULL DEFAULT 1');
     db.exec(`
       CREATE TABLE IF NOT EXISTS profile_policy (
@@ -46,6 +46,8 @@ export function ensureHousehold(db: Database.Database) {
       WHEN old.minimum_age IS NOT new.minimum_age
       BEGIN UPDATE installation_state SET policy_epoch=policy_epoch+1; END;
       ${['INSERT','UPDATE','DELETE'].map(event=>`
+        CREATE TRIGGER IF NOT EXISTS access_epoch_${event} AFTER ${event} ON access_pin
+        BEGIN UPDATE installation_state SET policy_epoch=policy_epoch+1; END;
         CREATE TRIGGER IF NOT EXISTS policy_${event} AFTER ${event} ON profile_policy
         BEGIN UPDATE installation_state SET policy_epoch=policy_epoch+1; END;
       `).join('')}

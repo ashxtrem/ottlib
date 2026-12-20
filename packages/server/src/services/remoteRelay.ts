@@ -1,11 +1,11 @@
 import { randomBytes,randomUUID } from 'node:crypto';
-import type { Invitation,RemoteDevice,RemoteCommand } from '@ottlib/shared/household';
+import type { Invitation,RemoteDevice,RemoteCommand,RemoteCommandRequest } from '@ottlib/shared/household';
 import { sessionTokenHash,type ProfileSessionRepository } from '../repositories/profileSessionRepository.js';
 import type { HouseholdPolicy } from './householdPolicy.js';
 import { ProfileError } from './profileError.js';
 
 type InvitationRecord={tv:string;name:string;expires:number;epoch:number};
-type Grant={tv:string;phone:string;epoch:number;device:RemoteDevice;pending:{command:RemoteCommand;expires:number}[]};
+type Grant={tv:string;phone:string;epoch:number;device:RemoteDevice;seen:Set<string>;recent:number[];pending:{command:RemoteCommand;expires:number}[]};
 const refused=()=>new ProfileError(403,'Invitation or session is unavailable.');
 
 // Intentionally process-local. Restart, policy revision and sign-out all discard unconsumed commands.
@@ -19,7 +19,7 @@ export class RemoteRelay {
     const hash=sessionTokenHash(token);
     const profile=this.sessions.find(hash)?.profileId;
     if (!profile) throw refused();
-    const epoch=this.policy.epoch;
+    const epoch=this.policy.refresh();
     for (const [code,i] of this.invites)
       if (i.expires<=this.now() || i.epoch!==epoch || !this.sessions.find(i.tv)) this.invites.delete(code);
     for (const [id,g] of this.grants)
@@ -46,7 +46,7 @@ export class RemoteRelay {
     for (const [id,g] of this.grants) if (g.tv===i.tv && g.phone===hash) this.grants.delete(id);
     if (this.grants.size>=64) throw new ProfileError(429,'Too many active remotes.');
     const device={id:randomUUID(),tvName,deviceName,expiresAtMs:this.now()+3600000};
-    this.grants.set(device.id,{tv:i.tv,phone:hash,epoch,device,pending:[]});
+    this.grants.set(device.id,{tv:i.tv,phone:hash,epoch,device,seen:new Set(),recent:[],pending:[]});
     return device;
   }
 
@@ -60,12 +60,20 @@ export class RemoteRelay {
     this.grants.delete(id);
   }
 
-  send(token:string,id:string,command:RemoteCommand) {
+  send(token:string,id:string,request:RemoteCommandRequest) {
+    const {commandId,...command}=request;
     const {hash,profile}=this.actor(token);
     const g=this.grants.get(id);
     if (!g || g.phone!==hash || (command.action==='choose' && !this.policy.playable(profile,command.movieId))) throw refused();
+    const key=commandId.toLowerCase();
+    if (g.seen.has(key)) throw new ProfileError(409,'Command already accepted.');
+    const now=this.now();
+    g.recent=g.recent.filter(time=>time>now-1000);
+    if (g.recent.length>=10 || g.seen.size>=4096) throw new ProfileError(429,'Remote command limit reached.');
     g.pending=g.pending.filter(item=>item.expires>this.now());
     if (g.pending.length>=16) throw new ProfileError(429,'TV is not responding.');
+    g.seen.add(key);
+    g.recent.push(now);
     g.pending.push({command,expires:this.now()+5000});
   }
 

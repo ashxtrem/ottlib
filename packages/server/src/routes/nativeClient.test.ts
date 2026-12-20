@@ -104,7 +104,7 @@ describe('native client endpoints', () => {
       const grant=await call('POST','pairings/confirm',phone,{...invitation,deviceName:'Phone'});
       await snapshot('remote-devices',household.remoteDevicesSchema.parse(await call('GET','remote-sessions',tv)),media);
       const sent=await app.inject({method:'POST',url:'/api/remote-sessions/'+grant.id+'/commands',
-        headers:{[PROFILE_SESSION_HEADER]:phone},payload:{action:'pause'}});
+        headers:{[PROFILE_SESSION_HEADER]:phone},payload:{action:'pause',commandId:'f4531855-5e2f-4272-92e9-45a3160c0425'}});
       expect(sent.statusCode).toBe(204);
       await snapshot('remote-commands',household.remoteCommandsSchema.parse(await call('GET','remote-sessions/commands',tv)),media);
       await call('PUT','profiles/1/pin',tv,{pin:'1245'});

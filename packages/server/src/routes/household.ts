@@ -1,7 +1,7 @@
 import type { FastifyInstance,FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { activitySchema, classificationSchema, confirmInvitationSchema, historyQuerySchema, invitationInputSchema,
-  markerInputSchema, policySchema, remoteCommandSchema } from '@ottlib/shared/household';
+  markerInputSchema, policySchema, remoteCommandRequestSchema } from '@ottlib/shared/household';
 import type { HouseholdPolicy } from '../services/householdPolicy.js';
 import type { RemoteRelay } from '../services/remoteRelay.js';
 import type { MarkerTrial } from '../services/credits/markerTrial.js';
@@ -71,7 +71,7 @@ export function registerHousehold(app:FastifyInstance,policy:HouseholdPolicy,his
         return reply.code(204).send();
       });
       api.post('/api/remote-sessions/:id/commands',async(r,reply)=>{
-        relay.send(token(r),device(r),remoteCommandSchema.parse(r.body));
+        relay.send(token(r),device(r),remoteCommandRequestSchema.parse(r.body));
         return reply.code(204).send();
       });
       api.get('/api/remote-sessions/commands',async r=>relay.receive(token(r)));

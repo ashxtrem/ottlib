@@ -1,9 +1,18 @@
+import type { Credits } from '@ottlib/shared';
 import { markerInputSchema,type MarkerInput,type Marker } from '@ottlib/shared/household';
 import type { MovieRepository } from '../repositories/movieRepository.js';
 import { ProfileError } from './profileError.js';
 
 export class MediaMarkers {
   constructor(private readonly movies:MovieRepository) {}
+
+  canSkipToEnd(id:number,legacy:Credits|null) {
+    if (!legacy || legacy.source==='series') return false;
+    const file=this.movies.markerData(id);
+    if (!file?.duration || file.ranges || !file.chapters) return false;
+    const credits=this.ranges(id).markers.find(m=>m.kind==='credits');
+    return credits?.startMs===legacy.startMs && credits.endMs===file.duration;
+  }
 
   ranges(id:number,input?:MarkerInput):{markers:Marker[]} {
     const file=this.movies.markerData(id);

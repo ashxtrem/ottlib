@@ -47,7 +47,7 @@ const viewerWrites = new Set([
 export const maintenanceDenied = { error: 'Library maintenance is only available on the server machine. Open OttLib at localhost.' };
 
 export function canMaintain(request: FastifyRequest, localOnly: boolean): boolean {
-  return !localOnly || isTrustedLoopback(request);
+  return !request.restricted && (!localOnly || isTrustedLoopback(request));
 }
 
 /** Shared mutations require a direct local connection when enabled, regardless of profile. */

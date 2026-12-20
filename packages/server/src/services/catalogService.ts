@@ -19,7 +19,7 @@ export class CatalogError extends Error {
 const digest = (value:unknown)=>createHash('sha256').update(JSON.stringify(value)).digest('base64url');
 const conflict = ()=>new CatalogError(409,'REVISION_CONFLICT');
 const missing = ()=>new CatalogError(404,'UNAVAILABLE_TITLE');
-export const catalogFeatures = {catalog:1,queue:1,home:1,search:1,list:1,preferences:1,filters:1,artwork:1};
+export const catalogFeatures = {fileLookup:1,catalog:1,queue:1,home:1,search:1,list:1,preferences:1,filters:1,artwork:1};
 
 export class CatalogService {
   private cached=new Map<string,{revision:number; personal:number;groups:Group[]}>();
@@ -149,7 +149,10 @@ export class CatalogService {
   resolveFile(scope:CatalogScope,id:number) {
     for (const group of this.groups(scope)) {
       const file=group.files.find(f=>f.id===id);
-      if (file) return {titleId:file.titleId,seasonId:file.season===null ? null : seasonKey(file)};
+      if (file) {
+        const peers=this.files.peers(id).filter(peer=>this.allowed(scope.profileId,peer));
+        return {titleId:file.titleId,seasonId:file.season===null ? null : seasonKey(file),peerMovieIds:[id,...peers]};
+      }
     }
     throw missing();
   }

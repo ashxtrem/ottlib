@@ -1,3 +1,4 @@
+import { MediaMarkers } from './mediaMarkers.js';
 import { stat } from 'node:fs/promises';
 import { extname } from 'node:path';
 import type { PictureArea, PlaybackRequest, PlaybackSource } from '@ottlib/shared';
@@ -58,13 +59,16 @@ export class PlaybackService {
     const extracted = !plan ? [] : (this.embedded?.textTracks(id) ?? []).map((track) => ({
       url: `/api/movies/${id}/subtitles/embedded/${track.order}.vtt${query}`, language: track.language, codec: 'WEBVTT', title: track.title, isForced: track.isForced, isHearingImpaired: track.isHearingImpaired
     }));
-    const corrected=this.manualMarkers && !!this.movies.markerData(id)?.ranges;
+    // The legacy credits contract has no end time. In manual mode it cannot express
+    // bounded chapters or distinguish an ambiguous chapter from a learned estimate.
+    const legacyCredits=this.creditsResolver?.credits(id) ?? null;
+    const suppressLegacy=this.manualMarkers && !new MediaMarkers(this.movies).canSkipToEnd(id,legacyCredits);
     const direct: PlaybackSource = {
       kind: 'direct', streamUrl: `/api/stream/${id}${query}`, mimeType: mimeTypes[extname(file.filename).slice(1).toLowerCase()] ?? 'application/octet-stream',
       durationMs: movie?.mediaInfo?.durationMs ?? null, resumePositionMs: movie?.resumePositionMs ?? null, subtitles: [...subtitles, ...extracted, ...downloaded.map(record => this.subtitleLibrary!.source(record))],
       pictureArea: plan?.burnSubtitleOrder != null ? null : this.pictureFractions(id, movie?.mediaInfo?.width, movie?.mediaInfo?.height),
-      credits: corrected ? null : this.creditsResolver?.credits(id) ?? null,
-      autoSkipCredits: corrected ? false : this.creditsResolver?.autoSkip(id, profileId) ?? false,
+      credits: suppressLegacy ? null : legacyCredits,
+      autoSkipCredits: suppressLegacy ? false : this.creditsResolver?.autoSkip(id, profileId) ?? false,
       // Always with a query string (the stream key, or a bare '?'), so the client only appends `&t=<ms>`.
       framePreviewUrl: `/api/movies/${id}/frame${query || '?'}`
     };

@@ -61,6 +61,7 @@ export class PlaybackHistoryService {
     if (this.trackGeneration && generation) {
       const id=this.history.generation({profileId:viewer.profileId,movieId,deviceId:viewer.deviceId,
         method:'android_app',startPositionMs:saved.resumedFromMs},generation);
+      if (id===undefined) return;
       this.history.finish(id,{endPositionMs:saved.positionMs ?? saved.resumedFromMs,endedAt:now.toISOString(),completed:saved.completed});
       return;
     }

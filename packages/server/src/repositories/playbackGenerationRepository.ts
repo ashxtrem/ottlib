@@ -22,7 +22,7 @@ export class PlaybackGenerationRepository {
 
   public start(movieId: number, profileId: number, generation: string, context?: QueueContext): void {
     this.db.prepare(`INSERT INTO playback_generations (movie_id, profile_id, generation, queue_context, activated_ms) VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT(movie_id, profile_id) DO UPDATE SET generation = excluded.generation, activated_ms=excluded.activated_ms, cleared_ms=0, queue_context=excluded.queue_context, sequence = 0, completed = 0, watched_recorded = 0`)
+      ON CONFLICT(movie_id, profile_id) DO UPDATE SET generation = excluded.generation, activated_ms=excluded.activated_ms, history_cleared=0, queue_context=excluded.queue_context, sequence = 0, completed = 0, watched_recorded = 0`)
       .run(movieId, profileId, generation, context ? JSON.stringify(context) : null, Date.now());
   }
 

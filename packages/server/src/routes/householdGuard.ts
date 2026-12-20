@@ -9,7 +9,7 @@ import { embeddedSubtitleRoute } from './embeddedSubtitles.js';
 import { frameRoute } from './frames.js';
 
 const publicPaths=new Set(['/api/server-info','/api/auth/status','/api/auth/login','/api/auth/logout',
-  '/api/profiles/:id/select','/api/profiles/deselect','/api/profiles/reset-local','/api/maintenance/status']);
+  '/api/profiles/:id/select','/api/profiles/deselect','/api/profiles/reset-local']);
 const media=new Set<string>(['/api/artwork/:id/:kind/:width/:rev','/api/stream/:id','/api/movies/:id/subtitles/:order',
   embeddedSubtitleRoute,frameRoute,hlsRoutes.playlist,hlsRoutes.init,hlsRoutes.segment]);
 const byMovie=new Set(['/api/movies/:id','/api/movies/:id/playback','/api/movies/:id/next',
@@ -30,6 +30,11 @@ export function registerHouseholdGuard(app:FastifyInstance,policy:HouseholdPolic
   const epochs=new WeakMap<object,number>();
   app.addHook('onRequest',async(r,reply)=>{
     const path=r.routeOptions.url;
+    if (path==='/api/maintenance/status') {
+      policy.refresh();
+      r.restricted=policy.active && (!r.profileId || !policy.adultWithPin(r.profileId));
+      return;
+    }
     if (!path || path==='/*' || publicPaths.has(path) || (path==='/api/profiles' && ['GET','HEAD'].includes(r.method))) return;
     if (!policy.active && !policy.flags.kids) return;
     epochs.set(r,policy.refresh());
