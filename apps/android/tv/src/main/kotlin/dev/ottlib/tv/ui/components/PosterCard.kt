@@ -48,7 +48,18 @@ val PosterWidth: Dp = 124.dp
 private val posterShape = RoundedCornerShape(10.dp)
 
 @Composable
-fun PosterCard(item: PosterItem, onClick: () -> Unit, modifier: Modifier = Modifier, wide: Boolean = false, allowCardActions: Boolean = true, width: Dp = PosterWidth, quickActions: (() -> Unit)? = null, onFocused: () -> Unit = {}) {
+fun PosterCard(
+    item: PosterItem,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    wide: Boolean = false,
+    allowCardActions: Boolean = true,
+    width: Dp = PosterWidth,
+    quickActions: (() -> Unit)? = null,
+    artVisible: (() -> Boolean)? = null,
+    artFallback: String? = null,
+    onFocused: () -> Unit = {},
+) {
     var focused by remember { mutableStateOf(false) }
     val play = LocalCardPlay.current
     var menu by remember(item.id) { mutableStateOf(false) }
@@ -98,7 +109,8 @@ fun PosterCard(item: PosterItem, onClick: () -> Unit, modifier: Modifier = Modif
                 )), contentAlignment = Alignment.Center) {
                     Text(item.year?.toString() ?: "◈", style = MaterialTheme.typography.titleMedium, color = OttlibColors.Foreground)
                 }
-                if (art != null) AsyncImage(model = art, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                if (art != null && artVisible != null) CatalogImage(art, Modifier.fillMaxSize(), artFallback, artVisible)
+                else if (art != null) AsyncImage(model = art, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 item.badge?.let { Badge(it, Modifier.align(Alignment.TopStart).padding(6.dp)) }
                 if (item.watched) WatchedMark(Modifier.align(Alignment.TopEnd).padding(6.dp))
                 // "New" sits on the bottom edge, just above the progress bar when there is one.
@@ -111,9 +123,10 @@ fun PosterCard(item: PosterItem, onClick: () -> Unit, modifier: Modifier = Modif
         Text(
             if (wide) listOfNotNull(item.title, item.resumePositionMs?.let { formatRemaining(it, item.durationMs) }).joinToString(" · ") else item.title,
             style = MaterialTheme.typography.labelLarge,
-            fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Normal,
+            fontWeight = if (artVisible != null) FontWeight.Medium else if (focused) FontWeight.SemiBold else FontWeight.Normal,
             color = if (focused) OttlibColors.Foreground else OttlibColors.Muted,
-            maxLines = if (wide) 2 else 1,
+            minLines = if (artVisible != null) 2 else 1,
+            maxLines = if (artVisible != null || wide) 2 else 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 8.dp, start = 2.dp, end = 2.dp),
         )

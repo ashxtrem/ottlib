@@ -45,7 +45,7 @@ fun CatalogViewModel.actions(
 }
 
 fun CatalogViewModel.rowActions(row: Section, nav: CatalogNavigation): List<CatalogAction> = buildList {
-    row.id.removePrefix("shelf-").toLongOrNull()?.let {
+    if (!session.restricted && row.id.startsWith("shelf-")) row.id.removePrefix("shelf-").toLongOrNull()?.let {
         add(CatalogAction("Play all in shelf order", live) { playAll(it, nav.play) })
     }
     val values = prefs ?: return@buildList
