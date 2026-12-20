@@ -1,3 +1,4 @@
+import { showKeyOf } from '../repositories/movieRepository.js';
 import { hiddenDisplayTitle, formatResolution } from '@ottlib/shared';
 import type { BrowseItem, BrowseQuery, Season, Version } from '@ottlib/shared/catalog';
 import type { CatalogFile } from '../repositories/catalogRepository.js';
@@ -74,6 +75,7 @@ export function summarize(files:CatalogFile[], canMaintain:boolean, episodes=fal
   const title = displayMovieTitle(selected);
   return { files,selected,item:{
     key:kind==='episode'?episodeKey(first):first.titleId,kind,title:series?hiddenDisplayTitle(title,first.titleId):title,
+    showKey:showKeyOf(selected),selectedSeason:selected.season,selectedEpisode:selected.episode,
     year:selected.year,seriesId:first.episode!==null?first.titleId:null,
     season:series?null:selected.season ?? hint?.season ?? null,episode:series?null:selected.episode ?? hint?.episode ?? null,
     provenance:kind!=='unresolved'?'provider':hint?'filename':'unknown',

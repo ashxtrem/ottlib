@@ -12,11 +12,15 @@ export const capabilitiesSchema = z.object({
 export const intentSchema = z.enum(['single','series','collection','orderedShelf','resume']);
 export const queueQuerySchema = z.object({ intent: intentSchema.optional(), shelfId: id.optional() })
   .refine(x => x.intent !== 'orderedShelf' || x.shelfId !== undefined);
+export const catalogFileSchema = z.object({titleId:key,seasonId:key.nullable(),peerMovieIds:z.array(num.positive())});
+export type CatalogFile = z.infer<typeof catalogFileSchema>;
 export const nextDecisionSchema = z.object({
+  intent:intentSchema, shelfId:num.nullable(),
   target: movieSchema.nullable(), reason: key, gap: z.boolean(), requiresConfirmation: z.boolean(), autoplay: z.boolean()
 });
 export const browseItemSchema = z.object({
   key, kind: z.enum(['movie','series','episode','unresolved']), title: z.string(), year: num.nullable(),
+  showKey:z.string().nullable(), selectedSeason:num.nullable(), selectedEpisode:num.nullable(),
   seriesId: key.nullable(), season: num.nullable(), episode: num.nullable(), provenance: z.enum(['provider','filename','unknown']),
   posterUrl: z.string().nullable(), backdropUrl: z.string().nullable(), artwork: z.record(z.string()),
   overview: z.string().nullable(), genres: z.array(z.string()), rating: z.number().nullable(),
@@ -59,6 +63,21 @@ export const displacedStateSchema=z.object({
 });
 export const recoverStateSchema=z.object({archiveId:num.positive(),confirmed:z.literal(true)}).strict();
 export type DisplacedViewerState=z.infer<typeof displacedStateSchema>;
+export const displacedStatesSchema=displacedStateSchema.array();
+export type RecoverState=z.infer<typeof recoverStateSchema>;
+export const identityReviewFileSchema=z.object({
+  movieId:num,titleId:key,editionId:key,season:num.nullable(),episode:num.nullable(),unresolved:z.boolean()
+});
+export const identityAuditEntrySchema=z.object({
+  actor:num.nullable(),movieId:num,action:key,oldTitle:key.nullable(),newTitle:key.nullable(),
+  oldEdition:key.nullable(),newEdition:key.nullable(),changedAt:z.string()
+});
+export const catalogReviewSchema=z.object({
+  revision:key,files:identityReviewFileSchema.array(),changes:identityAuditEntrySchema.array()
+});
+export type CatalogReview=z.infer<typeof catalogReviewSchema>;
+export type IdentityReviewFile=z.infer<typeof identityReviewFileSchema>;
+export type IdentityAuditEntry=z.infer<typeof identityAuditEntrySchema>;
 export const identitySchema = z.object({
   action:z.enum(['split','merge','timeline']),movieId:id,targetId:id.optional(),expectedRevision:key,confirmed:z.literal(true)
 }).strict();

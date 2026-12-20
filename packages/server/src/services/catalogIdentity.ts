@@ -1,6 +1,6 @@
 import type { DisplacedViewerStateRepository } from '../repositories/displacedViewerStateRepository.js';
 import { randomUUID } from 'node:crypto';
-import type { IdentityChange } from '@ottlib/shared/catalog';
+import type { IdentityChange,CatalogReview } from '@ottlib/shared/catalog';
 import type { CatalogRepository } from '../repositories/catalogRepository.js';
 import type { CatalogTitleRepository } from '../repositories/catalogTitleRepository.js';
 import type { IdentityChangeRepository } from '../repositories/identityChangeRepository.js';
@@ -22,7 +22,7 @@ export class CatalogIdentity {
     if (!this.displaced.restore(scope.profileId,id,archive)) throw new CatalogError(409,'RESTORE_CONFLICT');
     return this.archived(scope,id);
   }
-  review(scope:CatalogScope) {
+  review(scope:CatalogScope):CatalogReview {
     if (!scope.canMaintain || !this.profiles.get(scope.profileId)?.isOwner) throw new CatalogError(403,'ACCESS_DENIED');
     const files=this.catalog.groups(scope).flatMap(g=>g.files.map(f=>({
       movieId:f.id,titleId:f.titleId,editionId:f.edition,season:f.season,episode:f.episode,unresolved:g.item.kind==='unresolved'

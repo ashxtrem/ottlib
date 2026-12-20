@@ -5,6 +5,13 @@ import { isTrustedLoopback } from './loopback.js';
 const readMethods = new Set(['GET', 'HEAD', 'OPTIONS']);
 const maintenanceReadRoutes = new Set(['/api/movies/:id/relink']);
 const viewerWrites = new Set([
+  'POST /api/movies/:id/media-grant',
+  'DELETE /api/profiles/current/history',
+  'PUT /api/movies/:id/activity',
+  'POST /api/pairings',
+  'POST /api/pairings/confirm',
+  'DELETE /api/remote-sessions/:id',
+  'POST /api/remote-sessions/:id/commands',
   'POST /api/movies/:id/displaced-state',
   'PUT /api/seasons/:id/watch-state',
   'PUT /api/profiles/current/list/:id',
@@ -40,7 +47,7 @@ const viewerWrites = new Set([
 export const maintenanceDenied = { error: 'Library maintenance is only available on the server machine. Open OttLib at localhost.' };
 
 export function canMaintain(request: FastifyRequest, localOnly: boolean): boolean {
-  return !localOnly || isTrustedLoopback(request);
+  return !request.restricted && (!localOnly || isTrustedLoopback(request));
 }
 
 /** Shared mutations require a direct local connection when enabled, regardless of profile. */

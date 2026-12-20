@@ -13,7 +13,7 @@ const query=(request:FastifyRequest)=>browseQuerySchema.parse(request.query);
 
 export function registerCatalogRoutes(server:FastifyInstance,catalog:CatalogService,art:CatalogArtwork,localOnly:boolean,identity:CatalogIdentity,enabled:boolean) {
   server.register(async app=>{
-    const scope=(r:FastifyRequest)=>({...viewerOf(r),localOnly,canMaintain:canMaintain(r,localOnly)});
+    const scope=(r:FastifyRequest)=>({...viewerOf(r),localOnly,canMaintain:!r.restricted && canMaintain(r,localOnly)});
     app.setErrorHandler((error,_request,reply)=>{
       if (error instanceof CatalogError) return reply.code(error.status).send({error:error.message,restart:error.message==='REVISION_CONFLICT'});
       throw error;
@@ -32,6 +32,8 @@ export function registerCatalogRoutes(server:FastifyInstance,catalog:CatalogServ
     });
     app.get('/api/catalog/review',async r=>identity.review(scope(r)));
     app.post('/api/catalog/identity',async r=>identity.apply(scope(r),identitySchema.parse(r.body)));
+    app.get('/api/catalog/file/:movieId',async r=>catalog.resolveFile(scope(r),
+      z.object({movieId:z.coerce.number().int().positive().safe()}).parse(r.params).movieId));
     app.get('/api/catalog',async r=>catalog.browse(scope(r),query(r)));
     app.get('/api/search',async r=>catalog.browse(scope(r),query(r),'search'));
     app.get('/api/search/suggest',async r=>{

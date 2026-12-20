@@ -90,6 +90,35 @@ type MovieListCursor =
 export class MovieRepository {
   public constructor(private readonly db: Database.Database) {}
 
+  trialEpisodes(id:number) {
+    const rows=this.db.prepare(`SELECT min(b.id) AS id FROM movies a JOIN movies b ON
+      a.metadata_source=b.metadata_source AND a.provider_id=b.provider_id AND a.season=b.season
+      WHERE a.id=? AND a.metadata_media_type='tv' AND b.metadata_media_type='tv'
+        AND a.metadata_status='matched' AND b.metadata_status='matched'
+        AND b.missing=0 AND b.duration_ms>=600000 AND b.episode>0 AND b.season>0
+        AND b.episode<>a.episode GROUP BY b.episode ORDER BY abs(b.episode-a.episode),b.episode LIMIT 2`)
+      .all(id) as {id:number}[];
+    return [id,...rows.map(r=>r.id)].map(movie=>this.libraryFile(movie));
+  }
+
+  minimumAge(id: number) {
+    return this.db.prepare('SELECT minimum_age FROM movies WHERE id=?').pluck().get(id) as number|null|undefined;
+  }
+
+  classify(id: number, age:number|null) {
+    return this.db.prepare('UPDATE movies SET minimum_age=? WHERE id=?').run(age,id).changes;
+  }
+
+  markerData(id: number) {
+    return this.db.prepare(`SELECT marker_ranges AS ranges, duration_ms AS duration, marker_chapters AS chapters
+      FROM movies WHERE id=? AND missing=0 AND media_probe_status='completed'`).get(id) as
+      {ranges:string|null;duration:number|null;chapters:string|null}|undefined;
+  }
+
+  saveMarkers(id: number, ranges:string) {
+    this.db.prepare('UPDATE movies SET marker_ranges=? WHERE id=?').run(ranges,id);
+  }
+
   public list(profileId?: number, query: MovieListQuery = {}): Movie[] {
     const { clauses, values } = this.filters(query);
     const sort = this.sort(query.sort).orderBy;
@@ -375,11 +404,17 @@ export class MovieRepository {
   }
 
   /** Probed, available files whose chapters have not been read yet, by id after `afterId` (a cursor, so rows left pending are not refetched). */
-  public pendingCredits(limit: number, afterId = 0): CreditsPendingRow[] {
+  public pendingCredits(limit: number, afterId = 0, includeMarkers=false): CreditsPendingRow[] {
     const rows = this.db.prepare(`SELECT id, canonical_path, duration_ms, size, mtime_ms FROM movies
-      WHERE credits_status = 'pending' AND missing = 0 AND canonical_path <> '' AND media_probe_status = 'completed' AND duration_ms > 0 AND id > ? ORDER BY id LIMIT ?`)
-      .all(afterId, limit) as Array<{ id: number; canonical_path: string; duration_ms: number; size: number; mtime_ms: number }>;
+      WHERE (credits_status = 'pending' OR (?=1 AND marker_chapters IS NULL)) AND missing = 0 AND canonical_path <> '' AND media_probe_status = 'completed' AND duration_ms > 0 AND id > ? ORDER BY id LIMIT ?`)
+      .all(Number(includeMarkers),afterId, limit) as Array<{ id: number; canonical_path: string; duration_ms: number; size: number; mtime_ms: number }>;
     return rows.map((row) => ({ id: row.id, path: row.canonical_path, durationMs: row.duration_ms, size: row.size, mtimeMs: row.mtime_ms }));
+  }
+
+  applyChapterRanges(row:CreditsPendingRow,credits:number|null,ranges:string) {
+    this.db.prepare(`UPDATE movies SET marker_chapters=?,credits_chapter_ms=?,credits_status='done'
+      WHERE id=? AND size=? AND mtime_ms=? AND duration_ms=? AND (credits_status='pending' OR marker_chapters IS NULL)`)
+      .run(ranges,credits,row.id,row.size,row.mtimeMs,row.durationMs);
   }
 
   /** Stores the chapter pass's answer (null: no credit chapter) and marks the file as read. With `expected`, dropped if the file changed or was reset meanwhile. */

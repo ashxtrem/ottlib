@@ -17,7 +17,7 @@ export type FeedRow = { id:string;title:string;groups:Group[] };
 
 export class CatalogFeed {
   constructor(private readonly shelves:ShelfRepository,private readonly membership:ShelfMovieRepository) {}
-  rows(groups:Group[],prefs:Preferences,filters:SavedFilter[]) {
+  rows(groups:Group[],prefs:Preferences,filters:SavedFilter[],restricted=false) {
     const rows:FeedRow[] = [];
     const add = (id:string,title:string,entries:Group[])=>{
       if (entries.length && !prefs.hiddenRows.includes(id)) rows.push({id,title:title.slice(0,100),groups:entries});
@@ -63,7 +63,7 @@ export class CatalogFeed {
       rows.push({id,title:title.slice(0,100),get groups(){return entries ??=load();}});
     };
     for (const filter of filters) lazy('filter-'+filter.id,filter.name,()=>groups.filter(g=>matches(g,{...filter.rules,limit:12})));
-    const shelves=this.shelves.list().slice(0,30);
+    const shelves=restricted?[]:this.shelves.list().slice(0,30);
     let byMovie:Map<number,Group>|undefined;
     for (const shelf of shelves) lazy('shelf-'+shelf.id,shelf.name,()=>{
       const lookup=byMovie ??=new Map(groups.flatMap(g=>g.files.map(f=>[f.id,g] as const)));
