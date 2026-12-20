@@ -32,6 +32,16 @@ class TrackChoiceStore(private val context: Context) {
 
 /** Storage format for [TrackChoiceStore]: a JSON object keyed by movie id, most recently used last, capped. */
 internal object TrackChoices {
+    // Consuming the old key in the same edit prevents later profile switches claiming it.
+    fun migrate(preferences: androidx.datastore.preferences.core.MutablePreferences, scope: String?) {
+        val stored = preferences.remove(stringPreferencesKey("track_choices")) ?: return
+        if (scope == null) return
+        val key = stringPreferencesKey("track_choices/$scope")
+        val merged = decode(stored)
+        for ((movieId, choice) in decode(preferences[key])) update(merged, movieId, choice)
+        preferences[key] = encode(merged)
+    }
+
     const val MAX_ENTRIES = 300
     private val json = Json { ignoreUnknownKeys = true }
 

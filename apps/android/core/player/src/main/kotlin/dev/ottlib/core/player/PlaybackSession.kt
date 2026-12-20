@@ -20,6 +20,8 @@ class PlaybackSession(
         progress.start()
     }
 
+    fun recoveredCaption(id: String?, burned: Boolean) = tracks.recoveredCaption(id, burned)
+
     fun sourceChanged() = tracks.sourceChanged()
 
     suspend fun useSubtitle(source: SubtitleSource, resolve: (String) -> String): TrackChoice {

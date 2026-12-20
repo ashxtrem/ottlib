@@ -28,14 +28,22 @@ class TrackMemory(
     fun beginReload() { reloading = true; userChanged = false }
     fun finishReload() { reloading = false; userChanged = false; ownParameters = player.trackSelectionParameters }
 
-    fun sourceChanged(): TrackIdentity? {
+    fun sourceChanged(): TrackChoice {
         val audio = selected(player.currentTracks, C.TRACK_TYPE_AUDIO) ?: saved?.audio
-        val subtitle = selected(player.currentTracks, C.TRACK_TYPE_TEXT) ?: saved?.subtitle
-        saved = TrackChoice(audio, subtitle, C.TRACK_TYPE_TEXT in player.trackSelectionParameters.disabledTrackTypes)
+        val subtitle = selected(player.currentTracks, C.TRACK_TYPE_TEXT) ?: lastSubtitle ?: saved?.subtitle
+        val choice = TrackChoice(audio, subtitle, C.TRACK_TYPE_TEXT in player.trackSelectionParameters.disabledTrackTypes)
+        saved = choice
         restored = false
         userChanged = false
-        return audio
+        return choice
     }
+
+    fun recoveredCaption(id: String?, burned: Boolean) {
+        recoveredId = id
+        if (burned) saved = saved?.copy(subtitle = null, subtitlesOff = true)
+    }
+
+    private var recoveredId: String? = null
 
     fun start() = player.addListener(this)
 
@@ -56,7 +64,9 @@ class TrackMemory(
             // "Off" is only recorded when the viewer turned a showing subtitle off (or kept it off after restoring
             // "off"); a title that simply has no subtitle selected stays on the defaults, so forced subtitles work.
             val turnedOff = subtitle == null && (lastSubtitle != null || saved?.subtitlesOff == true)
-            onUserChoice(TrackChoice(audio = selected(tracks, C.TRACK_TYPE_AUDIO), subtitle = subtitle, subtitlesOff = turnedOff))
+            val confirmed = TrackChoice(audio = selected(tracks, C.TRACK_TYPE_AUDIO), subtitle = subtitle, subtitlesOff = turnedOff)
+            saved = confirmed
+            onUserChoice(confirmed)
         }
         lastSubtitle = subtitle
     }
@@ -82,6 +92,11 @@ class TrackMemory(
 
     private fun override(tracks: Tracks, type: Int, saved: TrackIdentity): TrackSelectionOverride? {
         val candidates = tracks.groups.filter { it.type == type }.flatMap { group -> (0 until group.length).filter(group::isTrackSupported).map { group to it } }
+        if (type == C.TRACK_TYPE_TEXT && recoveredId != null) {
+            candidates.firstOrNull { (group, index) -> group.getTrackFormat(index).id == recoveredId }?.let { (group, index) ->
+                return TrackSelectionOverride(group.mediaTrackGroup, index)
+            }
+        }
         val index = TrackMatcher.bestMatch(saved, candidates.map { (group, track) -> group.getTrackFormat(track).identity() }) ?: return null
         val (group, track) = candidates[index]
         return TrackSelectionOverride(group.mediaTrackGroup, track)

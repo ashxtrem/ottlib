@@ -29,6 +29,7 @@ import dev.ottlib.core.player.hasOnlyUnsupportedVideo
 import dev.ottlib.core.player.isPassthroughInitFailure
 import dev.ottlib.core.player.toMediaItem
 import dev.ottlib.core.player.withSubtitlesFrom
+import dev.ottlib.core.player.withExtractedText
 import dev.ottlib.core.presentation.userMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -161,7 +162,8 @@ class PlayerViewModel(
 
     fun findSubtitles() = subtitles.open(movie)
 
-    val streamUrl: String? get() = api.resolve("/api/stream/$movieId")
+    var streamUrl: String? = null
+        private set
     val title: String get() = movie?.title ?: ""
 
     /** A preview frame near [positionMs] on direct play and via the server alike, else null (the source offers no frames: scrubbing moves the video). */
@@ -244,6 +246,7 @@ class PlayerViewModel(
                 val details = async { api.movie(movieId, viewer) }
                 val source = api.playbackSource(movieId, viewer = viewer, startProgress = true)
                 serverSession = source.sessionUrl
+                streamUrl = api.resolve(source.streamUrl, viewer)
                 progressGeneration = source.progressGeneration
                 val loaded = details.await().also { movie = it }
                 cover.detailsLoaded(loaded.title, api.resolve(loaded.backdropUrl, viewer))
@@ -388,8 +391,15 @@ class PlayerViewModel(
         val shown = currentProblem.value ?: return
         val exo = player ?: return
         val base = serverFallbackRequest(shown, exo.currentPosition.coerceAtLeast(0)) ?: return
-        val request = base.copy(audioOrder = selectedOrder(session?.sourceChanged(), movie?.mediaInfo?.tracks.orEmpty()))
-        notice.value = if (base.forceVideoTranscode == true) "Converting video on the server…" else "Requesting compatible audio with video copy…"
+        val choice = session?.sourceChanged()
+        val tracks = movie?.mediaInfo?.tracks.orEmpty()
+        val captions = recoveryCaptions(choice, tracks)
+        if (captions == null) {
+            currentProblem.value = PlaybackProblem.ServerUnavailable("Cannot identify the selected embedded captions. Try another player.", shown)
+            return
+        }
+        val request = base.copy(audioOrder = selectedOrder(choice?.audio, tracks), burnSubtitleOrder = captions.burnOrder)
+        notice.value = if (base.forceVideoTranscode == true || captions.burnOrder != null) "Converting video on the server…" else "Requesting compatible audio with video copy…"
         currentProblem.value = null
         exo.pause()
         fallback?.cancel()
@@ -397,8 +407,7 @@ class PlayerViewModel(
             val source = try { api.playbackSource(movieId, request, viewer = playbackViewer) }
             catch (error: CancellationException) { throw error }
             catch (error: Exception) {
-                val message = if (error is dev.ottlib.core.network.ApiException && error.statusCode in listOf(429, 503))
-                    "The server is busy. Try again when a conversion slot is available." else error.userMessage()
+                val message = conversionFailure(error)
                 currentProblem.value = PlaybackProblem.ServerUnavailable(message, shown)
                 return@launch
             }
@@ -409,12 +418,25 @@ class PlayerViewModel(
                 if (refusal != null) currentProblem.value = PlaybackProblem.ServerUnavailable(refusal, shown)
                 return@launch
             }
-            val item = runCatching { source.toMediaItem(movieId, title) { api.resolve(it, playbackViewer)!! }.withSubtitlesFrom(active.currentMediaItem) }
-                .getOrElse { error ->
-                    source.sessionUrl?.let(::stopServerSession)
-                    currentProblem.value = PlaybackProblem.ServerUnavailable(error.userMessage(), shown)
-                    return@launch
+            val item = try {
+                val viewer = checkNotNull(playbackViewer)
+                val text = captions.extraction(source)
+                if (text != null) {
+                    notice.value = "Preparing the selected embedded captions…"
+                    api.awaitEmbeddedSubtitle(text.url, viewer)
                 }
+                check(active === player && owner == recovery.owner()) { "Viewer changed" }
+                val resolve = { path: String -> checkNotNull(api.resolve(path, viewer)) }
+                val converted = source.toMediaItem(movieId, title, resolve).withSubtitlesFrom(active.currentMediaItem)
+                session?.recoveredCaption(text?.url?.substringBefore('?'), source.burnSubtitleOrder != null)
+                if (text == null) converted else converted.withExtractedText(text, resolve)
+            } catch (error: Exception) {
+                source.sessionUrl?.let(::stopServerSession)
+                if (error is CancellationException) throw error
+                val reason = if (error is IllegalStateException || error is dev.ottlib.core.network.ApiException) error.message else null
+                currentProblem.value = PlaybackProblem.ServerUnavailable(reason ?: "The selected captions could not be preserved.", shown)
+                return@launch
+            }
             serverSession?.let(::stopServerSession)
             serverSession = source.sessionUrl
             burnedIn.value = source.burnSubtitleOrder != null

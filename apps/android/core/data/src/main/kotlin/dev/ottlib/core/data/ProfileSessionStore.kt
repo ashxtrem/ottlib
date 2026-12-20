@@ -14,6 +14,7 @@ interface ProfileTokens {
     fun tokenBlocking(server: HttpUrl): String?
     suspend fun save(server: HttpUrl, token: String)
     suspend fun clear(server: HttpUrl)
+    suspend fun claimLegacyTracks(scope: String?) = Unit
     /** `origin#profileId` of the profile this device last used, to notice a profile change across restarts. */
     suspend fun lastProfile(): String?
     suspend fun saveLastProfile(key: String)
@@ -38,6 +39,10 @@ class ProfileSessionStore(private val context: Context) : ProfileTokens {
         cached = (cached ?: load()) - origin(server)
         context.ottlibPreferences.edit { it.remove(key(server)) }
         load()
+    }
+
+    override suspend fun claimLegacyTracks(scope: String?) {
+        context.ottlibPreferences.edit { TrackChoices.migrate(it, scope) }
     }
 
     override suspend fun lastProfile(): String? = context.ottlibPreferences.data.first()[LAST_PROFILE]

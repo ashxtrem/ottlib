@@ -20,6 +20,14 @@ data class PlaybackOwner(val viewer: WatchViewer, val scope: String)
 
 enum class SaveStatus { Applied, Replaced, Superseded, Pending, StorageError, Missing }
 
+// API v1 also returns applied=false when a previously accepted sequence is replayed
+// after its acknowledgement was lost. A fresh sequence will confirm a real replacement.
+internal fun progressStatus(applied: Boolean, replay: Boolean): SaveStatus = when {
+    applied -> SaveStatus.Applied
+    replay -> SaveStatus.Replaced
+    else -> SaveStatus.Superseded
+}
+
 data class SaveResult(val status: SaveStatus, val progress: PlaybackProgressResult? = null)
 
 /** A retry reuses the exact ordered write. It cannot open a new generation or trigger navigation. */
@@ -52,14 +60,14 @@ class PlaybackRecovery(
             if (!store.stage(event)) return@guarded SaveResult(SaveStatus.Replaced)
             sending(event.movieId).withLock {
                 if (event !in refresh(user)) return@withLock SaveResult(SaveStatus.Replaced)
-                dispatch(user, event)
+                dispatch(user, event, replay = false)
             }
         } finally {
             live.remove(event)
         }
     }
 
-    private suspend fun dispatch(user: PlaybackOwner, event: PendingPlayback): SaveResult {
+    private suspend fun dispatch(user: PlaybackOwner, event: PendingPlayback, replay: Boolean): SaveResult {
         if (user != owner() || event.scope != user.scope) return SaveResult(SaveStatus.Pending)
         val result = try {
             if (event.complete) {
@@ -67,7 +75,7 @@ class PlaybackRecovery(
                 SaveResult(SaveStatus.Applied)
             } else {
                 val response = api.saveProgress(event.movieId, event.update, user.viewer)
-                SaveResult(if (response.applied) SaveStatus.Applied else SaveStatus.Superseded, response)
+                SaveResult(progressStatus(response.applied, replay), response)
             }
         } catch (error: CancellationException) { throw error }
         catch (error: Exception) {
@@ -101,8 +109,8 @@ class PlaybackRecovery(
                 if (row in live || row !in refresh(user) || user != owner()) return@withLock
                 if (discard) store.remove(row)
                 else if (store.stage(row)) {
-                    val result = dispatch(user, row)
-                    if (result.status == SaveStatus.Applied && !row.complete) {
+                    val result = dispatch(user, row, replay = true)
+                    if ((result.status == SaveStatus.Applied || result.status == SaveStatus.Replaced) && !row.complete) {
                         runCatching { api.refreshWatchState(row.movieId, user.viewer) }
                     }
                 }

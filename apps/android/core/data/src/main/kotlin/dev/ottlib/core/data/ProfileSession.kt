@@ -132,6 +132,10 @@ class ProfileSession(
         val listed = profiles.map { if (it.id == profile.id) profile else it }.ifEmpty { listOf(profile) }
         val key = "${ProfileSessionStore.origin(server)}#${profile.id}"
         val last = tokens.lastProfile()
+        // Capture ownership before replacing the old server/profile marker. Shared devices
+        // and first logins cannot safely attribute unscoped track choices to a viewer.
+        val sole = listed.singleOrNull()?.takeIf { it.id == profile.id && !it.hasPin && last == key }
+        tokens.claimLegacyTracks(sole?.let { "${ProfileSessionStore.origin(server)}/${it.id}" })
         if (last != key) {
             tokens.saveLastProfile(key)
             if (last != null) onProfileChanged()
