@@ -103,6 +103,7 @@ class SearchRecentsTest {
                 repeat(2) { assertEquals("after60", server.takeRequest().requestUrl?.queryParameter("cursor")) }
             } finally {
                 store.clear()
+                runCurrent() // Finish cancelling the paging flows before restoring Main.
                 Dispatchers.resetMain()
             }
         }
