@@ -27,9 +27,9 @@ Open **Settings → Profiles** to see the list.
 | Action | Who can do it |
 | --- | --- |
 | Add a profile (up to six in total) | **Home** only |
-| Rename or change the colour of a profile | That profile, or **Home** |
-| Set, change or clear a PIN | That profile (it must type its current PIN to change it), or **Home** |
-| Clear someone else's PIN | **Home** only |
+| Rename or change the colour of a profile | An unrestricted viewer for their own profile, or **Home** |
+| Set or change a profile PIN | An unrestricted viewer for their own profile with the current PIN if set, or **Home** for another profile. Restricted viewers must ask **Home**. |
+| Clear a profile PIN | Only when no household restrictions are active. Viewers can clear their own PIN with the current PIN. Only **Home** can clear someone else's PIN. |
 | Delete a profile | **Home** only. Home itself cannot be deleted. |
 
 Deleting a profile also deletes its watch progress, watched marks, server-side hidden titles, My List and play history. With local-only maintenance enabled, manage other profiles directly on the server computer.
@@ -44,7 +44,7 @@ The **access PIN** gates the server. A **profile PIN** protects a viewer's profi
 
 ## Forgotten PINs
 
-**Another profile's PIN:** ask Home to clear it. In **Settings → Profiles**, Home sees **Clear PIN** on every other profile. Then set a new one if you want.
+For another profile's forgotten PIN, ask **Home** to open **Settings → Profiles**, select that profile and use **Change PIN** to set a replacement. With local-only maintenance enabled, do this on the server computer at localhost. While any household restriction is active, the server refuses **Clear PIN** for every profile.
 
 **Home's PIN or the access PIN:** these can only be reset from the server computer. Requests from other devices are refused.
 
