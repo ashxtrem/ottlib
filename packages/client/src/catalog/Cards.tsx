@@ -12,15 +12,19 @@ export const primary='inline-block rounded-xl bg-accent px-4 py-2 font-semibold 
 export const field='min-w-0 rounded-lg border border-border bg-surface px-3 py-2';
 export const detailPath=(item:BrowseItem)=>(item.kind==='series'?'/series/':'/titles/')+encodeURIComponent(item.key);
 export const minutes=(ms:number|null)=>ms==null?'':Math.floor(ms/60000)+' min';
-export function ListButton({item}:{item:BrowseItem}) {
+export function ListButton({item,compact=false}:{item:BrowseItem;compact?:boolean}) {
   const edit=useEdit();
   const {show}=useToast();
   const path=personal+'/list/'+encodeURIComponent(item.seriesId ?? item.key);
   const change=(add:boolean)=>({path,method:add?'PUT':'DELETE'});
-  return <button className={button} disabled={edit.isPending} aria-pressed={item.inList}
+  const label=(item.inList?'Remove from My List':'Add to My List')+' · '+item.title;
+  return <button className={compact?'absolute right-1 top-1 grid size-10 place-items-center rounded-full bg-black/70 text-white hover:bg-black focus-visible:outline-accent':button}
+    aria-label={compact?label:undefined} title={compact?label:undefined} disabled={edit.isPending} aria-pressed={item.inList}
     onClick={()=>edit.mutate({...change(!item.inList),after:()=>show(item.inList?'Removed from My List':'Added to My List','success',
       {action:{label:'Undo',onClick:()=>edit.mutate(change(item.inList))}})})}>
-    {item.inList?'− My List':'+ My List'}</button>;
+    {compact?<svg viewBox="0 0 24 24" className="size-5" fill={item.inList?'currentColor':'none'} stroke="currentColor" strokeWidth="2" aria-hidden="true">
+      <path d="M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4z"/>
+    </svg>:item.inList?'− My List':'+ My List'}</button>;
 }
 
 export function wideArt({artwork,kind,watched}:Pick<BrowseItem,'artwork'|'kind'|'watched'>) {
@@ -30,26 +34,28 @@ export function wideArt({artwork,kind,watched}:Pick<BrowseItem,'artwork'|'kind'|
 
 export function Art({item,wide=false}:{item:BrowseItem;wide?:boolean}) {
   const url=useArt(wide?wideArt(item):item.artwork.poster240);
-  return <div className={wide?'aspect-video overflow-hidden rounded-xl bg-surface-raised':'aspect-[2/3] overflow-hidden rounded-xl bg-surface-raised'}>
-    {url && <img key={url} loading="lazy" decoding="async" alt="" className="h-full w-full object-cover transition-transform group-hover:scale-105"
+  return <div className={'relative grid place-items-center overflow-hidden rounded-xl bg-gradient-to-br from-surface-raised via-accent/20 to-canvas '+(wide?'aspect-video':'aspect-[2/3]')}>
+    <span aria-hidden="true" className="text-lg font-semibold text-foreground/80">{item.year ?? '◈'}</span>
+    {url && <img key={url} loading="lazy" decoding="async" alt="" className="absolute inset-0 h-full w-full object-cover transition-transform group-hover:scale-105"
       src={url} onError={e=>e.currentTarget.hidden=true}/>}</div>;
 }
 
 export function Cards({page,row=false,rowId,offline=false,collection=false}:{page:BrowsePage;row?:boolean;rowId?:string;offline?:boolean;collection?:boolean}) {
   const {isHidden}=useHiddenTitles();
   const {scope,caps}=useCapabilities();
+  const wide=row && (rowId==='continue' || rowId==='episode');
   const ref=useRef<HTMLDivElement>(null);
   useRowOffset(ref,scope+':'+rowId,true);
   return <div ref={row?ref:undefined} className={row?'flex snap-x gap-4 overflow-x-auto p-1 pb-4':'grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6'}>
     {page.items.filter(item=>!item.movieId || !isHidden({id:item.movieId,showKey:item.showKey})).map(item=>
-      <article data-card-id={item.key} data-card-row={rowId} key={item.key} className={row?'w-36 shrink-0 snap-start space-y-2 md:w-44':'min-w-0 space-y-2'}>
+      <article data-card-id={item.key} data-card-row={rowId} key={item.key} className={row?'relative shrink-0 snap-start '+(wide?'w-56 md:w-72':'w-32 md:w-40'):'min-w-0 space-y-2'}>
         <Link className="group block space-y-1 rounded-xl hover:text-accent" to={detailPath(item)+(collection?'?intent=collection':'')}>
-          <Art item={item}/>
+          <Art item={item} wide={wide}/>
           {item.resumePositionMs!=null && !!item.durationMs && <progress className="block h-1 w-full accent-accent" value={item.resumePositionMs} max={item.durationMs}/>}
           <h3 className="line-clamp-2 font-semibold">{item.title}</h3>
-          <p className="text-sm text-muted">{[item.year,item.kind,item.watched?'Watched':null,!item.available?'Unavailable':null,item.reason].filter(Boolean).join(' · ')}</p>
+          <p className="line-clamp-2 text-sm text-muted">{[item.year,item.kind,item.watched?'Watched':null,!item.available?'Unavailable':null,item.reason].filter(Boolean).join(' · ')}</p>
         </Link>
-        {caps?.features.list===1 && !offline && <ListButton item={item}/>}
+        {caps?.features.list===1 && !offline && <ListButton item={item} compact={!!rowId}/>}
       </article>)}
   </div>;
 }

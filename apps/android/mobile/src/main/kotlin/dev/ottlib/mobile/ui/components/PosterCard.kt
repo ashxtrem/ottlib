@@ -5,7 +5,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import dev.ottlib.core.presentation.description
 import dev.ottlib.core.presentation.formatRemaining
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.res.stringResource
+import dev.ottlib.mobile.R
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
@@ -37,10 +39,13 @@ import dev.ottlib.core.presentation.theme.OttlibColors
 private val posterShape = RoundedCornerShape(8.dp)
 
 @Composable
-fun PosterCard(item: PosterItem, onClick: () -> Unit, modifier: Modifier = Modifier, wide: Boolean = false) {
+fun PosterCard(item: PosterItem, onClick: () -> Unit, modifier: Modifier = Modifier, wide: Boolean = false, onLongClick: (() -> Unit)? = null) {
     Column(modifier) {
         Box(
-            Modifier.fillMaxWidth().aspectRatio(if (wide) 16f / 9f else 2f / 3f).semantics { contentDescription = item.description() }.clip(posterShape).background(OttlibColors.SurfaceRaised).clickable(onClick = onClick),
+            Modifier.fillMaxWidth().aspectRatio(if (wide) 16f / 9f else 2f / 3f).semantics { contentDescription = item.description() }.clip(posterShape).background(OttlibColors.SurfaceRaised).combinedClickable(
+                onClick = onClick, onLongClick = onLongClick,
+                onLongClickLabel = if (onLongClick != null) stringResource(R.string.catalog_actions) else null,
+            ),
         ) {
             val art = if (wide) item.backdropUrl ?: item.posterUrl else item.posterUrl
             // The caption carries the title exactly once even when the image fails.

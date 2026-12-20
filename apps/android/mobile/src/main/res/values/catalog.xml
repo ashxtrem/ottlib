@@ -10,7 +10,12 @@
     <string name="catalog_more">More</string>
     <string name="catalog_more_items">Load more</string>
     <string name="catalog_preview">Preview</string>
-    <string name="catalog_profile">Profile</string>
+    <string name="catalog_details">Details</string>
+    <string name="catalog_actions">Title and row actions</string>
+    <string name="catalog_customize_hint">Reorder or hide rows and set autoplay</string>
+    <string name="catalog_files_hint">Browse individual files, including unmatched videos</string>
+    <string name="catalog_row_hint">Choose a row to move or hide it. You can also press and hold a card on Home.</string>
+    <string name="catalog_numbered_row">%1$d. %2$s</string>
     <string name="catalog_related">Related titles</string>
     <string name="catalog_retry">Retry</string>
     <string name="catalog_save_filter">Save on Home</string>

@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { useCapabilities } from '../catalog/useCatalog';
 import { Link } from 'react-router-dom';
 import { useMaintenanceStatus } from '../hooks/useMaintenanceStatus';
 import { useStartScan, useScanStatus } from '../hooks/useScanStatus';
@@ -12,6 +13,8 @@ const itemClassName = `block w-full rounded-lg px-3 py-2 text-left text-sm hover
 
 /** Header chip for the current profile, with "Switch profile" (back to the picker) and a link to manage profiles. */
 export function ProfileMenu({ className = '' }: { className?: string }) {
+  const {catalog,caps}=useCapabilities();
+  const grouped=catalog && caps?.features.home===1;
   const maintenance = useMaintenanceStatus();
   const scan = useStartScan();
   const scanning = useScanStatus().data?.status === 'running' || scan.isPending;
@@ -49,9 +52,12 @@ export function ProfileMenu({ className = '' }: { className?: string }) {
       event.preventDefault();
       const next = event.key === 'Home' ? 0 : event.key === 'End' ? entries.length - 1 : (current + (event.key === 'ArrowDown' ? 1 : -1) + entries.length) % entries.length;
       entries[next]?.focus();
-    }} className="absolute right-0 top-full z-40 mt-2 w-56 animate-pop-in rounded-xl border border-border bg-surface p-1 shadow-lg">
+    }} className="absolute right-0 top-full z-40 mt-2 max-h-[60dvh] w-56 overflow-y-auto animate-pop-in rounded-xl border border-border bg-surface p-1 shadow-lg">
       <p className="truncate px-3 py-2 text-xs text-muted">Watching as <span className="font-semibold text-foreground">{profile.name}</span></p>
       {canSwitchProfile(profile, count) && <button type="button" role="menuitem" disabled={deselect.isPending} onClick={() => deselect.mutate(undefined, { onSettled: () => setOpen(false) })} className={itemClassName}>{deselect.isPending ? 'Switching…' : 'Switch profile'}</button>}
+      {grouped && caps.features.preferences===1 && <Link to="/customize-home" role="menuitem" onClick={() => setOpen(false)} className={itemClassName}>Customize Home</Link>}
+      {grouped && <Link to="/library" role="menuitem" onClick={() => setOpen(false)} className={itemClassName}>All files</Link>}
+      {grouped && !caps.features.protectedMedia && <Link to="/classic" role="menuitem" onClick={() => setOpen(false)} className={itemClassName}>Classic Home</Link>}
       <Link to="/settings" role="menuitem" onClick={() => setOpen(false)} className={itemClassName}>Settings</Link>
       <Link to="/hidden" role="menuitem" onClick={() => setOpen(false)} className={itemClassName}>Hidden titles</Link>
       {maintenance.data?.canMaintain && <button type="button" role="menuitem" disabled={scanning} className={itemClassName} onClick={() => {

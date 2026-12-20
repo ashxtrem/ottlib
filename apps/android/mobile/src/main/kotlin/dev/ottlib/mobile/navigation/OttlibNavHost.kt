@@ -118,7 +118,7 @@ fun OttlibNavHost() {
                 val bound = session
                 if (bound?.enabled == true) {
                     val vm = viewModel(key = "home-${bound.scope}") { CatalogViewModel(container, bound, "home") }
-                    CatalogScreen(vm, catalogNav, switchProfile)
+                    CatalogScreen(vm, catalogNav)
                 } else HomeScreen(onOpenMovie = openMovie, onPlay = { nav.navigate(Routes.player(it, fromStart = false)) }, onSwitchProfile = switchProfile)
             }
             composable(Routes.LIBRARY) {
@@ -126,7 +126,7 @@ fun OttlibNavHost() {
                 val bound = session
                 if (bound?.enabled == true) {
                     val vm = viewModel(key = "movie-${bound.scope}") { CatalogViewModel(container, bound, "movie") }
-                    CatalogScreen(vm, catalogNav, switchProfile)
+                    CatalogScreen(vm, catalogNav)
                 } else LibraryScreen(onOpenMovie = openMovie)
             }
             composable("files") {
@@ -137,7 +137,7 @@ fun OttlibNavHost() {
                 val bound = session
                 if (bound?.enabled == true) {
                     val vm = viewModel(key = "list-${bound.scope}") { CatalogViewModel(container, bound, "list") }
-                    CatalogScreen(vm, catalogNav, switchProfile)
+                    CatalogScreen(vm, catalogNav)
                 } else LibraryScreen(onOpenMovie = openMovie)
             }
         composable("browse/{type}/{key}/{row}") { destination ->
@@ -177,13 +177,14 @@ fun OttlibNavHost() {
                 val bound = session
                 if (bound?.enabled == true) {
                     val vm = viewModel(key = "search-${bound.scope}") { CatalogViewModel(container, bound, "search") }
-                    CatalogScreen(vm, catalogNav, switchProfile)
+                    CatalogScreen(vm, catalogNav)
                 } else SearchScreen(onOpenMovie = openMovie)
             }
             composable(Routes.SETTINGS) {
                 if (blocked(nav, false)) return@composable
                 SettingsScreen(
                     scanner = scanner,
+                    catalogNav = catalogNav,
                     onOpenHidden = { nav.navigate(Routes.HIDDEN) },
                     onChangeServer = { nav.navigate(Routes.connect(autoConnect = false)) { popUpTo(nav.graph.id) { inclusive = true } } },
                     onSwitchProfile = switchProfile,

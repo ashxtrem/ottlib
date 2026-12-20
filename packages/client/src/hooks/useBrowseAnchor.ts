@@ -27,7 +27,9 @@ export function anchorIndex(ids: string[], anchor: Pick<Anchor, 'id' | 'index'>)
 export function useBrowseAnchor(scope="") {
   const { pathname, search, state, key } = useLocation();
   const action = useNavigationType();
-  const storage = 'ottlib-anchor:' + (scope?scope+':'+key:pathname + search);
+  // Fresh tabs and direct loads share the default history key. Keep each section separate.
+  const section = pathname.split('/')[1] || 'home';
+  const storage = 'ottlib-anchor:' + (scope ? scope + ':' + section + ':' + key : pathname + search);
   const y: number | undefined = getLibraryRestoreScrollPosition(state) ?? state?.restoreShelfScrollY;
   const anchor = useMemo<Anchor | undefined>(() => action === 'POP' || y !== undefined
     ? readAnchor(storage) ?? (y !== undefined ? { y } as Anchor : undefined)

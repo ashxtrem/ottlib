@@ -35,6 +35,7 @@ import dev.ottlib.core.data.current
 import dev.ottlib.core.model.PictureMode
 import dev.ottlib.core.player.languageName
 import dev.ottlib.core.presentation.Choice
+import dev.ottlib.core.presentation.catalog.CatalogNavigation
 import dev.ottlib.core.presentation.appContainer
 import dev.ottlib.core.presentation.player.autoPlaySummary
 import dev.ottlib.core.presentation.settings.SettingsViewModel
@@ -47,7 +48,14 @@ private enum class SettingsDialog { Audio, Subtitles, SkipBack, SkipForward, Pic
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SettingsScreen(scanner: PairingScanner, onOpenHidden: () -> Unit, onChangeServer: () -> Unit, onSwitchProfile: () -> Unit, onManageProfiles: () -> Unit) {
+internal fun SettingsScreen(
+    catalogNav: CatalogNavigation,
+    scanner: PairingScanner,
+    onOpenHidden: () -> Unit,
+    onChangeServer: () -> Unit,
+    onSwitchProfile: () -> Unit,
+    onManageProfiles: () -> Unit,
+) {
     val container = appContainer()
     val session by container.catalogSession.collectAsStateWithLifecycle()
     val profile by container.profileSession.state.collectAsStateWithLifecycle()
@@ -66,6 +74,10 @@ internal fun SettingsScreen(scanner: PairingScanner, onOpenHidden: () -> Unit, o
         // Settings read best as one column, so wide windows centre it instead of stretching rows across the screen.
         Box(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(bottom = 24.dp)) {
+                session?.takeIf { it.enabled }?.let { bound ->
+                    SectionTitle("Home")
+                    androidx.compose.runtime.key(bound.scope) { HomeSettings(bound, catalogNav) }
+                }
                 SectionTitle("Server")
                 Setting(server?.name ?: "Not connected", listOfNotNull(viewModel.serverUrl, server?.version?.let { "server $it" }).joinToString("  ·  "), trailing = "Change") {
                     viewModel.changeServer(onChangeServer)
@@ -157,7 +169,7 @@ private fun secondsChoices(values: List<Int>) = values.map { Choice("$it seconds
 private fun autoPlayChoices() = PlaybackSettings.AUTO_PLAY_CHOICES.map { Choice(if (it == 0) "Off" else "After $it seconds", it) }
 
 @Composable
-private fun Setting(title: String, value: String, trailing: String? = null, onClick: () -> Unit) {
+internal fun Setting(title: String, value: String, trailing: String? = null, onClick: () -> Unit) {
     ListItem(
         headlineContent = { Text(title) },
         supportingContent = { Text(value) },
