@@ -1,5 +1,5 @@
 import { MediaMarkers } from './mediaMarkers.js';
-import { matchesVersion, type ScannedVersion } from './scanner/fileIdentity.js';
+import { versionKey, matchesVersion, type ScannedVersion } from './scanner/fileIdentity.js';
 import { stat } from 'node:fs/promises';
 import { extname } from 'node:path';
 import type { PictureArea, PlaybackRequest, PlaybackSource } from '@ottlib/shared';
@@ -52,10 +52,10 @@ export class PlaybackService {
     if (request && !this.planner) {
       throw new PlaybackUnavailableError('Server video conversion is unavailable.');
     }
-    const plan = request ? await this.planner?.plan(file, profileId, request, deviceId) : undefined;
+    const plan = request ? await this.planner?.plan(file, profileId, request, deviceId,expected && versionKey(expected)) : undefined;
     const movie = this.movies.get(id, profileId);
-    const downloaded = await this.subtitleLibrary?.list(id) ?? [];
-    const subtitles = (await this.sideloadableSubtitles(file)).filter(subtitle => !downloaded.some(record => record.sidecar_path === subtitle.path)).map(({ track }) => ({
+    const downloaded = expected ? [] : await this.subtitleLibrary?.list(id) ?? [];
+    const subtitles = expected ? [] : (await this.sideloadableSubtitles(file)).filter(subtitle => !downloaded.some(record => record.sidecar_path === subtitle.path)).map(({ track }) => ({
       url: `/api/movies/${id}/subtitles/${track.order}${query}`, language: track.language, codec: track.codec, title: track.title, isForced: track.isForced, isHearingImpaired: track.isHearingImpaired
     }));
     // Only a capability request (the web player) lists the embedded text tracks; Android reads them from the file itself in direct play.

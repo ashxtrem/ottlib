@@ -27,7 +27,7 @@ function library(copies: string[], confirmed=true) {
   });
   const catalog=new CatalogRepository(db);
   function confirmTimeline() {
-    db.exec('UPDATE movies SET duration_ms=100000');
+    db.exec("UPDATE movies SET media_probe_status='completed',duration_ms=100000");
     const title=new CatalogTitleRepository(db).resolve('test');
     for (const file of catalog.pending()) {
       catalog.project(file.id,title,file.season,file.episode,'test');
@@ -188,12 +188,21 @@ describe('LibraryDeletionService', () => {
       expect((await app.inject({url:'/api/movies/1/duplicates'})).json()).toEqual([]);
       expect((await app.inject({method:'DELETE',url:'/api/movies/1/file?comparison=details',payload:{confirmed:true}})).statusCode).toBe(409);
       expect(paths.every(path=>existsSync(path))).toBe(true);
-      db.exec('UPDATE movies SET duration_ms=100000');
-      const revision=(await app.inject({url:'/api/catalog/review'})).json().revision;
+      db.exec("UPDATE movies SET media_probe_status='completed',duration_ms=100000");
+      db.exec("UPDATE movies SET media_probe_status='pending' WHERE id=2");
+      const review=async()=> (await app.inject({url:'/api/catalog/review'})).json().revision;
+      const pending=await app.inject({method:'POST',url:'/api/catalog/identity',
+        payload:{movieId:1,targetId:2,action:'timeline',expectedRevision:await review(),confirmed:true}});
+      expect(pending.statusCode).toBe(409);
+      db.exec("UPDATE movies SET media_probe_status='completed' WHERE id=2");
+      const revision=await review();
       const confirm=await app.inject({method:'POST',url:'/api/catalog/identity',
         payload:{movieId:1,targetId:2,action:'timeline',expectedRevision:revision,confirmed:true}});
       expect(confirm.statusCode).toBe(200);
       expect((await app.inject({url})).json().deletableIds).toEqual([1,2]);
+      new MovieRepository(db).clearMediaInfo(2);
+      expect((await app.inject({url})).json().deletableIds).toEqual([]);
+      expect((await app.inject({method:'DELETE',url:'/api/movies/1/file'})).statusCode).toBe(409);
     } finally {await app.close();db.close();}
   });
 
@@ -203,7 +212,7 @@ describe('LibraryDeletionService', () => {
       db.exec('UPDATE movies SET duration_ms=100000+id');
       expect((await service.eligibleCopies([1,2])).size).toBe(0);
       expect(await service.deleteCopy(1)).toMatchObject({status:409});
-      db.exec('UPDATE movies SET duration_ms=100000');
+      db.exec("UPDATE movies SET media_probe_status='completed',duration_ms=100000");
       expect(await service.deleteCopy(1)).toMatchObject({status:409});
       db.exec("UPDATE catalog_files SET timeline='verified'; UPDATE movies SET duration_ms=NULL");
       expect(await service.deleteCopy(1)).toMatchObject({status:409});

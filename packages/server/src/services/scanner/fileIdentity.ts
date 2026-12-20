@@ -1,6 +1,11 @@
+import { createHash } from 'node:crypto';
 import type { BigIntStats } from 'node:fs';
 
 export interface ScannedVersion { identity:string; size:number; mtimeMs:number }
+
+export function versionKey({identity,size,mtimeMs}:ScannedVersion) {
+  return createHash('sha256').update(JSON.stringify([identity,size,mtimeMs])).digest('hex');
+}
 
 export function matchesVersion(details:BigIntStats,version:ScannedVersion) {
   return details.isFile() && fileIdentity(details)===version.identity &&

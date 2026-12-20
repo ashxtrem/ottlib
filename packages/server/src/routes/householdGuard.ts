@@ -63,6 +63,8 @@ export function registerHouseholdGuard(app:FastifyInstance,policy:HouseholdPolic
       return deny();
     }
     if (scoped.has(path)) return;
+    // Downloaded and neighboring files have no verified association with this cut.
+    if (path==='/api/movies/:id/subtitles/:order') return deny();
     if (!media.has(path) && !byMovie.has(path)) return deny();
     if (path==='/api/movies/:id' && !['GET','HEAD'].includes(r.method)) return deny();
     if (!Number.isSafeInteger(id) || !policy.allowed(r.profileId,id)) return deny();

@@ -145,7 +145,7 @@ describe('native client endpoints', () => {
         posterFile:null,backdropFile:null,genres:[],cast:[],rating:null,runtime:116,imdbId:'tt2543164'});
       const first=lstatSync(join(media,'Arrival.2016.2160p.mkv'),{bigint:true});
       db.prepare('UPDATE movies SET mtime_ms=?,file_identity=? WHERE id=1').run(fileMtimeMs(first),fileIdentity(first));
-      db.prepare('UPDATE movies SET duration_ms=6960000 WHERE id=3').run();
+      db.prepare("UPDATE movies SET media_probe_status='completed',duration_ms=6960000 WHERE id=3").run();
       const review=await read('catalog/review');
       const confirm=await app.inject({method:'POST',url:'/api/catalog/identity',headers,
         payload:{movieId:3,targetId:1,action:'timeline',expectedRevision:review.revision,confirmed:true}});

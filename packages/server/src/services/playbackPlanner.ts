@@ -39,7 +39,7 @@ function audioSource(track: MediaTrack): AudioTrackSource {
 export class PlaybackPlanner {
   public constructor(private readonly options: PlaybackPlannerOptions) {}
 
-  public async plan(file: PlaybackMovie, profileId: number | undefined, request: PlaybackRequest, deviceId?: string): Promise<PlaybackPlan> {
+  public async plan(file: PlaybackMovie, profileId: number | undefined, request: PlaybackRequest, deviceId?: string, sourceVersion?:string): Promise<PlaybackPlan> {
     const known = await this.knownMovie(file, profileId);
     const info = known?.mediaInfo ?? null;
     if (!info) {
@@ -63,7 +63,7 @@ export class PlaybackPlanner {
     // The first open (no startMs yet) starts ffmpeg at the viewer's resume point, where the player will seek first.
     const startMs = request.startMs ?? known?.resumePositionMs ?? undefined;
     const handle = await this.options.sessions!.open({
-      movie: file, mediaInfo: info, decision, deviceId, startMs, keyframesMs: decision.mode === 'remux' ? keyframes ?? [] : [], maxHeight: request.maxHeight, audioChannels
+      movie: file, sourceVersion, mediaInfo: info, decision, deviceId, startMs, keyframesMs: decision.mode === 'remux' ? keyframes ?? [] : [], maxHeight: request.maxHeight, audioChannels
     });
     return { ...plan, hls: handle };
   }

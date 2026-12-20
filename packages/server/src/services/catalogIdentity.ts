@@ -46,7 +46,7 @@ export class CatalogIdentity {
         title=target.titleId;
         if (change.action==='timeline') {
           if (source.missing || target.missing || source.metadata_status!=='matched' || target.metadata_status!=='matched' ||
-              !source.duration || source.duration!==target.duration || source.titleId!==title ||
+              !source.duration || source.duration<=0 || source.duration!==target.duration || source.titleId!==title ||
               source.season!==target.season || source.episode!==target.episode ||
               this.files.peers(source.id).length ||
               !this.files.reconcile(source.id,target.id)) throw new CatalogError(409,'TIMELINE_CONFLICT');

@@ -28,7 +28,7 @@ export class CatalogRepository {
   }
   files(profile: number) {
     return this.db.prepare(`SELECT ${evidence},m.mtime_ms mtime,c.edition physicalEdition,c.title_id titleId,c.season,c.episode,COALESCE(m.metadata_year,m.parsed_year) year,
-      m.missing,m.video_height height,m.hdr_format hdr,m.overview,m.rating,m.duration_ms duration,m.poster_file poster,
+      m.missing,m.video_height height,m.hdr_format hdr,m.overview,m.rating,CASE WHEN m.media_probe_status='completed' THEN m.duration_ms END duration,m.poster_file poster,
       m.backdrop_file backdrop,m.collection_id collection,m.added_at added,p.position_ms position,w.watched,p.updated_at updated,
       l.sequence listed,m.size,m.runtime,t.languages,t.subtitles,CASE WHEN w.watched THEN w.updated_at END completedAt
       FROM catalog_files c JOIN movies m ON m.id=c.movie_id
@@ -53,7 +53,7 @@ export class CatalogRepository {
   }
   interchangeable(a:number,b:number) {
     const rows=this.db.prepare(`SELECT c.timeline,c.title_id,c.season,c.episode,m.duration_ms
-      FROM catalog_files c JOIN movies m ON m.id=c.movie_id WHERE c.movie_id IN (?,?)`).all(a,b) as {
+      FROM catalog_files c JOIN movies m ON m.id=c.movie_id WHERE c.movie_id IN (?,?) AND m.media_probe_status='completed'`).all(a,b) as {
       timeline:string|null;title_id:string|null;season:number|null;episode:number|null;duration_ms:number|null
     }[];
     if (rows.length!==2) return false;

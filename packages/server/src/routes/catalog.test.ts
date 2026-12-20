@@ -131,7 +131,7 @@ describe('catalogue projection',()=>{
   it('fences a prior generation across an owner-verified common timeline',async()=>{
     const {app,db,add,get}=fixture();
     add('movie');add('movie');
-    db.exec('UPDATE movies SET duration_ms=1800000');
+    db.exec("UPDATE movies SET media_probe_status='completed',duration_ms=1800000");
     const review=await get('catalog/review');
     const response=await app.inject({method:'POST',url:'/api/catalog/identity',
       payload:{action:'timeline',movieId:1,targetId:2,confirmed:true,expectedRevision:review.revision}});
@@ -150,7 +150,7 @@ describe('catalogue projection',()=>{
     const {app,db,add,get}=fixture();
     add('same');add('same');
     if (another) add('other');
-    db.exec('UPDATE movies SET duration_ms=1800000');
+    db.exec("UPDATE movies SET media_probe_status='completed',duration_ms=1800000");
     const review=await get('catalog/review');
     const verified=await app.inject({method:'POST',url:'/api/catalog/identity',
       payload:{action:'timeline',movieId:1,targetId:2,confirmed:true,expectedRevision:review.revision}});

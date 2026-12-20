@@ -1,5 +1,6 @@
 import { open } from 'node:fs/promises';
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import { versionKey } from '../services/scanner/fileIdentity.js';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { SegmentNotFoundError } from '../services/hls/hlsSession.js';
 import { SessionNotFoundError, type TranscodeSessionService } from '../services/hls/transcodeSessionService.js';
 import type { TranscodeInfoService } from '../services/transcodeInfoService.js';
@@ -14,6 +15,10 @@ export const hlsRoutes = {
 } as const;
 
 interface HlsParams { id: string; sessionId: string; n?: string }
+
+function expectedVersion(request:FastifyRequest) {
+  return request.verifiedMedia && versionKey(request.verifiedMedia);
+}
 
 function sendError(reply: FastifyReply, error: unknown) {
   if (error instanceof SessionNotFoundError || error instanceof SegmentNotFoundError) return reply.code(404).send({ error: error.message });
@@ -34,16 +39,16 @@ async function sendFile(reply: FastifyReply, path: Promise<string>) {
 export function registerHlsRoutes(app: FastifyInstance, sessions: TranscodeSessionService, info: TranscodeInfoService): void {
   app.get<{ Params: HlsParams }>(hlsRoutes.playlist, async (request, reply) => {
     try {
-      const body = sessions.playlist(Number(request.params.id), request.params.sessionId, request.streamGrantQuery);
+      const body = sessions.playlist(Number(request.params.id), request.params.sessionId, request.streamGrantQuery,expectedVersion(request));
       return reply.header('content-type', 'application/vnd.apple.mpegurl').header('cache-control', 'no-store').send(body);
     } catch (error) { return sendError(reply, error); }
   });
   app.get<{ Params: HlsParams }>(hlsRoutes.init, async (request, reply) => {
-    try { return await sendFile(reply, sessions.init(Number(request.params.id), request.params.sessionId)); } catch (error) { return sendError(reply, error); }
+    try { return await sendFile(reply, sessions.init(Number(request.params.id), request.params.sessionId,expectedVersion(request))); } catch (error) { return sendError(reply, error); }
   });
   app.get<{ Params: HlsParams }>(hlsRoutes.segment, async (request, reply) => {
     try {
-      return await sendFile(reply, sessions.segment(Number(request.params.id), request.params.sessionId, Number(request.params.n)));
+      return await sendFile(reply, sessions.segment(Number(request.params.id), request.params.sessionId, Number(request.params.n),expectedVersion(request)));
     } catch (error) { return sendError(reply, error); }
   });
   app.delete<{ Params: HlsParams }>(hlsRoutes.session, async (request, reply) => {

@@ -1,12 +1,13 @@
 import {randomUUID} from 'node:crypto';
 import {fileIdentity,fileMtimeMs} from '../services/scanner/fileIdentity.js';
-import {lstatSync,mkdtempSync,renameSync,rmSync,utimesSync,writeFileSync} from 'node:fs';
+import {mkdirSync,lstatSync,mkdtempSync,renameSync,rmSync,utimesSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {afterEach,it,expect,vi} from 'vitest';
 import {buildApp} from '../app.js';
 import {createDatabase} from '../db/db.js';
 import {FolderRepository} from '../repositories/folderRepository.js';
+import {DownloadedSubtitleRepository} from '../repositories/downloadedSubtitleRepository.js';
 import {MovieRepository} from '../repositories/movieRepository.js';
 import {PROFILE_SESSION_HEADER} from '@ottlib/shared';
 
@@ -81,6 +82,29 @@ it('protects selection, browse, media, legacy and direct links even with a stale
   expect((await call('/api/movies/2',replacement)).statusCode).toBe(200);
   db.prepare('UPDATE movies SET size=100 WHERE id=2').run();
   expect((await call('/api/movies/2',replacement)).statusCode).toBe(403);
+});
+
+it('withholds neighboring and downloaded subtitles from restricted profiles and grants',async()=>{
+  const {call,owner,select,root,db}=await setup();
+  writeFileSync(join(root,'Atlas.Unrated.en.srt'),'unrated');
+  mkdirSync(join(root,'subtitles'),{recursive:true});
+  const path=join(root,'subtitles','previous.srt');
+  writeFileSync(path,'previous');
+  new DownloadedSubtitleRepository(db).save({movie_id:1,provider:'test',remote_id:'1',language:'en',
+    release_name:'Previous',format:'srt',path,sidecar_path:null,hearing_impaired:0,forced:0});
+  await call('/api/profiles/1/pin',owner,'PUT',{pin:'1234'});
+  await call(policy,owner,'PUT',{...rule,allow:[1]});
+  const kid=await select(2);
+  const {grant}=(await call('/api/movies/1/media-grant',kid,'POST')).json();
+  const playback='/api/movies/1/playback';
+  const {subtitles}=(await call(playback,owner)).json();
+  expect(subtitles).toHaveLength(2);
+  expect((await call(playback,kid)).json().subtitles).toEqual([]);
+  for (const {url} of subtitles) {
+    expect((await call(url,owner)).statusCode).toBe(200);
+    expect((await call(url,kid)).statusCode).toBe(403);
+    expect((await call(url+'?grant='+grant)).statusCode).toBe(403);
+  }
 });
 
 it.each(['identity','size','mtime','unknown'])('blocks restricted delivery on stale or unverifiable %s',async change=>{

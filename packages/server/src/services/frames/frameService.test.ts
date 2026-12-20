@@ -25,6 +25,16 @@ const seek = (run: { args: string[] }) => run.args[run.args.indexOf('-ss') + 1];
 describe('FrameService', () => {
   afterEach(() => { framePreviewConfig.cacheSize = 300; });
 
+  it('isolates restricted previews from adult and previous file caches',async()=>{
+    const {service,runs}=fixture({auto:true});
+    const version={identity:'first',mtimeMs:1,size:5};
+    await service.frame(1,1000,'adult');
+    await service.frame(1,1000,'child',undefined,version);
+    await service.frame(1,1000,'child',undefined,version);
+    await service.frame(1,1000,'child',undefined,{...version,identity:'second'});
+    expect(runs).toHaveLength(3);
+  });
+
   it('grabs the keyframe at the rounded time as a small JPEG on stdout', async () => {
     const { service, runs } = fixture();
     const pending = service.frame(1, 12_345, 'a');
