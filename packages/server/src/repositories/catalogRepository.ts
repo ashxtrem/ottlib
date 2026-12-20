@@ -94,12 +94,22 @@ export class CatalogRepository {
     for (const id of ids) this.db.prepare('DELETE FROM playback_generations WHERE movie_id=?').run(id);
   }
   reconcile(a:number,b:number) {
-    // A conflict needs an explicit viewer choice. Never silently overwrite divergent watch states.
-    for (const [table,fields] of [['playback_progress','position_ms,duration_ms,shelf_id,queue_context'],['movie_watch_state','watched,shelf_id']]) {
-      const conflicting=this.db.prepare(`SELECT profile_id FROM (SELECT DISTINCT profile_id,${fields} FROM ${table}
-        WHERE movie_id IN (?,?)) GROUP BY profile_id HAVING count(*)>1`).get(a,b);
-      if (conflicting) return false;
-    }
+    // Compare a viewer's entire state. Combining a partial watch on one copy with a completion
+    // on another would manufacture a rewatch. An untouched copy has no state to conflict with.
+    const conflict = this.db.prepare(`
+      WITH viewers AS (
+        SELECT movie_id, profile_id FROM playback_progress WHERE movie_id IN (@a, @b)
+        UNION SELECT movie_id, profile_id FROM movie_watch_state WHERE movie_id IN (@a, @b)
+      ), states AS (
+        SELECT DISTINCT v.profile_id, p.position_ms, p.duration_ms, p.shelf_id AS progress_shelf,
+          p.queue_context, w.watched, w.shelf_id AS watched_shelf
+        FROM viewers v
+        LEFT JOIN playback_progress p USING (movie_id, profile_id)
+        LEFT JOIN movie_watch_state w USING (movie_id, profile_id)
+      )
+      SELECT profile_id FROM states GROUP BY profile_id HAVING count(*) > 1
+    `).get({ a, b });
+    if (conflict) return false;
     for (const [from,to] of [[a,b],[b,a]]) {
       this.db.prepare(`INSERT OR IGNORE INTO playback_progress(movie_id,profile_id,device_id,position_ms,duration_ms,updated_at,shelf_id,queue_context)
         SELECT ?,profile_id,device_id,position_ms,duration_ms,updated_at,shelf_id,queue_context FROM playback_progress WHERE movie_id=?`).run(to,from);

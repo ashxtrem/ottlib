@@ -128,6 +128,49 @@ describe('catalogue projection',()=>{
     expect((await app.inject({...lan,headers,url:'/api/profiles/current/list'})).json().total).toBe(0);
   });
 
+  it.each(['conflict', 'separate viewers', 'rewatch'])('reconciles complete viewer state for %s', async mode => {
+    const { app, db, add, movies } = fixture();
+    add('same'); add('same');
+    db.exec("UPDATE movies SET media_probe_status='completed',duration_ms=1800000");
+    const profiles = new ProfileRepository(db);
+    const owner = profiles.getOwner()!.id;
+    const second = profiles.create({ name: 'Second', color: '#17c964', pinHash: null }).id;
+    async function session(id: number) {
+      const result = await app.inject({ method: 'POST', url: '/api/profiles/' + id + '/select', payload: {} });
+      return { [PROFILE_SESSION_HEADER]: result.json().token };
+    }
+    const headers = await session(owner);
+    const other = await session(second);
+    async function save(id: number, terminal: boolean, viewer = headers) {
+      const path = '/api/movies/' + id;
+      const start = await app.inject({ url: path + '/playback?startProgress=1&intent=single', headers: viewer });
+      const order = { generation: start.json().progressGeneration, sequence: 1 };
+      const response = await app.inject(terminal
+        ? { method: 'POST', url: path + '/complete', headers: viewer, payload: { order } }
+        : { method: 'PUT', url: path + '/progress', headers: viewer, payload: { order, positionMs: 240000, durationMs: 1800000 } });
+      expect(response.statusCode).toBe(200);
+    }
+    if (mode === 'rewatch') await save(1, true);
+    await save(1, false);
+    if (mode !== 'rewatch') await save(2, true, mode === 'separate viewers' ? other : headers);
+    const review = (await app.inject({ url: '/api/catalog/review', headers })).json();
+    const response = await app.inject({ method: 'POST', url: '/api/catalog/identity', headers,
+      payload: { action: 'timeline', movieId: 1, targetId: 2, confirmed: true, expectedRevision: review.revision } });
+    if (mode === 'conflict') {
+      expect(response.statusCode).toBe(409);
+      expect(response.json().error).toBe('TIMELINE_CONFLICT');
+      expect(movies.get(1, owner)).toMatchObject({ watched: false, resumePositionMs: 240000 });
+      expect(movies.get(2, owner)).toMatchObject({ watched: true, resumePositionMs: null });
+      expect(db.prepare('SELECT count(*) FROM catalog_files WHERE timeline IS NOT NULL').pluck().get()).toBe(0);
+    } else {
+      expect(response.statusCode).toBe(200);
+      for (const id of [1, 2]) {
+        expect(movies.get(id, owner)).toMatchObject({ watched: mode === 'rewatch', resumePositionMs: 240000 });
+        expect(movies.get(id, second)).toMatchObject({ watched: mode === 'separate viewers', resumePositionMs: null });
+      }
+    }
+  });
+
   it('fences a prior generation across an owner-verified common timeline',async()=>{
     const {app,db,add,get}=fixture();
     add('movie');add('movie');
