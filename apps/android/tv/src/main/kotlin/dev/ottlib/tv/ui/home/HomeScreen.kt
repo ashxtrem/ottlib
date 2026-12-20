@@ -1,6 +1,5 @@
 package dev.ottlib.tv.ui.home
 
-import kotlinx.coroutines.launch
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -118,9 +117,16 @@ private fun HomeRows(rows: List<HomeRow>, viewModel: HomeViewModel, onOpenMovie:
     PivotScroll(pivot = RowPivot) { rowScroll ->
         val list = rememberLazyListState(cacheWindow = RowCacheWindow)
         val first = remember { FocusRequester() }
-        val scope = androidx.compose.runtime.rememberCoroutineScope()
-        androidx.activity.compose.BackHandler(enabled = list.firstVisibleItemIndex > 0) {
-            scope.launch { list.scrollToItem(0); androidx.compose.runtime.withFrameNanos { }; first.tryRequestFocus() }
+        var jumping by remember { mutableStateOf(false) }
+        androidx.activity.compose.BackHandler(enabled = list.firstVisibleItemIndex > 0 || (previous?.itemIndex ?: 0) > 0) {
+            jumping = true
+        }
+        var resetRow by remember { mutableStateOf(false) }
+        LaunchedEffect(jumping) {
+            if (jumping) {
+                list.scrollToItem(0)
+                resetRow = true
+            }
         }
         LazyColumn(state = list, contentPadding = PaddingValues(top = 8.dp, bottom = 48.dp), verticalArrangement = Arrangement.spacedBy(28.dp)) {
             items(rows, key = { it.key }) { row ->
@@ -128,6 +134,11 @@ private fun HomeRows(rows: List<HomeRow>, viewModel: HomeViewModel, onOpenMovie:
                     PosterRow(
                         title = row.title,
                         backdrop = viewModel::backdrop,
+                        resetToFirst = if (resetRow && row.key == rows.first().key) ({ finalAttempt ->
+                            val restored = runCatching { first.requestFocus() }.getOrDefault(false)
+                            if (restored || finalAttempt) { resetRow = false; jumping = false }
+                            restored
+                        }) else null,
                         wide = row.key == HomeViewModel.CONTINUE_KEY,
                         initialId = target.itemId.takeIf { target.rowKey == row.key },
                         items = row.items,

@@ -34,6 +34,8 @@ class CompareViewModel(
     private var loading: kotlinx.coroutines.Job? = null
     private val state = MutableStateFlow<LoadState<CopyComparison>>(LoadState.Loading)
     val comparison: StateFlow<LoadState<CopyComparison>> = state.asStateFlow()
+    private val pending = MutableStateFlow<CopyColumn?>(null)
+    val pendingDelete = pending.asStateFlow()
     private val working = MutableStateFlow(false)
     val deleting: StateFlow<Boolean> = working.asStateFlow()
     private val failure = MutableStateFlow<String?>(null)
@@ -66,6 +68,7 @@ class CompareViewModel(
         val bound = viewer ?: return
         val comparison = (state.value as? LoadState.Loaded)?.value ?: return
         if (working.value || bound != api.watchViewer() || !comparison.eligible(copyId)) return
+        pending.value = comparison.columns.first { it.movieId == copyId }
         working.value = true
         viewModelScope.launch {
             try {
@@ -73,7 +76,7 @@ class CompareViewModel(
                 check(copyId in api.comparison(movieId, bound).deletableIds) { "This version is now comparison only." }
                 val survivor = api.deleteConfirmedCopy(copyId, bound).survivorId
                 if (bound != api.watchViewer()) return@launch
-                appScope.launch { continueWatching.remove(copyId) }
+                appScope.launch { if (bound == api.watchViewer()) continueWatching.remove(copyId) }
                 check(survivor > 0 && survivor != copyId) { "The server did not identify a surviving copy." }
                 when {
                     copyId == movieId -> outcomes.send(CompareEvent.OpenOther(survivor))
@@ -86,6 +89,7 @@ class CompareViewModel(
                 failure.value = error.userMessage()
                 load()
             } finally {
+                pending.value = null
                 working.value = false
             }
         }

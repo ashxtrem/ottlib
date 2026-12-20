@@ -85,6 +85,7 @@ fun OttlibNavHost(deepLinkMovieId: MutableStateFlow<Long?>) {
     dev.ottlib.tv.ui.components.BrowseOptionsProvider(play = { id, fromStart ->
         container.playbackSequence.select(emptyList(), shelf = null)
         nav.navigate(Routes.player(id, fromStart))
+        nav.currentBackStackEntry?.savedStateHandle?.set("directCardStart", true)
     }) {
     NavHost(nav, startDestination = Routes.CONNECT) {
         composable(Routes.CONNECT, arguments = listOf(navArgument("auto") { type = NavType.BoolType; defaultValue = true })) { entry ->
@@ -169,15 +170,17 @@ fun OttlibNavHost(deepLinkMovieId: MutableStateFlow<Long?>) {
             Routes.PLAYER,
             arguments = listOf(navArgument("id") { type = NavType.LongType }, navArgument("fromStart") { type = NavType.BoolType; defaultValue = false }),
         ) { entry ->
+            // A card can open the player directly, even from another title’s recommendations.
+            val origin = if (entry.savedStateHandle.get<Boolean>("directCardStart") == true) Routes.PLAYER else Routes.DETAILS
             PlayerScreen(
                 movieId = entry.arguments!!.getLong("id"),
                 fromStart = entry.arguments!!.getBoolean("fromStart"),
                 onExit = { nav.popBackStack() },
                     onNext = { id ->
-                        nav.navigate(Routes.details(id)) { popUpTo(Routes.DETAILS) { inclusive = true } }
+                        nav.navigate(Routes.details(id)) { popUpTo(origin) { inclusive = true } }
                         nav.navigate(Routes.player(id, false))
                     },
-                    onDetails = { id -> nav.navigate(Routes.details(id)) { popUpTo(Routes.DETAILS) { inclusive = true } } },
+                    onDetails = { id -> nav.navigate(Routes.details(id)) { popUpTo(origin) { inclusive = true } } },
             )
         }
     }

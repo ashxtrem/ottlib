@@ -54,6 +54,8 @@ import dev.ottlib.core.model.SubtitleDownloadRequest
 import dev.ottlib.core.model.SubtitleDownloadResponse
 import okhttp3.HttpUrl
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -74,6 +76,10 @@ class OttlibApi(
     private val profileToken: ((HttpUrl) -> String?)? = null,
     private val baseUrl: () -> HttpUrl?,
 ) {
+    private val removals = MutableSharedFlow<Pair<WatchViewer, Long>>(extraBufferCapacity = 16)
+    val removedFiles = removals.asSharedFlow()
+    private val clears = MutableSharedFlow<Pair<WatchViewer, Long>>(extraBufferCapacity = 16)
+    val clearedProgress = clears.asSharedFlow()
     private val changes = MutableStateFlow(0L)
     val libraryRevision = changes.asStateFlow()
     private val metadataChanges = MutableStateFlow(0L)
@@ -166,7 +172,10 @@ class OttlibApi(
             .delete("""{"confirmed":true}""".toRequestBody(jsonType)).build()
         val strict = client.newBuilder().retryOnConnectionFailure(false).followRedirects(false).build()
         val body = strict.newCall(request).awaitBody()
-        if (viewer == watchViewer()) changed()
+        if (viewer == watchViewer()) {
+            removals.emit(viewer to id)
+            changed()
+        }
         return OttlibJson.decodeFromString(body)
     }
 
@@ -220,8 +229,8 @@ class OttlibApi(
     suspend fun setAutoSkipDefaults(defaults: AutoSkipDefaults): AutoSkipDefaults =
         send("PUT", url("/api/profiles/current/auto-skip"), OttlibJson.encodeToString(AutoSkipDefaults.serializer(), defaults))
 
-    suspend fun setWatched(id: Long, watched: Boolean): Movie {
-        val viewer = requireWatchViewer()
+    suspend fun setWatched(id: Long, watched: Boolean, viewer: WatchViewer = requireWatchViewer()): Movie {
+        check(viewer == watchViewer())
         val payload = OttlibJson.encodeToString(WatchStateUpdate.serializer(), WatchStateUpdate(watched))
         return send<Movie>("PUT", viewer.origin.resolve("/api/movies/$id/watch-state")!!, payload, viewer)
             .also { watched(viewer, id, it.watched, it.resumePositionMs) }
@@ -231,9 +240,15 @@ class OttlibApi(
         return send<PlaybackProgressResult>("PUT", viewer.origin.resolve("/api/movies/$id/progress")!!, payload, viewer)
             .also { if (it.applied && it.watched) watched(viewer, id, true, it.resumePositionMs) }
     }
-    suspend fun clearProgress(id: Long) {
-        client.newCall(Request.Builder().url(url("/api/movies/$id/progress")).delete().build()).awaitBody()
-        changed()
+    suspend fun clearProgress(id: Long, viewer: WatchViewer = requireWatchViewer()) {
+        check(viewer == watchViewer())
+        val request = Request.Builder().url(url("/api/movies/$id/progress", viewer))
+            .tag(WatchViewer::class.java, viewer).delete().build()
+        client.newCall(request).awaitBody()
+        if (viewer == watchViewer()) {
+            clears.emit(viewer to id)
+            changed()
+        }
     }
 
     /**

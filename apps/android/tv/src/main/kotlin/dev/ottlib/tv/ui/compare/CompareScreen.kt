@@ -56,13 +56,16 @@ fun CompareScreen(movieId: Long, onDetails: (Long) -> Unit, onOpenOther: (Long) 
     val container = appContainer()
     val viewModel = viewModel(key = "compare-$movieId") { CompareViewModel(container.api, container.continueWatching, container.appScope, movieId) }
     val state by viewModel.comparison.collectAsStateWithLifecycle()
-    val deleting by viewModel.deleting.collectAsStateWithLifecycle()
     val deleteError by viewModel.deleteError.collectAsStateWithLifecycle()
-    var pendingDelete by remember { mutableStateOf<CopyColumn?>(null) }
+    var selected by remember { mutableStateOf<CopyColumn?>(null) }
+    val inFlight by viewModel.pendingDelete.collectAsStateWithLifecycle()
+    val deleting = inFlight != null
+    val pendingDelete = inFlight ?: selected
+    androidx.activity.compose.BackHandler(enabled = deleting) { }
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
-            pendingDelete = null
+            selected = null
             when (event) {
                 is CompareEvent.OpenOther -> onOpenOther(event.movieId)
                 CompareEvent.Close -> onBack()
@@ -72,33 +75,33 @@ fun CompareScreen(movieId: Long, onDetails: (Long) -> Unit, onOpenOther: (Long) 
 
     val back = remember { FocusRequester() }
     val allowed by container.canMaintain.collectAsStateWithLifecycle()
-    LaunchedEffect(allowed, deleteError) {
-        if (!allowed || deleteError != null) pendingDelete = null
+    LaunchedEffect(allowed, deleteError, deleting) {
+        if (!allowed || deleting || deleteError != null) selected = null
     }
     LaunchedEffect(state, pendingDelete, deleteError, allowed) {
         if (pendingDelete == null && deleteError == null) back.tryRequestFocus()
     }
     Column(Modifier.fillMaxSize().padding(top = 24.dp)) {
-        OutlinedButton(onClick = onBack, modifier = Modifier.padding(horizontal = ScreenPadding).focusRequester(back)) { Text("Back") }
+        OutlinedButton(enabled = !deleting, onClick = onBack, modifier = Modifier.padding(horizontal = ScreenPadding).focusRequester(back)) { Text("Back") }
         Text("Compare copies", style = MaterialTheme.typography.headlineMedium, color = OttlibColors.Foreground, modifier = Modifier.padding(horizontal = ScreenPadding))
         Text(if (allowed) stringResource(dev.ottlib.tv.R.string.browse_comparison_delete) else stringResource(dev.ottlib.tv.R.string.browse_comparison_help), style = MaterialTheme.typography.bodyMedium, color = OttlibColors.Muted, modifier = Modifier.padding(horizontal = ScreenPadding, vertical = 4.dp))
         when (val current = state) {
             LoadState.Loading -> LoadingMessage()
             is LoadState.Failed -> ErrorMessage(current.message, actionLabel = "Back", onAction = onBack)
             is LoadState.Loaded -> if (current.value.columns.size < 2) EmptyMessage("No other copies of this title are in your library.")
-            else Copies(current.value, allowed && !deleting, onDetails, onDelete = { pendingDelete = it })
+            else Copies(current.value, allowed && !deleting, { if (!deleting) onDetails(it) }, onDelete = { selected = it })
         }
     }
 
-    if (allowed) pendingDelete?.let { copy ->
+    if (allowed || deleting) pendingDelete?.let { copy ->
         ConfirmDialog(
             title = "Delete this copy from disk?",
             message = "This permanently deletes the video file from the server's drive. It does not go to the Recycle Bin and cannot be undone.",
             details = "${copy.fileName}\n${copy.filePath}\nThe other copies stay in your library. Subtitle files beside the video are not touched.",
             confirmLabel = "Delete file permanently",
             busy = deleting,
-            onConfirm = { pendingDelete = null; viewModel.delete(copy.movieId) },
-            onDismiss = { pendingDelete = null },
+            onConfirm = { viewModel.delete(copy.movieId) },
+            onDismiss = { selected = null },
         )
     }
     deleteError?.let { message ->

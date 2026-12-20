@@ -61,6 +61,7 @@ class LibraryViewModel(
         .stateIn(viewModelScope, SharingStarted.Eagerly, state.value)
     private val window = dev.ottlib.core.presentation.CursorWindow()
     private var page: Job? = null
+    private var recount: Job? = null
     private var viewer = api.watchViewer()
     private var firstPageRevision = 0L
     private val requestRevisions = mutableMapOf<Long, Long>()
@@ -98,6 +99,20 @@ class LibraryViewModel(
                 loadGenres()
             }
         }
+        viewModelScope.launch {
+            api.clearedProgress.collect { (bound, id) ->
+                if (bound != viewer || bound != api.watchViewer()) return@collect
+                requestRevisions[id] = api.watchedEdits.value.revision
+                state.update { current ->
+                    current.copy(items = current.items.map { if (it.id == id) it.copy(resumePositionMs = null) else it })
+                }
+            }
+        }
+        viewModelScope.launch {
+            api.removedFiles.collect { (bound, id) ->
+                if (bound == viewer && bound == api.watchViewer()) removeCopy(id)
+            }
+        }
         // A finished sync may have added titles (and genres): refresh the grid and the genre choices.
         viewModelScope.launch {
             sync.outcomes.collect {
@@ -105,6 +120,38 @@ class LibraryViewModel(
                     loadGenres()
                     reload()
                 }
+            }
+        }
+    }
+
+    private fun removeCopy(id: Long) {
+        val current = state.value
+        recount?.cancel()
+        val visible = current.items.withoutHidden(hidden.value)
+        val index = visible.indexOfFirst { it.id == id }
+        if (lastFocusedId == id) {
+            lastFocusedId = visible.getOrNull(index + 1)?.id ?: visible.getOrNull(index - 1)?.id
+        }
+        val remaining = current.items.filterNot { it.id == id }
+        val loaded = remaining.size != current.items.size
+        requestRevisions.remove(id)
+        state.value = current.copy(
+            items = remaining,
+            total = if (loaded) current.total?.let { (it - 1).coerceAtLeast(0) } else current.total,
+        )
+        if (current.loading) {
+            // A stale page may still contain the removed file. Reissue that page with the same keyset cursor.
+            page?.cancel()
+            fetch(current.nextCursor)
+        } else if (!loaded && current.nextCursor != null) {
+            // An unloaded candidate may or may not have matched this particular grid's filters.
+            val bound = viewer
+            recount = viewModelScope.launch {
+                try {
+                    val count = api.movies(current.filters.query(null).copy(limit = 1), bound).total
+                    if (bound == api.watchViewer()) state.update { it.copy(total = count) }
+                } catch (error: CancellationException) { throw error }
+                catch (_: Exception) { state.update { it.copy(total = null) } }
             }
         }
     }
@@ -127,6 +174,7 @@ class LibraryViewModel(
     }
 
     fun reload() {
+        recount?.cancel()
         window.reset()
         page?.cancel()
         viewer = api.watchViewer()
@@ -149,20 +197,22 @@ class LibraryViewModel(
         if (viewer == api.watchViewer()) fetch(current.nextCursor) else reload()
     }
 
+    private fun LibraryFilters.query(cursor: String?) = MovieQuery(
+            watched = watched,
+            genre = genre,
+            mediaType = mediaType,
+            sort = sort,
+            limit = PAGE_SIZE,
+            cursor = cursor,
+            actor = actor,
+            collection = collectionId,
+        )
+
     private fun fetch(cursor: String?) {
         state.update { it.copy(loading = true, error = null, paused = false) }
         val filters = state.value.filters
         val requestedViewer = viewer
-        val query = MovieQuery(
-            watched = filters.watched,
-            genre = filters.genre,
-            mediaType = filters.mediaType,
-            sort = filters.sort,
-            limit = PAGE_SIZE,
-            cursor = cursor,
-            actor = filters.actor,
-            collection = filters.collectionId,
-        )
+        val query = filters.query(cursor)
         page = viewModelScope.launch {
             val revision = api.watchedEdits.value.revision
             if (cursor == null) firstPageRevision = revision

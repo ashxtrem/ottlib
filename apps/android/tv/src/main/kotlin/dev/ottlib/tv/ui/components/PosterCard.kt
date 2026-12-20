@@ -48,14 +48,15 @@ val PosterWidth: Dp = 124.dp
 private val posterShape = RoundedCornerShape(10.dp)
 
 @Composable
-fun PosterCard(item: PosterItem, onClick: () -> Unit, modifier: Modifier = Modifier, wide: Boolean = false, width: Dp = PosterWidth, onFocused: () -> Unit = {}) {
+fun PosterCard(item: PosterItem, onClick: () -> Unit, modifier: Modifier = Modifier, wide: Boolean = false, allowCardActions: Boolean = true, width: Dp = PosterWidth, onFocused: () -> Unit = {}) {
     var focused by remember { mutableStateOf(false) }
     val play = LocalCardPlay.current
     var menu by remember(item.id) { mutableStateOf(false) }
     val reduced = LocalBrowse.current.reduced
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
-    if (menu) CardActions(item, onClick, play) { menu = false }
+    if (allowCardActions && menu) CardActions(item, onClick, play) { menu = false }
     Column(modifier.width(width).onPreviewKeyEvent { event ->
+        if (!allowCardActions) return@onPreviewKeyEvent false
         val key = event.nativeKeyEvent
         when (key.keyCode) {
             KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
@@ -79,7 +80,7 @@ fun PosterCard(item: PosterItem, onClick: () -> Unit, modifier: Modifier = Modif
     }) {
         Card(
             onClick = onClick,
-            onLongClick = { menu = true },
+            onLongClick = if (allowCardActions) ({ menu = true }) else null,
             modifier = Modifier.fillMaxWidth().aspectRatio(if (wide) 16f / 9f else 2f / 3f).semantics { contentDescription = item.description() }.onFocusChanged { state ->
                 focused = state.isFocused
                 if (state.isFocused) onFocused()

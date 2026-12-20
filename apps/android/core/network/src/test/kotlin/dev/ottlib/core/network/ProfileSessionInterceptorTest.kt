@@ -33,6 +33,31 @@ class ProfileSessionInterceptorTest {
     private fun get(target: MockWebServer) = client.newCall(Request.Builder().url(target.url("/api/x")).build()).execute()
 
     @Test
+    fun clearProgressKeepsCapturedSessionAndSkipsPublicationAfterSwitch() = runTest {
+        var active = server.url("/")
+        var token = "alice"
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                active = other.url("/")
+                token = "bob"
+                chain.proceed(chain.request())
+            }
+            .addInterceptor(ProfileSessionInterceptor({ token }) { _, _ -> })
+            .build()
+        val api = OttlibApi(client, { token }) { active }
+        server.enqueue(MockResponse().setResponseCode(204))
+        val viewer = checkNotNull(api.watchViewer())
+        api.clearProgress(7, viewer)
+        val sent = server.takeRequest()
+        assertEquals("/api/movies/7/progress", sent.path)
+        assertEquals("DELETE", sent.method)
+        assertEquals("alice", sent.getHeader("x-profile-session"))
+        assertEquals(0L, api.libraryRevision.value)
+        assertTrue(runCatching { api.clearProgress(7, viewer) }.exceptionOrNull() is IllegalStateException)
+        assertEquals(0, other.requestCount)
+    }
+
+    @Test
     fun sendsTheHeaderOnlyToTheOriginThatHasAToken() {
         server.enqueue(MockResponse().setBody("{}"))
         other.enqueue(MockResponse().setBody("{}"))

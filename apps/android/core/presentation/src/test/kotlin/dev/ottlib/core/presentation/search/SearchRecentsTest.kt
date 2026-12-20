@@ -88,6 +88,17 @@ class SearchRecentsTest {
                 vm.retry()
                 val result = vm.results.first { it is LoadState.Loaded && it.value.isNotEmpty() } as LoadState.Loaded
                 assertEquals(61L, result.value.single().id)
+                vm.lastFocusedId = 61L
+                val watched = TestJson.movie(61).replace("\"watched\":false", "\"watched\":true")
+                server.enqueue(MockResponse().setBody(watched))
+                api.setWatched(61, true)
+                advanceTimeBy(500)
+                runCurrent()
+                val edited = vm.results.value as LoadState.Loaded
+                assertEquals(61L, edited.value.single().id)
+                assertEquals(true, edited.value.single().watched)
+                assertEquals(61L, vm.lastFocusedId)
+                assertEquals(4, server.requestCount)
                 server.takeRequest()
                 repeat(2) { assertEquals("after60", server.takeRequest().requestUrl?.queryParameter("cursor")) }
             } finally {

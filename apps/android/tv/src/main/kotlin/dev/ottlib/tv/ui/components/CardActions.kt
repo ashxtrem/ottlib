@@ -28,13 +28,13 @@ internal fun CardActions(item: PosterItem, details: () -> Unit, play: (Long, Boo
     var error by remember { mutableStateOf<String?>(null) }
 
     fun update(remove: Boolean) {
-        if (busy || viewer != app.api.watchViewer()) return
+        if (busy || viewer == null || viewer != app.api.watchViewer()) return
         busy = true
         scope.launch {
             try {
-                if (remove) app.api.clearProgress(item.id) else app.api.setWatched(item.id, !item.watched)
+                if (remove) app.api.clearProgress(item.id, viewer) else app.api.setWatched(item.id, !item.watched, viewer)
                 if (viewer == app.api.watchViewer() && (remove || !item.watched)) {
-                    app.appScope.launch { app.continueWatching.remove(item.id) }
+                    app.appScope.launch { if (viewer == app.api.watchViewer()) app.continueWatching.remove(item.id) }
                 }
                 dismiss()
             } catch (cancelled: CancellationException) { throw cancelled }

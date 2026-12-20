@@ -54,6 +54,7 @@ class SearchViewModel(
     private var request: kotlinx.coroutines.Job? = null
     private var viewer = api.watchViewer()
     private var term = ""
+    private val revisions = mutableMapOf<Long, Long>()
     private var raw = emptyList<PosterItem>()
     private var next: String? = null
     private val page = MutableStateFlow(SearchPage())
@@ -73,6 +74,7 @@ class SearchViewModel(
         request?.cancel()
         viewer = api.watchViewer()
         term = value
+        revisions.clear()
         raw = emptyList()
         next = null
         window.reset()
@@ -99,9 +101,13 @@ class SearchViewModel(
             kotlinx.coroutines.delay(delayMs)
             try {
                 if (bound != api.watchViewer()) return@launch
+                val revision = api.watchedEdits.value.revision
                 val response = api.movies(query, bound)
                 if (bound != api.watchViewer()) return@launch
-                val added = response.items.map { it.toPosterItem { path -> api.resolve(path, bound) } }
+                val added = response.items.map {
+                    revisions.putIfAbsent(it.id, revision)
+                    it.toPosterItem { path -> api.resolve(path, bound) }.withEdits()
+                }
                 check(window.accept(response.nextCursor, added.withoutHidden(hidden.value).isNotEmpty())) {
                     "The server repeated a page."
                 }
@@ -120,6 +126,13 @@ class SearchViewModel(
         }
     }
 
+    private fun PosterItem.withEdits(): PosterItem {
+        val edits = api.watchedEdits.value
+        if (edits.viewer != viewer) return this
+        val edit = edits.byMovie[id]?.takeIf { it.revision > (revisions[id] ?: 0) } ?: return this
+        return copy(watched = edit.watched, resumePositionMs = edit.resumePositionMs)
+    }
+
     /** Recent searches for the current server and profile, newest first. */
     val recents: StateFlow<List<String>> = recentScope
         .flatMapLatest { scope -> if (scope == null) flowOf(emptyList()) else recentSearches.flow(scope) }
@@ -127,8 +140,35 @@ class SearchViewModel(
 
     init {
         viewModelScope.launch {
-            combine(query, recentScope, api.libraryRevision) { text, scope, revision -> Triple(text.trim(), scope, revision) }
+            combine(query, recentScope, api.metadataRevision) { text, scope, revision -> Triple(text.trim(), scope, revision) }
                 .distinctUntilChanged().collect { restart(it.first) }
+        }
+        viewModelScope.launch {
+            api.watchedEdits.collect { edits ->
+                if (raw.isEmpty() || edits.viewer != viewer || viewer != api.watchViewer()) return@collect
+                raw = raw.map { it.withEdits() }
+                publish()
+            }
+        }
+        viewModelScope.launch {
+            api.clearedProgress.collect { (bound, id) ->
+                if (bound != viewer || bound != api.watchViewer() || raw.none { it.id == id }) return@collect
+                revisions[id] = api.watchedEdits.value.revision
+                raw = raw.map { if (it.id == id) it.copy(resumePositionMs = null) else it }
+                publish()
+            }
+        }
+        viewModelScope.launch {
+            api.removedFiles.collect { (bound, id) ->
+                if (bound != viewer || bound != api.watchViewer() || term.isEmpty()) return@collect
+                val index = raw.indexOfFirst { it.id == id }
+                if (index >= 0) {
+                    raw = raw.filterNot { it.id == id }
+                    if (lastFocusedId == id) lastFocusedId = raw.getOrNull(index)?.id ?: raw.lastOrNull()?.id
+                    publish()
+                }
+                if (page.value.busy) { request?.cancel(); fetch() }
+            }
         }
         viewModelScope.launch { hidden.collect { if (raw.isNotEmpty()) publish() } }
         // A query counts as a search once it has stayed put for a while after the results debounce.

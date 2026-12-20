@@ -146,6 +146,27 @@ class LibraryWatchScopeTest {
         }
     }
 
+    @Test fun deletedCopyLeavesItsNeighbourFocusedAndCountUpdated() = runTest {
+        server { request ->
+            when (request.requestUrl?.encodedPath) {
+                "/api/movies" -> TestJson.page(TestJson.listItem(5), TestJson.listItem(7), TestJson.listItem(9))
+                "/api/movies/7/file" -> """{"survivorId":9}"""
+                else -> null
+            }
+        }.use { server ->
+            val api = OttlibApi(OkHttpClient()) { server.url("/") }
+            withLibrary(api) { vm ->
+                vm.uiState.first { it.items.size == 3 }
+                vm.lastFocusedId = 7L
+                api.deleteConfirmedCopy(7, checkNotNull(api.watchViewer()))
+                val changed = vm.uiState.first { it.items.size == 2 }
+                assertEquals(listOf(5L, 9L), changed.items.map { it.id })
+                assertEquals(2, changed.total)
+                assertEquals(9L, vm.lastFocusedId)
+            }
+        }
+    }
+
     @Test fun failedCursorWaitsForRetryWithoutDroppingEarlierItems() = runTest {
         val calls = java.util.concurrent.atomic.AtomicInteger()
         server { request ->

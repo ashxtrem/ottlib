@@ -136,9 +136,12 @@ class DetailsViewModel(
     }
 
     fun clearProgress() = mutate {
-        api.clearProgress(movieId)
-        backgroundScope.launch { continueWatching.remove(movieId) }
-        state.value = LoadState.Loaded(api.movie(movieId))
+        val viewer = api.watchViewer() ?: return@mutate
+        api.clearProgress(movieId, viewer)
+        if (viewer != api.watchViewer()) return@mutate
+        backgroundScope.launch { if (viewer == api.watchViewer()) continueWatching.remove(movieId) }
+        val current = api.movie(movieId, viewer)
+        if (viewer == api.watchViewer()) state.value = LoadState.Loaded(current)
     }
 
     fun toggleHidden() {

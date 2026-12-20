@@ -62,6 +62,10 @@ class CompareSafetyTest {
         server.enqueue(MockResponse().setBody(details))
         server.enqueue(MockResponse().setBody("""{"survivorId":3}"""))
         vm.delete(1)
+        assertEquals(1L, vm.pendingDelete.value?.movieId)
+        assertTrue(vm.deleting.value)
+        vm.delete(3)
+        assertEquals(1L, vm.pendingDelete.value?.movieId)
         vm.delete(1)
         assertEquals(CompareEvent.OpenOther(3), vm.events.first())
         repeat(4) { server.takeRequest() }
@@ -78,6 +82,8 @@ class CompareSafetyTest {
         server.enqueue(MockResponse().setBody(details))
         vm.delete(1)
         vm.deleteError.first { it != null }
+        assertNull(vm.pendingDelete.value)
+        assertFalse(vm.deleting.value)
         vm.comparison.first { it is LoadState.Loaded }
         assertEquals(5, server.requestCount)
         repeat(5) { assertEquals("GET", server.takeRequest().method) }

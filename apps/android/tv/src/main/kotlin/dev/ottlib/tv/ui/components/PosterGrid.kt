@@ -28,6 +28,7 @@ fun PosterGrid(
     items: List<PosterItem>,
     onOpen: (PosterItem) -> Unit,
     modifier: Modifier = Modifier,
+    allowCardActions: Boolean = true,
     onNearEnd: () -> Unit = {},
     onFocused: (PosterItem) -> Unit = {},
     focusItemId: Long? = null,
@@ -61,6 +62,7 @@ fun PosterGrid(
             PosterCard(
                 item,
                 onClick = { onOpen(item) },
+                allowCardActions = allowCardActions,
                 onFocused = {
                     onFocused(item)
                     if (index >= items.size - 14) onNearEnd()

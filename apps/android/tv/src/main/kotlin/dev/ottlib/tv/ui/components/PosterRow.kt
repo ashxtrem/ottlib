@@ -28,6 +28,7 @@ fun PosterRow(
     wide: Boolean = false,
     backdrop: (suspend (Long) -> String?)? = null,
     initialId: Long? = null,
+    resetToFirst: ((Boolean) -> Boolean)? = null,
     horizontalPadding: Dp = ScreenPadding,
 ) {
     Column(modifier) {
@@ -40,6 +41,14 @@ fun PosterRow(
         val scroll = androidx.compose.foundation.lazy.rememberLazyListState(
             initialFirstVisibleItemIndex = items.indexOfFirst { it.id == initialId }.coerceAtLeast(0),
         )
+        androidx.compose.runtime.LaunchedEffect(resetToFirst != null) {
+            if (resetToFirst == null) return@LaunchedEffect
+            scroll.scrollToItem(0)
+            repeat(8) {
+                androidx.compose.runtime.withFrameNanos { }
+                if (resetToFirst(it == 7)) return@LaunchedEffect
+            }
+        }
         LazyRow(
             state = scroll,
             modifier = Modifier.focusRestorer(),
