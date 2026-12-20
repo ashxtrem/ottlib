@@ -18,7 +18,7 @@ node $qa web
 
 ## Android
 
-Use only unlocked, already booted disposable clones with clean app data, disabled cloud restore and built debug APKs. Substitute the actual dedicated serial and AVD name for each example. Do not target an everyday emulator or use an unqualified adb command.
+Use only unlocked, already booted disposable clones with clean app data, disabled cloud restore and built debug APKs. On mobile, acknowledge the Android full screen tutorial before the run so it cannot intercept Back. Substitute the actual dedicated serial and AVD name for each example. Do not target an everyday emulator or use an unqualified adb command.
 
 ```powershell
 $env:ADB = 'E:/programs/androidSDK/platform-tools/adb.exe'

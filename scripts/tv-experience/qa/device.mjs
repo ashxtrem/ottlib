@@ -126,11 +126,13 @@ export async function browse({ root, origin, requests, save, mediaStarts, unmatc
       }
     }
     for (let i = 0; i < 20 && !streaming(); i++) await wait(400);
-    await wait(1400);
+    // Give the mobile emulator time to rotate and render its first decoded frame.
+    await wait(tv ? 1400 : 4500);
     await shot('playing');
     assert(streaming(), 'No successful media response');
     await key('BACK');
     await wait(900);
+    await find(n => n.label === 'All files' || play(n));
     await shot('back');
     await find(title);
     record(await shell('dumpsys', 'meminfo', pkg).then(out => out.match(/TOTAL PSS:.*|TOTAL\s+\d+.*/g)));
