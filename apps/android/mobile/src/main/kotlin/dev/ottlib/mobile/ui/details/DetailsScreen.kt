@@ -92,15 +92,15 @@ fun DetailsScreen(
                     onOpenMovie = onOpenMovie,
                     onClearProgress = viewModel::clearProgress,
                     onManageMetadata = if (canMaintain) ({ metadataOpen = true }) else null,
-                    onPlayElsewhere = if (external == null) null else {
+                    onPlayElsewhere = if (external == null) null else ({
                         handoffScope.launch {
-                            val active = external ?: return@launch
+                            val active = external
                             if (!container.mayHandoff(active)) return@launch
                             val url = viewModel.streamUrl(active)
                             if (!container.mayHandoff(active)) return@launch
                             if (url == null || !openInExternalPlayer(context, url, current.value.title)) Toast.makeText(context, dev.ottlib.mobile.R.string.household_no_player, Toast.LENGTH_LONG).show()
                         }
-                    },
+                    }),
                     extras = DetailsExtras(logoUrl, ratings, castMembers, collection),
                     onOpenActor = onOpenActor,
                     onOpenCollection = onOpenCollection,
