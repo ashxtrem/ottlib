@@ -1,3 +1,5 @@
+import { BlockedProfile } from './components/BlockedProfile';
+import { ApiError } from './hooks/apiClient';
 import { useAccessPinActions,useAuthStatus } from './hooks/useAccessPin';
 import { HistoryPage } from './household/History';
 import { Policies } from './household/Policies';
@@ -94,15 +96,20 @@ function CatalogueRoutes() {
 }
 
 function HeaderLayout() {
-  const {caps,scope,isPending,isError,refetch}=useCapabilities(true);
+  const {caps,scope,isPending,isError,error,refetch,owner}=useCapabilities(true);
+  const {pathname}=useLocation();
   const current=useCurrentProfile();
   const deselect=useDeselectProfile();
+  if(error instanceof ApiError && error.status===403)return <BlockedProfile selectedId={current.data?.profile.id}/>;
   if(current.data && (isPending || (isError && (!caps || caps.features.protectedMedia))))return <section className="space-y-3 p-6">
     <p>{isPending?'Connecting…':'Wake the server computer manually and check your network.'}</p>
     <button className={button} onClick={()=>refetch()}>Retry connection</button>
     <button className={button} onClick={()=>deselect.mutate()}>Switch profile</button>
   </section>;
-  return <Sections key={scope} restricted={!!caps?.features.restricted}/>;
+  // Keep the owner editor mounted across classification changes, never across account or server changes.
+  const key=pathname==='/kids' && owner && caps?.features.kids===1
+    ?JSON.stringify([caps.installationId,caps.dataEpoch,caps.profileId,'policy-editor']):scope;
+  return <Sections key={key} restricted={!!caps?.features.restricted}/>;
 }
 
 function ScanRefresh() {useRefreshCatalog();return <ScanStatusBanner/>;}

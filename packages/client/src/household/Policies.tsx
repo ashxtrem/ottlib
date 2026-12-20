@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect,useState } from 'react';
 import { policySchema,type Policy } from '@ottlib/shared/household';
 import { useProfiles } from '../hooks/useProfile';
 import { useMovie } from '../hooks/useMovies';
@@ -64,7 +64,18 @@ function Draft({path,rule}:{path:string;rule:Policy|null}) {
 function PolicyForm({id}:{id:number}) {
   const path='/api/profiles/'+id+'/policy';
   const query=usePrivate<Policy|null>(path);
-  return query.data===undefined?<p>{query.isPending?'Loading…':'Policy unavailable'}</p>:<Draft path={path} rule={query.data}/>;
+  // Classification increments the policy revision. Retain the form while the new scope loads,
+  // and reset it only if this profile's actual saved rule changed.
+  const [previous,remember]=useState<Policy|null>();
+  useEffect(()=>{if(query.data!==undefined)remember(query.data);},[query.data]);
+  const rule=query.data===undefined?previous:query.data;
+  return <>
+    {query.data===undefined && <p role="status">{query.isPending?'Loading…':'Policy unavailable'}
+      {query.isError && <button className={button} onClick={()=>query.refetch()}>Retry</button>}</p>}
+    {rule!==undefined && <fieldset disabled={query.data===undefined}>
+      <Draft key={JSON.stringify(rule)} path={path} rule={rule}/>
+    </fieldset>}
+  </>;
 }
 
 export function Policies() {

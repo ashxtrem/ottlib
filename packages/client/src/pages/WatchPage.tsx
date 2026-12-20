@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { BlockedProfile } from '../components/BlockedProfile';
+import { ApiError } from '../hooks/apiClient';
+import { usePlaybackFile } from '../hooks/usePlaybackFile';
 import { useActivity } from '../household/useActivity';
 import { MarkerSkip } from '../household/Markers';
 import { usePrivate } from '../household/useHousehold';
@@ -64,16 +67,16 @@ function useLeaveWatch(movieId: number): () => void {
 export function WatchPage() {
   const movieId = positiveInt(useParams().id) ?? 0;
   const [params] = useSearchParams();
-  const {caps,scope,isPending,isError,refetch}=useCapabilities(true);
+  const {caps,scope,isPending,isError,error,refetch}=useCapabilities(true);
   const prefs=usePreferences();
   const requested=entry(params,useLocation().state);
   const intent=caps?.features.queue===1?requested.intent:undefined;
   const shelfId=intent?requested.shelfId:positiveInt(params.get('shelf'));
   const lookup=!!movieId && caps?.features.fileLookup===1;
-  const file=usePrivate<CatalogFile>('/api/catalog/file/'+movieId,lookup);
+  const profile = useCurrentProfile().data;
+  const file=usePlaybackFile(movieId,scope,lookup,profile?.token ?? null);
   const series=lookup?(file.data?.seasonId?file.data.titleId:undefined):params.get('series') ?? undefined;
   const run=Number(params.get('run')) || 0;
-  const profile = useCurrentProfile().data;
   const profileId = profile?.profile.id;
   const token = profile?.token ?? null;
   const viewer = useMemo(() => profileId === undefined ? undefined : { profileId, token, scope:scope ?? undefined, origin: window.location.origin }, [profileId, token, scope]);
@@ -84,6 +87,7 @@ export function WatchPage() {
   // The current title's <video> (null between titles): only the iOS path, which fullscreens the video itself, needs it.
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
   const screen = useFullscreen(container, video);
+  if(error instanceof ApiError && error.status===403)return <BlockedProfile selectedId={profileId}/>;
   if(profile && (isPending || (isError && (!caps || caps.features.protectedMedia)))) return <button className="p-6" onClick={()=>refetch()}>{isError?'Retry connection':'Connecting…'}</button>;
 
   if(caps?.features.preferences===1 && prefs.isLoading) return <p>Loading playback preferences…</p>;
