@@ -57,6 +57,7 @@ import { SavedFilterRepository } from './repositories/savedFilterRepository.js';
 import { CatalogProjection } from './services/catalogProjection.js';
 import { CatalogService } from './services/catalogService.js';
 import { CatalogFeed } from './services/catalogFeed.js';
+import { ArtworkAccess } from './services/artworkAccess.js';
 import { CatalogArtwork } from './services/catalogArtwork.js';
 import { ProfilePolicyRepository } from './repositories/profilePolicyRepository.js';
 import { HouseholdPolicy } from './services/householdPolicy.js';
@@ -211,7 +212,8 @@ export function buildApp(db: Database.Database, appDataPath: string, port: numbe
       if (pins.enabled()) info.features.accessPin=1;
       return info;
     });
-  registerCatalogRoutes(app, catalog, new CatalogArtwork(catalogFiles, appDataPath, locate, playbackBusy, playback),
+  registerCatalogRoutes(app, catalog, new CatalogArtwork(catalogFiles, appDataPath, locate, playbackBusy, playback,
+    new ArtworkAccess(new InstallationRepository(db), policy, pins, profileSessions)),
     overrides.localMaintenanceOnly ?? false, new CatalogIdentity(catalog, profileRecords, catalogFiles,
       new CatalogTitleRepository(db), new IdentityChangeRepository(db),profileLists,new DisplacedViewerStateRepository(db)), catalogEnabled);
   registerProfileRoutes(app, new ProfileService(profileRecords, profilePins, profileSessionRecords), profileSessions, new LocalResetService(profileRecords, pins), overrides.localMaintenanceOnly);

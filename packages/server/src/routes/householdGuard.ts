@@ -95,8 +95,14 @@ export function registerHouseholdGuard(app:FastifyInstance,policy:HouseholdPolic
     if (policy.active || policy.flags.kids) reply.header('Cache-Control','private, no-store');
     // A probe, frame extraction or segment request may have waited for a file that changed.
     if (reply.statusCode>=400) return payload;
-    const stale=r.verifiedMedia && !await policy.verifiedMedia(Number((r.params as {id:string}).id));
-    if (stale || ((r.verifiedMedia || ['GET','HEAD'].includes(r.method)) && epoch!==policy.refresh())) {
+    const artwork = r.routeOptions.url === '/api/artwork/:id/:kind/:width/:rev';
+    const id = Number((r.params as {id?:string})?.id);
+    // CatalogArtwork verifies the file immediately before its final synchronous
+    // session and policy checks. Never reopen an async gap after those checks.
+    const stale = !artwork && r.verifiedMedia && !await policy.verifiedMedia(id);
+    const revoked = artwork && ((r.streamGrantQuery && policy.resolve(r.streamGrantQuery.slice('?grant='.length), id) !== r.profileId) ||
+      (token && r.profileSessions.sessionProfile(token) !== r.profileId));
+    if (stale || revoked || ((r.verifiedMedia || ['GET','HEAD'].includes(r.method)) && epoch!==policy.refresh())) {
       (payload as {destroy?:()=>void})?.destroy?.();
       reply.code(403).removeHeader('content-length').removeHeader('content-range');
       return null;
