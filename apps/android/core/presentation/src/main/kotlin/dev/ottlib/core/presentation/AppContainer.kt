@@ -52,7 +52,13 @@ import java.util.concurrent.TimeUnit
  * Manual dependency wiring shared by the TV and phone apps. Each app supplies what differs between form factors
  * ([continueWatching], and [InstalledApp] for self-updates).
  */
-class AppContainer(context: Context, val continueWatching: ContinueWatchingPublisher, installedApp: InstalledApp, private val groupedBrowse: Boolean) {
+class AppContainer(
+    context: Context,
+    val continueWatching: ContinueWatchingPublisher,
+    installedApp: InstalledApp,
+    private val groupedBrowse: Boolean,
+    private val bufferTargetBytes: Int? = null,
+) {
     /** Outlives screens: used for work that must finish after a screen closes (final progress save). */
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -262,7 +268,7 @@ class AppContainer(context: Context, val continueWatching: ContinueWatchingPubli
     val autoPlayStreak = AutoPlayStreak()
     val discovery = ServerDiscovery(context)
     private val application = context.applicationContext
-    fun playerFactory(viewer: WatchViewer?) = OttlibPlayerFactory(application, mediaClient(viewer))
+    fun playerFactory(viewer: WatchViewer?) = OttlibPlayerFactory(application, mediaClient(viewer), bufferTargetBytes)
 
     val imageCalls: okhttp3.Call.Factory = object : okhttp3.Call.Factory {
         override fun newCall(request: okhttp3.Request): okhttp3.Call =
