@@ -51,6 +51,29 @@ describe('LibraryDeletionService', () => {
     } finally { db.close(); }
   });
 
+  it('retires a deleted highest ID across restarts and leaves ordinary rescans on their original ID', async () => {
+    const { db, directory, service, paths } = library(['Arrival.720p.mkv', 'Arrival.2160p.mkv']);
+    try {
+      expect(await service.deleteCopy(2)).toEqual({ ok: true, survivorId: 1 });
+      expect(existsSync(paths[1])).toBe(false);
+    } finally { db.close(); }
+
+    const reopened = createDatabase(join(directory, 'data'));
+    try {
+      const movies = new MovieRepository(reopened);
+      const filename = 'Other.mkv';
+      const path = join(directory, 'media', filename);
+      writeFileSync(path, 'other');
+      const stat = lstatSync(path, { bigint: true });
+      const entry = { folderId: 1, filename, path, title: 'Other', year: null, size: 5,
+        mtimeMs: fileMtimeMs(stat), fileIdentity: fileIdentity(stat), seenAt: '2026-01-01T00:00:00.000Z' };
+      expect(movies.upsertScanned(entry)).toMatchObject({ id: 3, inserted: true });
+      expect(movies.upsertScanned(entry)).toMatchObject({ id: 3, inserted: false });
+      expect(movies.get(2)).toBeUndefined();
+      expect(movies.get(1)?.title).toBe('Arrival');
+    } finally { reopened.close(); }
+  });
+
   it('refuses to delete the only copy', async () => {
     const { movies, db, paths, service } = library(['Arrival.2160p.mkv']);
     try {

@@ -334,8 +334,8 @@ export class MovieRepository {
       const identity = movie.fileIdentity ?? null;
       const changed = !existing || existing.size !== movie.size || Math.abs(existing.mtime_ms - movie.mtimeMs) > 0.001
         || (Boolean(existing.file_identity) && existing.file_identity !== identity);
-      this.db.prepare(`INSERT INTO movies (folder_id, canonical_path, raw_filename, parsed_title, parsed_year, size, mtime_ms, last_seen_at, metadata_status, missing, file_identity)
-        VALUES (@folderId, @path, @filename, @title, @year, @size, @mtimeMs, @seenAt, 'pending', 0, @identity)
+      this.db.prepare(`INSERT INTO movies (id, folder_id, canonical_path, raw_filename, parsed_title, parsed_year, size, mtime_ms, last_seen_at, metadata_status, missing, file_identity)
+        VALUES (COALESCE(@existingId, (SELECT highest_movie_id + 1 FROM installation_state)), @folderId, @path, @filename, @title, @year, @size, @mtimeMs, @seenAt, 'pending', 0, @identity)
         ON CONFLICT(canonical_path) DO UPDATE SET folder_id = excluded.folder_id, raw_filename = excluded.raw_filename,
         parsed_title = excluded.parsed_title, parsed_year = excluded.parsed_year,
         size = excluded.size, mtime_ms = excluded.mtime_ms, file_identity = excluded.file_identity,
@@ -348,7 +348,7 @@ export class MovieRepository {
         picture_width = CASE WHEN @changed THEN NULL ELSE movies.picture_width END,
         picture_height = CASE WHEN @changed THEN NULL ELSE movies.picture_height END,
         credits_status = CASE WHEN @changed THEN 'pending' ELSE movies.credits_status END,
-        credits_chapter_ms = CASE WHEN @changed THEN NULL ELSE movies.credits_chapter_ms END`).run({ ...movie, identity, changed: Number(changed) });
+        credits_chapter_ms = CASE WHEN @changed THEN NULL ELSE movies.credits_chapter_ms END`).run({ ...movie, existingId: existing?.id ?? null, identity, changed: Number(changed) });
       const row = this.db.prepare('SELECT id FROM movies WHERE canonical_path = ?').get(movie.path) as { id: number };
       if (existing && changed) this.resetForRematch(row.id);
       return {

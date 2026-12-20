@@ -3,7 +3,7 @@ import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 /** The schema version the code expects; every migration added later bumps it. Stored as the database's `user_version`. */
-export const SCHEMA_VERSION = 29;
+export const SCHEMA_VERSION = 30;
 
 export const BACKUP_KINDS = ['pre-update', 'daily', 'manual', 'before-restore'] as const;
 export type BackupKind = (typeof BACKUP_KINDS)[number];
