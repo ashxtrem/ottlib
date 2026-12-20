@@ -68,13 +68,18 @@ try {
   app = buildApp(db, data, port);
   app.log.level = 'silent';
   const requests = [];
+  const mediaStarts = [];
+  app.addHook('onRequest', async req => {
+    const route = req.routeOptions.url;
+    if (/\/api\/(stream|hls)\//.test(route)) mediaStarts.push({ route, time: Date.now() });
+  });
   app.addHook('onResponse', async (req, res) => {
     requests.push({ route: req.routeOptions.url, status: res.statusCode, ms: res.elapsedTime });
   });
   await app.hlsSessions.start();
   const origin = await app.listen({ host: '127.0.0.1', port });
   console.log(origin);
-  const options = { origin, root, save, requests, unmatch: () => movies.markUnmatched(1) };
+  const options = { origin, root, save, requests, mediaStarts, unmatch: () => movies.markUnmatched(1) };
   try {
     if (mode === 'metrics') await measure(options);
     else {
@@ -85,6 +90,7 @@ try {
     }
   } finally {
     save('requests', requests);
+    save('media-starts', mediaStarts);
   }
 } finally {
   await app?.close();

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { promisify } from 'node:util';
 
-export async function browse({ root, origin, requests, save, unmatch }, mode, serial, avd) {
+export async function browse({ root, origin, requests, save, mediaStarts, unmatch }, mode, serial, avd) {
   assert.match(serial ?? '', /^emulator-\d+$/, 'Specify a disposable emulator serial');
   assert(avd, 'Specify the expected disposable AVD name');
   const adb = async (...args) => (await promisify(execFile)(process.env.ADB || 'adb', ['-s', serial, ...args],
@@ -129,7 +129,7 @@ export async function browse({ root, origin, requests, save, unmatch }, mode, se
     record(await shell('dumpsys', 'meminfo', pkg).then(out => out.match(/TOTAL PSS:.*|TOTAL\s+\d+.*/g)));
     await shell('am', 'force-stop', pkg);
     unmatch();
-    const restart = requests.length;
+    const restart = mediaStarts.length;
     await shell('am', 'start', '-W', '-n', pkg + '/.MainActivity');
     await find(n => n.label.includes('Nothing on Home yet'));
     await shot('unmatched-home');
@@ -142,7 +142,7 @@ export async function browse({ root, origin, requests, save, unmatch }, mode, se
     } else await tap(files);
     await find(title);
     await shot('unmatched-files');
-    assert(!requests.slice(restart).some(r => /\/api\/(stream|hls)\//.test(r.route)), 'Unexpected playback');
+    assert.equal(mediaStarts.length, restart, 'Unexpected playback');
   } catch (error) {
     record(error.message);
     await shot('failure').catch(() => {});
