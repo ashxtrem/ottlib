@@ -6,7 +6,7 @@ OttLib is a self-hosted movie-library app for a trusted home network. Point it a
 
 - Scan one or more media folders, with configurable extensions and ignored paths.
 - Match movies against TMDb, with OMDb as a fallback, and cache artwork locally.
-- Browse a responsive poster grid; search, filter, sort, and mark titles watched per device.
+- Browse movies and series, filter results, save titles to My List and resume across devices on the same profile.
 - Review duplicate copies and their technical details.
 - Play locally, hand off to a LAN player, open in Android media players, or stream with byte-range support.
 - Watch on Android TV / Google TV with a native app: remote-friendly browsing, a built-in player with resume, and automatic server discovery.
@@ -14,6 +14,8 @@ OttLib is a self-hosted movie-library app for a trusted home network. Point it a
 - Schedule rescans and review scan progress/history.
 - Optionally require an access PIN on every browser and app.
 - Optional, off by default: search your own qBittorrent's installed search plugins and hand releases back to it.
+
+See [viewing and TV shortcuts](docs/viewing.md), [server switches, API v1 and rollback](docs/catalogue-operations.md) and [release checks](docs/experience-release.md). These guides describe the current source tree. Check your installed release for available features.
 
 ## Screenshots
 
@@ -74,7 +76,7 @@ Edit `config/config.json` before starting the server when you need a different p
 
 Metadata keys, library folders, schedules, and qBittorrent credentials are managed in the Settings page rather than committed to the repository.
 
-Torrent search is off by default. To use it, tick **Torrent search** in Settings, enable **Tools → Options → Web UI** in qBittorrent, create Web UI credentials, and add its URL and credentials in OttLib's Settings page. OttLib ships no search plugins; it uses whatever you have installed in qBittorrent. Anyone who can reach OttLib can use this integration, so set an access PIN if your network isn't private.
+Torrent search is off by default. To use it, tick **Torrent search** in Settings, enable **Tools → Options → Web UI** in qBittorrent, create Web UI credentials, and add its URL and credentials in OttLib's Settings page. OttLib uses the search plugins installed in qBittorrent. Use a trusted LAN and set an access PIN. Local-only maintenance limits handoffs to the server computer.
 
 ## Android TV app
 
@@ -97,7 +99,7 @@ adb shell cmd package compile -m speed-profile -f dev.ottlib.tv
 
 `--user 0` matters on TVs with a second user profile: without it the app can land in a profile the home screen doesn't show. The `compile` step applies the bundled Compose performance profiles right away; a sideloaded app otherwise runs unoptimised until Android's overnight maintenance, and scrolling stutters.
 
-**Sync** (top right of the navigation bar) asks the server to rescan its library folders, so files you add on the PC show up in the app. It only finds new and removed files; it does not refresh metadata (do that from the web app). It follows the scan and reports "Library synced: N new titles" (or "Library is up to date").
+When maintenance is allowed, **Sync** asks the server to rescan its library folders, so files you add on the PC show up in the app. It checks for new and removed files. Use the web app to refresh metadata. It follows the scan and reports "Library synced: N new titles" (or "Library is up to date").
 
 On first launch the app lists Ottlib servers found on the network (mDNS, `_ottlib._tcp`), or you can type the address shown under **Settings → Server info** in the web app. Discovery answers on every real LAN adapter (virtual 169.254.x.x adapters are skipped); if the list stays empty, check that Windows Firewall allows Node.js inbound UDP. Set `"advertise": false` in `config/config.json` to turn discovery off.
 
@@ -120,9 +122,9 @@ Layouts follow the window, not the device: on a Galaxy Z Fold the cover screen g
 - Pinch to switch between Fit and Zoom; the picture button has every picture mode (Smart fill, forced 16:9 / 4:3 / 2.39:1).
 - Leaving the app while a video plays shrinks it into picture-in-picture. Half-folded like a laptop (Flex mode), the video sits above the fold with the controls below.
 
-The sync button (top bar of Home and Library) rescans the server's library folders for new and removed files, the same as **Sync** on the TV; metadata is not refreshed.
+When maintenance is allowed, the sync button rescans the server's library folders for new and removed files, the same as **Sync** on the TV. Use the web app to refresh metadata.
 
-Resume positions and watched state are per device, as on the TV. The phone must be on the same network as the server.
+Resume positions and watched state follow the selected profile across the phone, TV and web. Android hidden titles stay on the device. The phone must be on the same network as the server.
 
 Both apps update themselves from GitHub releases: a banner offers each new release, and **Settings → App updates** has a manual check and an off switch. Builds signed with the debug key can't install releases; see [docs/install.md](docs/install.md#updating-the-apps).
 
@@ -150,7 +152,7 @@ config/     Bootstrap configuration example
 
 ## Notes
 
-OttLib is designed for a single home LAN. There are no user accounts; instead you can set an optional **access PIN** (Settings → Access PIN, 4–8 digits). With a PIN set, every browser and the TV and phone apps must enter it once; repeated wrong PINs lock the client out for increasing periods. Without a PIN, anyone on your network can browse and stream. Either way, keep OttLib behind your local network: it serves plain HTTP and is not hardened for the public internet.
+OttLib is designed for a single home LAN. You can set an optional **access PIN** (Settings → Access PIN, 4–8 digits). With a PIN set, every browser and the TV and phone apps must enter it once. Repeated wrong PINs lock the client out for increasing periods. With the default unrestricted Home profile and no access PIN, anyone on your network can browse and stream. Keep OttLib behind your local network. It serves plain HTTP and is not hardened for the public internet.
 
 ### Server-local maintenance
 
@@ -160,7 +162,7 @@ If you use a local reverse proxy or tunnel, preserve the original Host and forwa
 
 ### Playback links and request logs
 
-When the library access PIN is enabled, copied or downloaded playback links can be used for up to 24 hours. Reopen playback from a signed-in OttLib app to obtain a new link. Links issued before the expiring-link update stop working after upgrading. Changing the access PIN rotates the signing secret immediately, invalidates outstanding playback links, and requires other devices to sign in again.
+When the library access PIN is enabled and no restricted profiles exist, signed playback links last up to 24 hours. With active household restrictions, old stream keys are refused and [file-specific grants](docs/catalogue-operations.md#optional-household-services) last up to two hours. Reopen playback from a signed-in OttLib app to obtain a new link. Links issued before the expiring-link update stop working after upgrading. Changing the access PIN rotates the signing secret immediately, invalidates outstanding playback links, and requires other devices to sign in again.
 
 Server request logs record HTTP method, route pattern, status, and elapsed time. The repository's Windows launcher replaces `data/logs/server-startup.log` each time it starts. Delete old saved logs if they may contain full request URLs. Configure proxies or other log collectors to omit query strings as well.
 

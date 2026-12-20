@@ -4,7 +4,8 @@ A library can have up to six profiles, so each person in the house can keep thei
 
 - resume positions (where each movie was left off)
 - watched marks
-- hidden titles
+- hidden titles on the web
+- My List and catalogue preferences
 - play history
 
 Shelves and settings are shared by everyone. Profiles are stored on the server, not on a device, so if you start a movie on your phone and pick the same profile on the TV, it resumes at the same point.
@@ -26,12 +27,12 @@ Open **Settings → Profiles** to see the list.
 | Action | Who can do it |
 | --- | --- |
 | Add a profile (up to six in total) | **Home** only |
-| Rename or change the colour of a profile | That profile, or **Home** |
-| Set, change or clear a PIN | That profile (it must type its current PIN to change it), or **Home** |
-| Clear someone else's PIN | **Home** only |
+| Rename or change the colour of a profile | An unrestricted viewer for their own profile, or **Home** |
+| Set or change a profile PIN | An unrestricted viewer for their own profile with the current PIN if set, or **Home** for another profile. Restricted viewers must ask **Home**. |
+| Clear a profile PIN | Only when no household restrictions are active. Viewers can clear their own PIN with the current PIN. Only **Home** can clear someone else's PIN. |
 | Delete a profile | **Home** only. Home itself cannot be deleted. |
 
-Deleting a profile also deletes its watch progress, watched marks, hidden titles and play history.
+Deleting a profile also deletes its watch progress, watched marks, server-side hidden titles, My List and play history. With local-only maintenance enabled, manage other profiles directly on the server computer.
 
 Names must be unique (ignoring capitals) and up to 24 characters.
 
@@ -39,11 +40,11 @@ Names must be unique (ignoring capitals) and up to 24 characters.
 
 A profile PIN is 4 to 8 digits. It stops family members from seeing or changing each other's lists.
 
-A profile PIN is **not security**. It only keeps the lists apart. Anyone on your network who can reach the library can still stream the files, with or without a profile PIN. To keep people off the server itself, use the **access PIN** (**Settings → Access PIN**). That is a separate setting: it guards the whole server, while profile PINs only guard each profile's lists.
+The **access PIN** gates the server. A **profile PIN** protects a viewer's profile. Without household restrictions, a profile PIN alone leaves media links accessible. Use a trusted LAN. With [restricted profiles](catalogue-operations.md#optional-household-services), every unrestricted profile needs a PIN and media access requires current authorization.
 
 ## Forgotten PINs
 
-**Another profile's PIN:** ask Home to clear it. In **Settings → Profiles**, Home sees **Clear PIN** on every other profile. Then set a new one if you want.
+For another profile's forgotten PIN, ask **Home** to open **Settings → Profiles**, select that profile and use **Change PIN** to set a replacement. With local-only maintenance enabled, do this on the server computer at localhost. While any household restriction is active, the server refuses **Clear PIN** for every profile.
 
 **Home's PIN or the access PIN:** these can only be reset from the server computer. Requests from other devices are refused.
 
@@ -66,9 +67,11 @@ The web player stores the latest pending save locally for the current library an
 
 Older players can still send progress without a generation. Those saves follow the previous arrival-order behavior. An older player can mark a title complete from a previous session or restore progress after completion when mixed with updated players.
 
+Android also keeps pending ordered saves. Reconnect to the original server and profile and retry before clearing app data. See [TV controls and troubleshooting](viewing.md#when-playback-fails).
+
 ## Playing on a desktop
 
-Playing a movie on a desktop computer opens it in **VLC** and starts where the profile left off.
+Use the built-in web player for progress reporting. On the server computer, the local player option can launch **VLC** at the saved position.
 
 If VLC is not installed, OttLib says so and offers two choices: get VLC from [videolan.org](https://www.videolan.org/), or open the file in your default player.
 

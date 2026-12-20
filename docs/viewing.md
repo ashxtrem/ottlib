@@ -1,0 +1,46 @@
+# Watching across devices
+
+This guide covers the current source tree. Installed releases and older servers may have fewer controls. See [server options and recovery](catalogue-operations.md) before enabling experimental features.
+
+## Find a title
+
+Select the same server and profile on each device. In grouped views, a series can occupy one card even if it spans many files. Open the series, check the season and episode number, then pick an episode or the suggested resume point. Check the affected count before marking a season watched or unwatched. Refresh if the list changes during confirmation.
+
+- **Missing episode** — A gap between known episodes can interrupt playback. Check the library folder and scan status. An unknown finale or an unmatched filename may leave the sequence incomplete.
+- **Unresolved title** — Search for the individual file title. Check year and metadata before asking the owner to correct its match. Missing artwork alone does not mean the file is offline.
+- **Multiple versions** — Compare runtime, resolution, HDR, audio and subtitles, then select the exact file. A longer cut may have its own position. Grouping two versions under one title does not establish matching timelines.
+- **Missing page** — Retry the failed page. If the catalogue changed, refresh the results and repeat the search. Check hidden titles and active filters before rescanning.
+
+My List belongs to a profile. Shared shelves belong to the library. Hiding on Android applies to that device. Web hiding follows the profile. A saved filter reflects new matching titles as the library changes.
+
+The server stores Home row order and visibility, personalization, language preferences and separate autoplay choices for series and ordered shelves per profile. Defaults use the server row order, no hidden rows, personalization on, no language preference and both autoplay options on. Individual clients may offer only some of these controls. TV artwork, larger text and reduced motion are local choices. **Standard** is the default Home presentation. Try **Cinematic** in TV Settings and return to Standard if scrolling slows down.
+
+## What plays next
+
+Starting a single film from search does not queue the other results. In clients using explicit queues, choose series playback for consecutive episodes or start an ordered shelf to follow its sequence. Resume can restore a saved queue. Starting the title as a single item leaves that queue behind. Collections require confirmation. Check the next title when the order changes, an episode is missing, a version is uncertain or the next title was already watched. Restricted profiles use single-item playback.
+
+If a newer session takes over, reopen the title to get its current position. A backward seek can update an ongoing session even after the watched threshold. A confirmed completion ends that session. Older clients can still overwrite newer progress. See [profiles and pending saves](profiles.md#playback-across-devices).
+
+## TV remote
+
+| While watching | Action |
+| --- | --- |
+| Controls hidden | Press OK to pause or play. Press Up or Down to show controls. |
+| Short skip | Tap Left or Right with controls hidden. Rewind and Fast Forward keys also work. Quick taps add up. |
+| Preview a seek | Hold Left or Right, or focus the timeline and press Left or Right. Move to the target, then press OK to jump. Back cancels before the idle timeout commits the jump. |
+| Picture | Hold OK with controls hidden, or press Menu or Info. |
+| Menus | Move with the D-pad and select with OK. Press Back to close the active panel before leaving playback. |
+
+Under **Settings → Playback**, these three TV options start off. Change one at a time and reopen playback.
+
+- **Unified player controls** adds a timeline, Audio & subtitles, Picture, Episodes where available and More. More includes diagnostics, Credits, external playback and speed when supported. Disable the option to return to the previous controls.
+- **Match display refresh rate** depends on the display, OS and connected equipment. A brief black screen is possible. Turn it off if switching disrupts audio or the picture fails to return.
+- **Try server conversion once after a decoder failure** allows a single recovery attempt. Check server FFmpeg availability and encoder load if it fails. Try a lower resolution or a different version.
+
+## When playback fails
+
+- Check that the server is awake, the file is mounted and the selected profile can still open it. Reopen the title after a PIN change or expired link. Discovery cannot wake a sleeping server.
+- Browser and Android codec support varies. Direct playback can use byte ranges. Remuxing changes the container and conversion may re-encode audio or video. A height cap, incompatible video or an unsafe MP4 seek index can require video encoding even for a track change. Missing FFmpeg, a busy encoder or unsupported HDR may prevent playback.
+- Under **Audio & subtitles**, check the actual selected track. The unified TV controls adjust text delay in 100 ms steps up to five seconds either way. Reset returns to zero. Burned-in text is part of the picture. Image subtitles and styled ASS may need conversion or another player. See [subtitle setup](subtitles.md).
+- External players may lack authorization for protected media and may leave progress unchanged. Keep the built-in player for reliable progress reporting. On a phone, check playback after returning from picture-in-picture or folding the display before starting another session.
+- If progress remains pending, reconnect as the original viewer. On TV open **Settings → Playback → Retry pending saves**. Check free storage if saving fails. Discard only a save you are prepared to lose.
