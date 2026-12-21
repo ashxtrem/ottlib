@@ -25,6 +25,43 @@ class StereoCaptionsTest {
         assertTrue(pair(32, 70, .7f, StereoLayout.TopBottom) { _, y -> y % 50 in 2..17 })
     }
 
+    @Test fun depthOffsetAndDifferentEdgesStillProduceOneCaption() {
+        // Full-SBS video with a separate 1920px PGS plane. The crop includes
+        // two 250px-wide copies with a variable depth offset on each cue.
+        for (distance in listOf(930, 957, 960, 978)) {
+            val width = distance + 250
+            val paired = isStereoPair(StereoLayout.SideBySide, width, 149, width / 1920f) { y, row ->
+                row.fill(0)
+                if (y in 60..85) return@isStereoPair
+                for (x in 0 until 250) {
+                    if (x % 14 >= 9) continue
+                    row[x] = -1
+                    row[x + distance] = if (x % 14 == 8 && y % 2 == 0) 0 else 0xeefefefe.toInt()
+                }
+            }
+            assertTrue("separation $distance", paired)
+        }
+    }
+
+    @Test fun matchingBoundsAloneAreNotEnough() {
+        assertFalse(pair(1207, 149, 1207f / 1920) { x, _ ->
+            val pos = x % 957
+            pos <= 249 && (pos == 0 || pos == 249 || pos % 12 == if (x < 957) 3 else 9)
+        })
+        // Repeated artwork far from the expected eye positions.
+        assertFalse(pair(1140, 80, 1140f / 1920) { x, _ -> x % 800 < 340 })
+    }
+
+    @Test fun fullFrameWorkIsBounded() {
+        var reads = 0
+        assertTrue(isStereoPair(StereoLayout.SideBySide, 3840, 2160, 1f) { _, row ->
+            reads++
+            row.fill(-1, 800, 1100)
+            row.fill(-1, 2720, 3020)
+        })
+        assertTrue(reads <= 64)
+    }
+
     @Test fun regularSubtitlesArePreserved() {
         assertFalse(pair(84, 20, .4f) { _, _ -> true })
         assertFalse(pair(84, 20) { _, _ -> false })
