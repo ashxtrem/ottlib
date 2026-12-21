@@ -4,8 +4,7 @@ import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import android.view.ViewGroup
-import android.widget.FrameLayout
+import android.view.View
 import androidx.annotation.OptIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -19,16 +18,23 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.media3.common.Player
-import androidx.media3.common.text.Cue
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
+import dev.ottlib.core.data.CaptionStyle
+import dev.ottlib.core.model.PictureArea
 import dev.ottlib.tv.ProjectorPlayback
 
 /** On GP01 the projector unpacks the video surface. Android overlays are already screen-wide. */
 @OptIn(UnstableApi::class)
 @Composable
-internal fun ProjectorCaptions(view: PlayerView, player: Player, controlsVisible: Boolean) {
+internal fun ProjectorCaptions(
+    view: PlayerView,
+    player: Player,
+    controlsVisible: Boolean,
+    captions: CaptionStyle,
+    pictureArea: PictureArea?,
+) {
     if (!ProjectorPlayback.isGp520) return
     val subtitles = view.subtitleView ?: return
     val resolver = view.context.contentResolver
@@ -56,51 +62,25 @@ internal fun ProjectorCaptions(view: PlayerView, player: Player, controlsVisible
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh() }
 
     val stereo = layout ?: return
-    // Keep Media3's own view, styling, and timing. Put it above the controls in
-    // a clipping parent so the second eye never draws outside the video area.
-    val host = remember(view) { FrameLayout(view.context) }
-    AndroidView(factory = { host }, modifier = Modifier.fillMaxSize())
-    DisposableEffect(host, subtitles) {
-        val original = subtitles.parent as ViewGroup
-        val index = original.indexOfChild(subtitles)
-        val params = subtitles.layoutParams
-        original.removeView(subtitles)
-        host.addView(subtitles)
-        onDispose {
-            host.removeView(subtitles)
-            original.addView(subtitles, index.coerceAtMost(original.childCount), params)
-        }
-    }
-    DisposableEffect(subtitles, player, stereo) {
+    // Hide only the stock output. Media3 continues receiving cues so switching
+    // back to 2D immediately restores the current subtitle, even while paused.
+    val host = remember(view) { StereoCaptionView(view) }
+    AndroidView(
+        factory = { host },
+        modifier = Modifier.fillMaxSize(),
+        update = { it.configure(captions, controlsVisible, pictureArea) },
+    )
+    DisposableEffect(subtitles, player, stereo, host) {
+        val previous = subtitles.visibility
+        subtitles.visibility = View.INVISIBLE
         val listener = object : Player.Listener {
-            override fun onCues(cueGroup: CueGroup) {
-                val pair = cueGroup.cues.singleOrNull()?.paired(stereo) == true
-                subtitles.scaleX = if (pair && stereo == StereoLayout.SideBySide) 2f else 1f
-                subtitles.scaleY = if (pair && stereo == StereoLayout.TopBottom) 2f else 1f
-            }
+            override fun onCues(cueGroup: CueGroup) = host.show(cueGroup.cues, stereo)
         }
-        subtitles.pivotX = 0f
-        subtitles.pivotY = 0f
         listener.onCues(player.currentCues)
         player.addListener(listener)
         onDispose {
             player.removeListener(listener)
-            subtitles.scaleX = 1f
-            subtitles.scaleY = 1f
-            subtitles.resetPivot()
+            subtitles.visibility = previous
         }
-    }
-    DisposableEffect(subtitles, controlsVisible) {
-        subtitles.translationY = if (controlsVisible) -0.22f * view.height else 0f
-        onDispose { subtitles.translationY = 0f }
-    }
-}
-
-@OptIn(UnstableApi::class)
-private fun Cue.paired(layout: StereoLayout): Boolean {
-    val image = bitmap ?: return false
-    val extent = if (layout == StereoLayout.SideBySide) size else bitmapHeight
-    return isStereoPair(layout, image.width, image.height, extent) { y, row ->
-        image.getPixels(row, 0, image.width, 0, y, image.width, 1)
     }
 }

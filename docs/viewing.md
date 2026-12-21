@@ -51,6 +51,12 @@ Under **Settings → Playback**, these three TV options start off. Change one at
 - **Match display refresh rate** depends on the display, OS and connected equipment. A brief black screen is possible. Turn it off if switching disrupts audio or the picture fails to return.
 - **Try server conversion once after a decoder failure** allows a single recovery attempt. Check server FFmpeg availability and encoder load if it fails. Try a lower resolution or a different version.
 
+### 3D subtitles on the BenQ GP520
+
+Select **Picture → 3D Mode → Left-Right 3D** on the projector for a side-by-side movie. OttLib shows matching paired bitmap captions once, near the bottom edge. It fits them into the lower black bar when there is enough room and lifts them above the playback controls.
+
+Keep **Audio & subtitles → Background** set to **Black** in the unified player to keep the picture from showing through the text. Size and bottom margin also apply to paired bitmap captions in 3D. The overlay stays at screen depth, so objects extending toward you can still appear closer than the words. Turning off 3D restores the regular subtitle layout. Captions permanently encoded into the video cannot be moved.
+
 ## When playback fails
 
 - Check that the server is awake, the file is mounted and the selected profile can still open it. Reopen the title after a PIN change or expired link. Discovery cannot wake a sleeping server.

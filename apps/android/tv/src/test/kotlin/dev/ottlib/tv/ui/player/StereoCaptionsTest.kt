@@ -30,16 +30,16 @@ class StereoCaptionsTest {
         // two 250px-wide copies with a variable depth offset on each cue.
         for (distance in listOf(930, 957, 960, 978)) {
             val width = distance + 250
-            val paired = isStereoPair(StereoLayout.SideBySide, width, 149, width / 1920f) { y, row ->
+            val crop = stereoCaptionCrop(StereoLayout.SideBySide, width, 149, width / 1920f) { y, row ->
                 row.fill(0)
-                if (y in 60..85) return@isStereoPair
+                if (y in 60..85) return@stereoCaptionCrop
                 for (x in 0 until 250) {
                     if (x % 14 >= 9) continue
                     row[x] = -1
                     row[x + distance] = if (x % 14 == 8 && y % 2 == 0) 0 else 0xeefefefe.toInt()
                 }
             }
-            assertTrue("separation $distance", paired)
+            assertTrue("separation $distance", crop != null && crop.left == 0 && crop.right in 249..260)
         }
     }
 
@@ -54,11 +54,12 @@ class StereoCaptionsTest {
 
     @Test fun fullFrameWorkIsBounded() {
         var reads = 0
-        assertTrue(isStereoPair(StereoLayout.SideBySide, 3840, 2160, 1f) { _, row ->
+        val crop = stereoCaptionCrop(StereoLayout.SideBySide, 3840, 2160, 1f) { _, row ->
             reads++
             row.fill(-1, 800, 1100)
             row.fill(-1, 2720, 3020)
-        })
+        }
+        assertTrue(crop != null && crop.left in 750..800 && crop.right in 1100..1150)
         assertTrue(reads <= 64)
     }
 
@@ -74,7 +75,7 @@ class StereoCaptionsTest {
     private fun pair(
         width: Int, height: Int, extent: Float = 1f, layout: StereoLayout = StereoLayout.SideBySide,
         ink: (Int, Int) -> Boolean,
-    ) = isStereoPair(layout, width, height, extent) { y, row ->
+    ) = stereoCaptionCrop(layout, width, height, extent) { y, row ->
         for (x in row.indices) row[x] = if (ink(x, y)) -1 else 0
-    }
+    } != null
 }

@@ -324,7 +324,7 @@ fun PlayerSurface(
             )
         }
         if (!burnedIn) playerView?.let {
-            ProjectorCaptions(it, player, controlsVisible || scrubState != null || pillVisible)
+            ProjectorCaptions(it, player, controlsVisible || scrubState != null || pillVisible, captions, pictureArea)
         }
     }
 }
