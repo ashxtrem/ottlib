@@ -10,6 +10,11 @@ describe('hashlarkSearchUrl', () => {
     expect(hashlarkSearchUrl({ title: 'Heat' })).toBe('hashlark://search?q=Heat&cat=movies');
   });
 
+  it('searches a show in the TV category, without its year', () => {
+    expect(hashlarkSearchUrl({ title: 'The Sinner', year: 2017, mediaType: 'tv' })).toBe('hashlark://search?q=The%20Sinner&cat=tv');
+    expect(hashlarkSearchUrl({ title: 'Next', year: 2007, mediaType: 'movie' })).toBe('hashlark://search?q=Next%202007&cat=movies');
+  });
+
   it('encodes characters that would split or end the link', () => {
     const url = hashlarkSearchUrl({ title: 'Tom & Jerry: "The Movie" #1 100%', year: 2021 });
     expect(url).toBe('hashlark://search?q=Tom%20%26%20Jerry%3A%20%22The%20Movie%22%20%231%20100%25%202021&cat=movies');

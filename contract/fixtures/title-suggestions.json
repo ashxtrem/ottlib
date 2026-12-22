@@ -1,0 +1,20 @@
+[
+  {
+    "tmdbId": "7191",
+    "mediaType": "movie",
+    "title": "Enchanted",
+    "year": 2007,
+    "posterUrl": "/media/posters/tmdb-suggested-movie-7191.jpg",
+    "rating": 6.8,
+    "role": "Giselle"
+  },
+  {
+    "tmdbId": "83095",
+    "mediaType": "tv",
+    "title": "Sharp Objects",
+    "year": 2018,
+    "posterUrl": null,
+    "rating": null,
+    "role": null
+  }
+]

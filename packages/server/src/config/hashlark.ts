@@ -9,8 +9,8 @@ export const hashlarkRegistryProbe = { command: 'reg.exe', args: ['query', hashl
  * separator). The link is appended as the last argument.
  */
 export const hashlarkLauncher = { command: 'rundll32.exe', args: ['url.dll,FileProtocolHandler'] } as const;
-/** The search category Hashlark opens on. */
-export const hashlarkCategory = 'movies';
+/** The search category Hashlark opens on for a film or a show. */
+export const hashlarkCategories = { movie: 'movies', tv: 'tv' } as const;
 /** Longest title put into the link. */
 export const hashlarkTitleMaxLength = 200;
 export const hashlarkNotInstalledMessage = "Hashlark isn't installed on the server PC.";

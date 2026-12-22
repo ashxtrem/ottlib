@@ -17,8 +17,11 @@ import androidx.tv.material3.*
 import coil3.compose.AsyncImage
 import dev.ottlib.core.presentation.appContainer
 import dev.ottlib.core.presentation.catalog.*
+import dev.ottlib.core.presentation.suggestions.SuggestionSource
+import dev.ottlib.core.presentation.suggestions.rememberSuggestions
 import dev.ottlib.core.presentation.theme.OttlibColors
 import dev.ottlib.tv.ui.components.*
+import dev.ottlib.tv.ui.suggestions.SuggestionsRow
 
 @Composable
 fun TitleScreen(vm: CatalogViewModel, source: String?, nav: CatalogNavigation, back: () -> Unit) {
@@ -41,6 +44,7 @@ fun TitleScreen(vm: CatalogViewModel, source: String?, nav: CatalogNavigation, b
     val retries = vm.retryActions()
     val episodeOffset = 4 + retries.size + (if (versions) 1 else 0)
     val compact = false
+    val suggestions = rememberSuggestions(detail?.item?.movieId?.let(SuggestionSource::Title))
     var menu by remember { mutableStateOf<Pair<String, List<CatalogAction>>?>(null) }
     LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (detail != null) {
@@ -118,6 +122,7 @@ fun TitleScreen(vm: CatalogViewModel, source: String?, nav: CatalogNavigation, b
                 OutlinedButton(onClick = { vm.load(season.id, true) }) { Text(stringResource(R.string.catalog_episodes)) }
             }
         }
+        if (vm.live && suggestions.isNotEmpty()) item { SuggestionsRow(suggestions, appContainer().findLauncher) }
         item {
             OutlinedButton(onClick = back, modifier = if (detail == null || !vm.live) Modifier.focusRequester(focus) else Modifier) { Text(stringResource(R.string.catalog_back)) }
         }

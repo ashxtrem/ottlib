@@ -6,6 +6,7 @@ import { editionKey, needsEditionCheck, selectedFile } from './edition';
 import { pageStorage } from '../utils/pageStorage';
 import { MarkerEditor } from '../household/Markers';
 import { useAdjacent } from './useAdjacent';
+import { TitleSuggestions } from '../components/Suggestions';
 
 export const seriesPath=(id:string,season?:string)=>'/series/'+encodeURIComponent(id)+(season?'/seasons/'+encodeURIComponent(season):'');
 export function playerPath(item:BrowseItem,id:number,intent:QueueIntent) {
@@ -114,6 +115,7 @@ function Versions({detail,collection}:{detail:TitleDetail;collection:boolean}) {
 export function Title() {
   const {id,seasonId}=useParams();
   const [params,set]=useSearchParams();
+  const restricted=useCapabilities().caps?.features.restricted===1;
   const query=useCatalog<TitleDetail>((seasonId?'/api/series/':'/api/titles/')+encodeURIComponent(id!),true,true);
   const detail=query.data;
   if(!detail) return <Status query={query}/>;
@@ -142,5 +144,6 @@ export function Title() {
         <EpisodeList series={id!} season={selected} cursor={params.get('cursor') ?? ''} next={cursor=>set({cursor})} disabled={query.offline}/>
       </section>:<p>This season is unavailable.</p>}
     </div>}
+    {!restricted && !query.offline && item.movieId!=null && <TitleSuggestions movieId={item.movieId}/>}
   </article>;
 }

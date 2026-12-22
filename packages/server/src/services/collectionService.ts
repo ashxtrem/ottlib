@@ -29,6 +29,12 @@ export class CollectionService {
     return { id: collection.id, name: collection.name || parts?.name || '', owned, missing: await this.withPosters(missingParts) };
   }
 
+  /** Provider ids of every part of the title's collection, owned or not; empty when it has none. */
+  public async partIds(movieId: number): Promise<string[]> {
+    const collection = this.movies.get(movieId)?.collection;
+    return collection ? ((await this.partsFor(collection.id))?.parts ?? []).map((part) => part.id) : [];
+  }
+
   private async withPosters(parts: CollectionPart[]): Promise<MissingCollectionPart[]> {
     return Promise.all(parts.map(async (part, index) => {
       const file = index < posterLimit ? await this.posters.cache(part.posterUrl, 'posters', `tmdb-part-${part.id}`).catch(() => null) : null;

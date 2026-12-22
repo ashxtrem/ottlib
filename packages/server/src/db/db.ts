@@ -1,3 +1,4 @@
+import { suggestionsMigration } from './migrations/031_suggestions.js';
 import { ensureMovieIdWatermark } from './migrations/030_movie_id_watermark.js';
 import { ensureCatalogSearch } from './migrations/029_catalog_search.js';
 import { ensureHousehold } from './migrations/028_household.js';
@@ -63,6 +64,7 @@ export function createDatabase(appDataPath: string, options: CreateDatabaseOptio
     ensureHousehold(db);
     ensureCatalogSearch(db);
     ensureMovieIdWatermark(db);
+    db.exec(suggestionsMigration);
     // A library already on a newer schema (opened after a downgrade) keeps its version.
     if (readSchemaVersion(db) < SCHEMA_VERSION) writeSchemaVersion(db, SCHEMA_VERSION);
     return db;

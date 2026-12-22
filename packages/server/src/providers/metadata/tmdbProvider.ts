@@ -1,5 +1,6 @@
 import type { CastMember } from '@ottlib/shared';
-import type { EpisodeMetadata, MediaType, MetadataCandidate, MetadataProvider, MovieMetadata, TitleCollection } from './MetadataProvider.js';
+import type { EpisodeMetadata, MediaType, MetadataCandidate, MetadataProvider, MovieMetadata, RelatedTitle, TitleCollection } from './MetadataProvider.js';
+import { personIdNamed, personTitles, relatedTitles } from './tmdbRelated.js';
 import { externalRequestTimeoutMs } from '../../config/defaults.js';
 
 const imageBase = 'https://image.tmdb.org/t/p';
@@ -89,6 +90,18 @@ export class TmdbProvider implements MetadataProvider {
     return ((await response.json() as any).results ?? []).slice(0, 40).map((item: any) => String(item.id));
   }
 
+  public async getRelatedTitles(providerId: string, mediaType: MediaType): Promise<RelatedTitle[]> {
+    const path = `${mediaType}/${encodeURIComponent(providerId)}`;
+    const [first, second, similar] = await Promise.all([this.read(`${path}/recommendations`), this.read(`${path}/recommendations`, { page: '2' }), this.read(`${path}/similar`)]);
+    return relatedTitles([...(first.results ?? []), ...(second.results ?? [])], similar.results ?? [], mediaType);
+  }
+
+  public async getPersonTitles(name: string, knownFor?: { providerId: string; mediaType: MediaType }): Promise<RelatedTitle[]> {
+    const credited = knownFor ? personIdNamed(name, (await this.read(`${knownFor.mediaType}/${encodeURIComponent(knownFor.providerId)}/credits`)).cast) : null;
+    const personId = credited ?? personIdNamed(name, (await this.read('search/person', { query: name })).results);
+    return personId === null ? [] : personTitles((await this.read(`person/${personId}/combined_credits`)).cast ?? []);
+  }
+
   public async getByImdbId(imdbId: string): Promise<MetadataCandidate | null> {
     const params = new URLSearchParams({ external_source: 'imdb_id' }); if (!this.isAccessToken()) params.set('api_key', this.apiKey);
     const response = await this.request(`https://api.themoviedb.org/3/find/${encodeURIComponent(imdbId)}?${params}`);
@@ -103,6 +116,14 @@ export class TmdbProvider implements MetadataProvider {
       }
     }
     return null;
+  }
+
+  /** A JSON answer from the TMDb API; throws unless it is a success. */
+  private async read(path: string, query: Record<string, string> = {}): Promise<any> {
+    const params = new URLSearchParams(query); if (!this.isAccessToken()) params.set('api_key', this.apiKey);
+    const response = await this.request(`https://api.themoviedb.org/3/${path}?${params}`);
+    if (!response.ok) throw new Error(`TMDb request failed (${response.status})`);
+    return response.json();
   }
 
   private isAccessToken(): boolean { return this.apiKey.split('.').length === 3; }

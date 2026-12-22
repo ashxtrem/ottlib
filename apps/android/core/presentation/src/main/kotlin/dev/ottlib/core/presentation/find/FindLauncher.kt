@@ -33,12 +33,12 @@ class FindLauncher(
     /** One user-facing line per [find] call. Not replayed: a collector sees only what happens after it starts. */
     val messages: SharedFlow<String> = outgoing.asSharedFlow()
 
-    /** Opens the search for [title] in Hashlark on the server PC; the outcome arrives on [messages]. Never throws. */
-    fun find(title: String, year: Int? = null, imdbId: String? = null) {
+    /** Opens the search for [title] ([mediaType] "movie" or "tv", a film when null) in Hashlark on the server PC; the outcome arrives on [messages]. Never throws. */
+    fun find(title: String, year: Int? = null, imdbId: String? = null, mediaType: String? = null) {
         scope.launch {
             val message = try {
                 // The server rejects a longer title or a malformed id with a 400, so trim to what it accepts.
-                handoff(FindHandoffRequest(title = title.take(MAX_TITLE), year = year, imdbId = imdbId?.takeIf { IMDB_ID.matches(it) }))
+                handoff(FindHandoffRequest(title = title.take(MAX_TITLE), year = year, imdbId = imdbId?.takeIf { IMDB_ID.matches(it) }, mediaType = mediaType))
                 "Opened in Hashlark on ${serverName.value?.name ?: "the server PC"}."
             } catch (error: CancellationException) {
                 throw error

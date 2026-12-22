@@ -30,10 +30,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import dev.ottlib.core.model.Movie
+import dev.ottlib.core.presentation.appContainer
 import dev.ottlib.core.presentation.metaLine
+import dev.ottlib.core.presentation.suggestions.SuggestionSource
+import dev.ottlib.core.presentation.suggestions.rememberSuggestions
 import dev.ottlib.core.presentation.theme.OttlibColors
 import dev.ottlib.mobile.ui.components.TitleLogo
 import dev.ottlib.mobile.ui.catalog.PlayOnTv
+import dev.ottlib.mobile.ui.suggestions.SuggestionsRow
 
 /** Cover screen / portrait phone: backdrop banner, poster overlapping it, then everything in one column. */
 @Composable
@@ -54,6 +58,7 @@ fun CompactDetails(movie: Movie, imageUrl: String?, posterUrl: String?, busy: Bo
             MovieInfo(movie, actions)
             CollectionRow(actions.extras.collection, actions.onOpenMovie, actions.onOpenCollection, actions.findAvailable, actions.onFindMissing)
             RecommendationsRow(actions.recommendations, actions.onOpenMovie)
+            SuggestionsRow(rememberSuggestions(SuggestionSource.Title(movie.id)), appContainer().findLauncher)
         }
     }
 }
@@ -76,6 +81,7 @@ fun WideDetails(movie: Movie, imageUrl: String?, posterUrl: String?, busy: Boole
                 MovieInfo(movie, actions)
                 CollectionRow(actions.extras.collection, actions.onOpenMovie, actions.onOpenCollection, actions.findAvailable, actions.onFindMissing)
                 RecommendationsRow(actions.recommendations, actions.onOpenMovie)
+                SuggestionsRow(rememberSuggestions(SuggestionSource.Title(movie.id)), appContainer().findLauncher)
             }
         }
     }

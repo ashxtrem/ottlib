@@ -21,6 +21,7 @@ import { PosterImage } from '../components/PosterImage';
 import { DuplicateCompareDialog } from '../components/DuplicateCompareDialog';
 import { SubtitleDialog } from '../components/SubtitleDialog';
 import { RecommendationsRow } from '../components/RecommendationsRow';
+import { TitleSuggestions } from '../components/Suggestions';
 import { useHiddenTitles } from '../hooks/useHiddenTitles';
 import { useToast } from '../hooks/useToast';
 import { TitleHeading } from '../components/TitleHeading';
@@ -130,6 +131,7 @@ export function MovieDetailPage() {
     {!!castMembers.length && <CastRow members={castMembers} />}
     {id && <CollectionRow movieId={id} />}
     {id && <RecommendationsRow movieId={id} />}
+    {id && <TitleSuggestions movieId={id} />}
     {canMaintain && <><form id="match-tools" className="scroll-mt-28 rounded-xl border border-border bg-surface p-5" onSubmit={(event) => { event.preventDefault(); actions.titleOverride.mutate({ id: item.id, titleOverride: activeTitle.trim() || null }); }}>
       <h2 className="font-semibold">Fix this match</h2>
       <div className="mt-3 flex flex-col gap-3 sm:flex-row">
