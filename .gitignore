@@ -38,3 +38,7 @@ Thumbs.db
 # Claude Code worktrees and plan-runner / plan-writer scratch output
 .claude/worktrees/
 /out/
+
+# Local notes that never belong in the public repo: chat attachments and raw audit evidence
+/.codex-attachments/
+/reports/audit-*/
