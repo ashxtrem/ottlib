@@ -47,6 +47,7 @@ import dev.ottlib.core.model.ServerInfo
 import dev.ottlib.core.model.ShelfDetail
 import dev.ottlib.core.model.ShelfSummary
 import dev.ottlib.core.model.WatchStateUpdate
+import dev.ottlib.core.model.TitleSuggestion
 import dev.ottlib.core.model.SubtitleOptions
 import dev.ottlib.core.model.SubtitleSearch
 import dev.ottlib.core.model.SubtitleSearchResponse
@@ -184,6 +185,11 @@ class OttlibApi(
 
     suspend fun recommendations(id: Long, limit: Int = 24, viewer: WatchViewer? = null): List<Recommendation> =
         get(url("/api/movies/$id/recommendations", viewer).newBuilder().addQueryParameter("limit", limit.toString()).build(), viewer)
+    /** Titles like this one that the library does not have. */
+    suspend fun titleSuggestions(id: Long): List<TitleSuggestion> = get(url("/api/movies/$id/suggestions"))
+    /** What else a person credited in the library acts in that it does not have. */
+    suspend fun personSuggestions(name: String): List<TitleSuggestion> =
+        get(url("/api/people/suggestions").newBuilder().addQueryParameter("name", name).build())
     suspend fun filterOptions(viewer: WatchViewer? = null): MovieFilterOptions = get(url("/api/movies/filter-options", viewer), viewer)
     suspend fun shelves(viewer: WatchViewer? = null): List<ShelfSummary> = get(url("/api/shelves", viewer), viewer)
     suspend fun shelf(id: Long, viewer: WatchViewer? = null): ShelfDetail = get(url("/api/shelves/$id", viewer), viewer)

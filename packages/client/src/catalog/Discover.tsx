@@ -9,6 +9,7 @@ import { useRecentSearches } from '../hooks/useRecentSearches';
 import { librarySearchInputId } from '../components/LibrarySearchInput';
 import { Cards, Status, button, field, detailPath } from './Cards';
 import { useCatalog, useEdit, useCapabilities, personal } from './useCatalog';
+import { PersonSuggestions } from '../components/Suggestions';
 
 const facets = {genre:'Genre',actor:'Actor',director:'Director',year:'Year',quality:'Resolution',audioLanguage:'Audio language',
   maxRuntime:'Max minutes',minRating:'Min rating',collection:'Collection ID'};
@@ -119,5 +120,6 @@ export function Discover() {
     {params.has('cursor') && <button className={button} onClick={()=>change('cursor','')}>First page</button>}
     {page.data && <Cards page={page.data} offline={page.offline} collection={params.has('collection') || params.get('group')==='collection'}/>}
     {page.data?.nextCursor && <button className={button} onClick={()=>{change('cursor',page.data!.nextCursor!);window.scrollTo(0,0);}}>Next page</button>}
+    {!list && page.data && !caps?.features.restricted && <PersonSuggestions name={current.get('actor') ?? ''}/>}
   </section>;
 }

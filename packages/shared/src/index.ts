@@ -10,6 +10,7 @@ export * from './health.js';
 export * from './collections.js';
 export * from './upgradeCandidates.js';
 export * from './find.js';
+export * from './suggestions.js';
 import { collectionFilterOptionSchema } from './collections.js';
 import { findProviderSchema } from './find.js';
 import { torrentPreferredCodecSchema, torrentPreferredResolutionSchema } from './torrent.js';

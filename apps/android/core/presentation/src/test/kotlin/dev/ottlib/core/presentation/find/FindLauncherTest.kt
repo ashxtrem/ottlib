@@ -2,6 +2,8 @@ package dev.ottlib.core.presentation.find
 
 import dev.ottlib.core.model.ServerInfo
 import dev.ottlib.core.network.OttlibApi
+import dev.ottlib.core.presentation.suggestions.SuggestedTitle
+import dev.ottlib.core.presentation.suggestions.find
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -45,6 +47,15 @@ class FindLauncherTest {
         assertEquals(false, launcher.available.value)
         serverInfo.value = null
         assertEquals(false, launcher.available.value)
+    }
+
+    @Test fun aSuggestedShowIsSentAsAShow() = runTest {
+        server.enqueue(MockResponse().setBody("""{"app":"hashlark"}"""))
+        val launcher = launcher(MutableStateFlow(info("hashlark")))
+        val message = nextMessage(launcher)
+        launcher.find(SuggestedTitle("tv-39852", "tv", "The Sinner", 2017, null, "TV · 2017", "as Cora"))
+        message.await()
+        assertEquals("""{"title":"The Sinner","year":2017,"mediaType":"tv"}""", server.takeRequest().body.readUtf8())
     }
 
     @Test fun successSaysWhereItOpenedAndSendsOnlyTheFieldsGiven() = runTest {

@@ -7,7 +7,7 @@ import { useToast } from './useToast';
 export const hashlarkOpenedMessage = 'Opened in Hashlark on the server PC.';
 export const hashlarkNotFoundMessage = "Hashlark isn't installed on the server PC.";
 
-export interface FindQuery { title: string; year?: number | null; imdbId?: string | null }
+export interface FindQuery { title: string; year?: number | null; imdbId?: string | null; mediaType?: 'movie' | 'tv' }
 
 /** The hand-off body: fields only (the server builds the link). Drops values the server would reject rather than failing the request. */
 export function findHandoffRequest(query?: FindQuery): FindHandoffRequest {
@@ -17,6 +17,7 @@ export function findHandoffRequest(query?: FindQuery): FindHandoffRequest {
   if (title) request.title = title;
   if (query.year) request.year = query.year;
   if (query.imdbId && findHandoffRequestSchema.shape.imdbId.safeParse(query.imdbId).success) request.imdbId = query.imdbId;
+  if (query.mediaType) request.mediaType = query.mediaType;
   return request;
 }
 

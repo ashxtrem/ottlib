@@ -11,6 +11,8 @@ export interface MovieMetadata {
 }
 export interface CollectionPart { id: string; title: string; year: number | null; posterUrl: string | null }
 export interface TitleCollection { id: number; name: string; parts: CollectionPart[] }
+/** A title the provider links to another title or to a person. `releaseDate` is ISO, or null when it has none yet. */
+export interface RelatedTitle { id: string; mediaType: MediaType; title: string; releaseDate: string | null; posterUrl: string | null; rating: number | null; role: string | null }
 export interface EpisodeMetadata { title: string; overview: string | null; stillUrl: string | null; rating: number | null }
 export interface MetadataProvider {
   name: string;
@@ -22,4 +24,8 @@ export interface MetadataProvider {
   getRecommendations?(providerId: string, mediaType: MediaType): Promise<string[]>;
   /** The titles of a film collection (saga). Optional: only some providers have collections. */
   getCollection?(collectionId: number): Promise<TitleCollection | null>;
+  /** Titles like this one with their details, best first. Throws when the provider cannot answer. */
+  getRelatedTitles?(providerId: string, mediaType: MediaType): Promise<RelatedTitle[]>;
+  /** What a person acts in, best known first. `knownFor` is a title crediting them, which settles who is meant by the name. */
+  getPersonTitles?(name: string, knownFor?: { providerId: string; mediaType: MediaType }): Promise<RelatedTitle[]>;
 }

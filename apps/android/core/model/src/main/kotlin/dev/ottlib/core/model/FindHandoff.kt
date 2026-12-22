@@ -11,6 +11,8 @@ data class FindHandoffRequest(
     val title: String? = null,
     val year: Int? = null,
     val imdbId: String? = null,
+    /** "movie" or "tv"; the server takes a missing one as a film. */
+    val mediaType: String? = null,
 )
 
 /** Mirrors `findHandoffResultSchema`: the app the server opened on its PC. */

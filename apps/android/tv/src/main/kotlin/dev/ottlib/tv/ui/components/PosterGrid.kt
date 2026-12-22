@@ -3,6 +3,7 @@ package dev.ottlib.tv.ui.components
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -22,6 +23,7 @@ import dev.ottlib.core.presentation.PosterItem
 /**
  * A poster grid that asks for more items when focus gets within two rows of the end. [focusRequester]
  * is attached to [focusItemId] (or the first poster), so a screen can put focus back where the user was.
+ * [footer] adds more cells after the posters.
  */
 @Composable
 fun PosterGrid(
@@ -33,6 +35,7 @@ fun PosterGrid(
     onFocused: (PosterItem) -> Unit = {},
     focusItemId: Long? = null,
     focusRequester: FocusRequester? = null,
+    footer: LazyGridScope.() -> Unit = {},
 ) {
     val targetId = focusItemId?.takeIf { id -> items.any { it.id == id } } ?: items.firstOrNull()?.id
     val grid = rememberLazyGridState()
@@ -71,5 +74,6 @@ fun PosterGrid(
                     .then(if (focusRequester != null && item.id == targetId) Modifier.focusRequester(focusRequester) else Modifier),
             )
         }
+        footer()
     }
 }

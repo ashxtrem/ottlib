@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { PROFILE_SESSION_HEADER, authStatusSchema, autoSkipDefaultsSchema, findHandoffResultSchema,profileMeSchema, profileSelectResultSchema, profileSummarySchema, recommendationSchema, manualMatchCandidateSchema, matchCandidateSchema, movieCollectionSchema, movieFilterOptionsSchema, movieListItemSchema, movieListPageSchema, movieSchema, pinLoginResultSchema, playbackProgressResultSchema, playbackSourceSchema, scanRunSchema, serverInfoSchema, shelfDetailSchema, shelfSummarySchema } from '@ottlib/shared';
+import { PROFILE_SESSION_HEADER, authStatusSchema, autoSkipDefaultsSchema, findHandoffResultSchema,profileMeSchema, profileSelectResultSchema, profileSummarySchema, recommendationSchema, titleSuggestionSchema, manualMatchCandidateSchema, matchCandidateSchema, movieCollectionSchema, movieFilterOptionsSchema, movieListItemSchema, movieListPageSchema, movieSchema, pinLoginResultSchema, playbackProgressResultSchema, playbackSourceSchema, scanRunSchema, serverInfoSchema, shelfDetailSchema, shelfSummarySchema } from '@ottlib/shared';
 import * as metadataProviders from '../providers/metadata/metadataProviders.js';
 import type { MetadataProvider } from '../providers/metadata/MetadataProvider.js';
 import { subtitleDownloadResponseSchema, subtitleOptionsSchema, subtitleSearchResponseSchema } from '@ottlib/shared/subtitles';
@@ -433,6 +433,22 @@ describe('native client endpoints', () => {
       await app.inject({ method: 'PUT', url: '/api/movies/1/progress', headers, payload: { positionMs: 1_830_000, durationMs: 6_960_000 } });
       expect((await app.inject({ method: 'DELETE', url: '/api/movies/1/progress', headers })).statusCode).toBe(204);
       expect((await app.inject({ method: 'GET', url: '/api/movies/continue-watching', headers })).json()).toEqual([]);
+    } finally { await app.close(); db.close(); }
+  });
+
+  it('serve titles the library lacks in the shape the native client decodes', async () => {
+    const { app, db, media } = fixture();
+    vi.spyOn(metadataProviders, 'createMetadataProviders').mockReturnValue([{ name: 'tmdb', searchCandidates: async () => [], getDetails: async () => null, getPersonTitles: async () => [
+      { id: '7191', mediaType: 'movie', title: 'Enchanted', releaseDate: '2007-11-20', posterUrl: 'https://image.tmdb.org/t/p/w342/enchanted.jpg', rating: 6.8, role: 'Giselle' },
+      { id: '83095', mediaType: 'tv', title: 'Sharp Objects', releaseDate: '2018-07-08', posterUrl: null, rating: null, role: null }
+    ] }]);
+    vi.spyOn(PosterCacheService.prototype, 'cache').mockImplementation(async (url, _kind, key) => (url ? `${key}.jpg` : null));
+    try {
+      const response = await app.inject({ method: 'GET', url: '/api/people/suggestions?name=Amy%20Adams', headers });
+      expect(response.statusCode).toBe(200);
+      const suggestions = titleSuggestionSchema.array().parse(response.json());
+      expect(suggestions.map((item) => item.title)).toEqual(['Enchanted', 'Sharp Objects']);
+      await snapshot('title-suggestions', suggestions, media);
     } finally { await app.close(); db.close(); }
   });
 

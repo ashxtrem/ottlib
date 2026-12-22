@@ -29,6 +29,12 @@ On Android, tap a poster for details or press and hold it for title and row acti
 
 On web, servers with grouped Home enabled open it by default. **Browse** searches the grouped library. Select a row heading to see the full row or use the bookmark on a poster to change My List. Open the profile menu for **Customize Home**, **All files** and, where available, **Classic Home**. Restricted profiles have a separate **Customize Home** link and cannot browse individual files.
 
+### Find something you don't have yet
+
+Title pages end with **More like this, not in your library**. Open a cast member to see the titles you have with them, followed by **More with** that person: other films and shows they act in that the library lacks. Select one to search for it in Hashlark on the server PC. On the web, qBittorrent mode opens the in-app torrent search instead.
+
+Suggestions come from TMDb, so they need a TMDb key and a title matched on TMDb. Answers are kept for 30 days, and a title drops out as soon as the library has it. Android TV and the phone app show suggestions only while Find is set to Hashlark. Restricted profiles never see them.
+
 ## What plays next
 
 Starting a single film from search does not queue the other results. In clients using explicit queues, choose series playback for consecutive episodes or start an ordered shelf to follow its sequence. Resume can restore a saved queue. Starting the title as a single item leaves that queue behind. Collections require confirmation. Check the next title when the order changes, an episode is missing, a version is uncertain or the next title was already watched. Restricted profiles use single-item playback.

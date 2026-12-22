@@ -49,6 +49,8 @@ import dev.ottlib.core.presentation.openInExternalPlayer
 import dev.ottlib.core.presentation.player.episodeGapAfter
 import dev.ottlib.core.presentation.player.nextLabel
 import dev.ottlib.core.presentation.ratingsLine
+import dev.ottlib.core.presentation.suggestions.SuggestionSource
+import dev.ottlib.core.presentation.suggestions.rememberSuggestions
 import dev.ottlib.core.presentation.theme.OttlibColors
 import dev.ottlib.tv.ui.components.AmbientBackdrop
 import dev.ottlib.tv.ui.components.ErrorMessage
@@ -56,6 +58,7 @@ import dev.ottlib.tv.ui.components.LoadingMessage
 import dev.ottlib.tv.ui.components.PosterRow
 import dev.ottlib.tv.ui.components.ScreenPadding
 import dev.ottlib.tv.ui.components.tryRequestFocus
+import dev.ottlib.tv.ui.suggestions.SuggestionsRow
 
 /** Where Details goes next; the screen itself only plays, opens and toggles. */
 class DetailsActions(
@@ -92,7 +95,7 @@ fun DetailsScreen(
 }
 
 /**
- * Focus runs top to bottom: Play row (initial focus), the metadata and Compare row, cast, collection, recommendations.
+ * Focus runs top to bottom: Play row (initial focus), the metadata and Compare row, cast, collection, recommendations, suggestions.
  * The focused cast, collection or recommendation card is kept in [DetailsViewModel.lastFocusedKey] so Back lands on it again.
  */
 @Composable
@@ -233,6 +236,7 @@ private fun MovieDetails(movie: Movie, viewModel: DetailsViewModel, actions: Det
                 )
                 Text(focusedReason ?: " ", style = MaterialTheme.typography.bodyMedium, color = OttlibColors.Muted)
             }
+            SuggestionsRow(rememberSuggestions(SuggestionSource.Title(movie.id)), container.findLauncher, Modifier.padding(top = 8.dp))
         }
     }
     // First entry focuses Play, or More if unavailable. Returning puts focus back on

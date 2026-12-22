@@ -30,7 +30,7 @@ export function FindButton({ mode, query, label, ariaLabel, title, icon, classNa
   const accessibleLabel = (opensApp ? undefined : ariaLabel) ?? (icon ? text : undefined);
   const tooltip = icon ? (mode === 'hashlark' ? text : title ?? text) : undefined;
   const content = icon ? <>{icon}<span className="sr-only">{text}</span></> : text;
-  if (mode === 'qbittorrent') return <Link to={query ? torrentSearchHref(query.title, query.year) : '/torrents'} viewTransition={viewTransition} aria-label={accessibleLabel} title={tooltip} className={className}>{content}</Link>;
+  if (mode === 'qbittorrent') return <Link to={query ? torrentSearchHref(query.title, query.mediaType === 'tv' ? null : query.year) : '/torrents'} viewTransition={viewTransition} aria-label={accessibleLabel} title={tooltip} className={className}>{content}</Link>;
   return <HashlarkFindButton query={query} ariaLabel={accessibleLabel} title={tooltip} className={className}>{content}</HashlarkFindButton>;
 }
 

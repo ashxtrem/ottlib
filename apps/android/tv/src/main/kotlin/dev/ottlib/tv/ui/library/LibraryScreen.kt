@@ -29,6 +29,8 @@ import dev.ottlib.core.presentation.appContainer
 import dev.ottlib.core.presentation.library.LibraryChoices
 import dev.ottlib.core.presentation.library.LibraryPreset
 import dev.ottlib.core.presentation.library.LibraryViewModel
+import dev.ottlib.core.presentation.suggestions.SuggestionSource
+import dev.ottlib.core.presentation.suggestions.rememberSuggestions
 import dev.ottlib.core.presentation.theme.OttlibColors
 import dev.ottlib.tv.ui.components.ChoiceDialog
 import dev.ottlib.tv.ui.components.EmptyMessage
@@ -40,6 +42,7 @@ import dev.ottlib.tv.ui.components.ScreenPadding
 import dev.ottlib.tv.ui.components.TopDestination
 import dev.ottlib.tv.ui.components.TopNavigation
 import dev.ottlib.tv.ui.components.tryRequestFocus
+import dev.ottlib.tv.ui.suggestions.personSuggestions
 
 private enum class LibraryDialog { Sort, Watched, Genre, Type }
 
@@ -54,7 +57,8 @@ fun LibraryScreen(onOpenMovie: (Long) -> Unit, onNavigate: (TopDestination) -> U
 
 /**
  * The filterable library grid under [header]. A [preset] (actor or collection) stays applied through every filter change,
- * and gets its own view model so it never shares state with the top-level library.
+ * and gets its own view model so it never shares state with the top-level library. An actor's grid ends with what else
+ * they are in that the library lacks.
  */
 @Composable
 fun LibraryGrid(onOpenMovie: (Long) -> Unit, preset: LibraryPreset?, header: @Composable () -> Unit) {
@@ -64,6 +68,8 @@ fun LibraryGrid(onOpenMovie: (Long) -> Unit, preset: LibraryPreset?, header: @Co
     var dialog by remember { mutableStateOf<LibraryDialog?>(null) }
     val firstPoster = remember { FocusRequester() }
     val filters = state.filters
+    val actor = preset?.actor
+    val suggestions = rememberSuggestions(actor?.let(SuggestionSource::Person))
 
     Column(Modifier.fillMaxSize()) {
         header()
@@ -73,7 +79,7 @@ fun LibraryGrid(onOpenMovie: (Long) -> Unit, preset: LibraryPreset?, header: @Co
             FilterButton("Genre", filters.genre ?: "Any", filters.genre != null, onClick = { dialog = LibraryDialog.Genre })
             FilterButton("Type", typeChoices.first { it.value == filters.mediaType }.label, filters.mediaType != null, onClick = { dialog = LibraryDialog.Type })
             Spacer(Modifier.width(12.dp))
-            state.total?.let { Text("$it titles", style = MaterialTheme.typography.titleSmall, color = OttlibColors.Muted) }
+            state.total?.let { Text(if (it == 1) "1 title" else "$it titles", style = MaterialTheme.typography.titleSmall, color = OttlibColors.Muted) }
         }
         if (state.error != null || state.paused) {
             val retry = remember { FocusRequester() }
@@ -100,6 +106,7 @@ fun LibraryGrid(onOpenMovie: (Long) -> Unit, preset: LibraryPreset?, header: @Co
                 onFocused = { viewModel.lastFocusedId = it.id },
                 focusItemId = viewModel.lastFocusedId,
                 focusRequester = firstPoster,
+                footer = { if (actor != null && state.nextCursor == null) personSuggestions(actor, suggestions, container.findLauncher) },
             )
         }
     }

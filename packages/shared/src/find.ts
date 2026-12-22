@@ -15,7 +15,9 @@ export function findMode(settings: { torrentSearchEnabled: boolean; findProvider
 export const findHandoffRequestSchema = z.object({
   title: z.string().trim().min(1).max(200).optional(),
   year: z.number().int().optional(),
-  imdbId: z.string().regex(/^tt\d{5,10}$/).optional()
+  imdbId: z.string().regex(/^tt\d{5,10}$/).optional(),
+  /** A film unless it says `tv`. */
+  mediaType: z.enum(['movie', 'tv']).optional()
 });
 export type FindHandoffRequest = z.infer<typeof findHandoffRequestSchema>;
 

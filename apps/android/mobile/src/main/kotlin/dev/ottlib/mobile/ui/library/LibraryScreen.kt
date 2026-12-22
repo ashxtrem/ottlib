@@ -35,6 +35,8 @@ import dev.ottlib.core.presentation.appContainer
 import dev.ottlib.core.presentation.library.LibraryChoices
 import dev.ottlib.core.presentation.library.LibraryPreset
 import dev.ottlib.core.presentation.library.LibraryViewModel
+import dev.ottlib.core.presentation.suggestions.SuggestionSource
+import dev.ottlib.core.presentation.suggestions.rememberSuggestions
 import dev.ottlib.core.presentation.theme.OttlibColors
 import dev.ottlib.mobile.ui.components.ChoiceDialog
 import dev.ottlib.mobile.ui.components.EmptyMessage
@@ -44,6 +46,7 @@ import dev.ottlib.mobile.ui.components.LoadingMessage
 import dev.ottlib.mobile.ui.components.PosterGrid
 import dev.ottlib.mobile.ui.components.gutter
 import dev.ottlib.mobile.ui.components.windowWidth
+import dev.ottlib.mobile.ui.suggestions.personSuggestions
 
 private enum class LibraryDialog { Sort, Watched, Genre, Type }
 
@@ -56,6 +59,8 @@ fun LibraryScreen(onOpenMovie: (Long) -> Unit, preset: LibraryPreset? = null, ti
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var dialog by rememberSaveable { mutableStateOf<LibraryDialog?>(null) }
     val filters = state.filters
+    val actor = preset?.actor
+    val suggestions = rememberSuggestions(actor?.let(SuggestionSource::Person))
 
     Scaffold(
         topBar = {
@@ -63,7 +68,7 @@ fun LibraryScreen(onOpenMovie: (Long) -> Unit, preset: LibraryPreset? = null, ti
                 title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { onBack?.let { back -> IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } } },
                 actions = {
-                    state.total?.let { Text("$it titles", style = MaterialTheme.typography.labelLarge, color = OttlibColors.Muted) }
+                    state.total?.let { Text(if (it == 1) "1 title" else "$it titles", style = MaterialTheme.typography.labelLarge, color = OttlibColors.Muted) }
                     LibrarySyncAction()
                 },
             )
@@ -94,7 +99,9 @@ fun LibraryScreen(onOpenMovie: (Long) -> Unit, preset: LibraryPreset? = null, ti
                         container.playbackSequence.choose(it.id, dev.ottlib.core.model.QueueContext("collection"))
                     } else container.playbackSequence.clear()
                     onOpenMovie(it.id)
-                }, onNearEnd = viewModel::loadMore)
+                }, onNearEnd = viewModel::loadMore, footer = {
+                    if (actor != null && state.nextCursor == null) personSuggestions(actor, suggestions, container.findLauncher)
+                })
             }
         }
     }

@@ -18,6 +18,7 @@ import { useAutoAcceptBackfill, useFolders, useSettings } from '../hooks/useSett
 import { useInfiniteScroll } from '../hooks/useInfiniteScroll';
 import { LibraryFilters, countActiveFilters } from '../components/LibraryFilters';
 import { ErrorState } from '../components/ErrorState';
+import { PersonSuggestions } from '../components/Suggestions';
 import { MetadataRefreshDialog } from '../components/MetadataRefreshDialog';
 import { useMetadataRefresh } from '../hooks/useMetadataRefresh';
 import { DelayedSkeleton, SkeletonPosterGrid } from '../components/Skeleton';
@@ -81,6 +82,7 @@ export function LibraryPage() {
     {movies.hasNextPage && !movies.isError && <div ref={loadMore} aria-live="polite" className="py-8 text-center">
       <button type="button" className="rounded-lg border border-border-strong px-4 py-2 disabled:opacity-60" disabled={movies.isFetching || movies.isPlaceholderData} onClick={loadNext}>{movies.isFetchingNextPage ? 'Loading…' : 'Load more'}</button>
     </div>}
+    {!movies.isLoading && <PersonSuggestions name={actor} />}
     <MetadataRefreshDialog open={canMaintain && refreshDialogOpen} title="Refresh selected metadata" count={selectedIds.size} running={metadataRefresh.start.isPending} onClose={() => setRefreshDialogOpen(false)} onConfirm={() => metadataRefresh.start.mutate([...selectedIds], { onSuccess: () => { setRefreshDialogOpen(false); setSelectedIds(new Set()); } })} />
   </section>;
 }
