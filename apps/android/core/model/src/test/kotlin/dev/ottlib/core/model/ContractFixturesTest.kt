@@ -45,6 +45,7 @@ class ContractFixturesTest {
         "movie-list-page" to MovieListPage.serializer(),
         "recommendations" to ListSerializer(Recommendation.serializer()),
         "title-suggestions" to ListSerializer(TitleSuggestion.serializer()),
+        "unowned-title" to UnownedTitle.serializer(),
         "movie" to Movie.serializer(),
         "movie-collection" to MovieCollection.serializer(),
         "movie-unmatched" to Movie.serializer(),

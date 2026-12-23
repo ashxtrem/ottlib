@@ -31,16 +31,18 @@ import coil3.compose.AsyncImage
 import dev.ottlib.core.presentation.details.MissingPart
 import dev.ottlib.tv.ui.components.PosterWidth
 import dev.ottlib.core.presentation.theme.OttlibColors
+import dev.ottlib.tv.ui.suggestions.CardHint
 
 private val missingShape = RoundedCornerShape(10.dp)
 
-/** A collection part that isn't in the library: dimmed poster, title, year and a "Find" caption. OK finds it in place. */
+/** A collection part that isn't in the library: dimmed poster, title and year. OK opens its details, holding OK finds it in place. */
 @Composable
-fun MissingPartCard(part: MissingPart, onFind: () -> Unit, onFocused: () -> Unit, modifier: Modifier = Modifier) {
+fun MissingPartCard(part: MissingPart, onOpen: () -> Unit, onFind: () -> Unit, onFocused: () -> Unit, modifier: Modifier = Modifier) {
     var focused by remember { mutableStateOf(false) }
     Column(modifier.width(PosterWidth)) {
         Card(
-            onClick = onFind,
+            onClick = onOpen,
+            onLongClick = onFind,
             modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).onFocusChanged { state ->
                 focused = state.isFocused
                 if (state.isFocused) onFocused()
@@ -56,14 +58,7 @@ fun MissingPartCard(part: MissingPart, onFind: () -> Unit, onFocused: () -> Unit
                 } else {
                     Text(part.title, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center, color = OttlibColors.Muted, modifier = Modifier.align(Alignment.Center).padding(12.dp))
                 }
-                Text(
-                    "Find",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center,
-                    color = if (focused) OttlibColors.Accent else OttlibColors.Foreground,
-                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(vertical = 8.dp),
-                )
+                if (focused) CardHint(canFind = true, modifier = Modifier.align(Alignment.BottomCenter))
             }
         }
         Text(

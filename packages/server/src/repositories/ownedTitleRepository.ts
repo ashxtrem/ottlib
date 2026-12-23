@@ -17,6 +17,14 @@ export class OwnedTitleRepository {
     return this.db.prepare('SELECT metadata_source AS source, provider_id AS providerId, metadata_media_type AS mediaType FROM movies WHERE id = ?').get(movieId) as TitleSourceRow | undefined;
   }
 
+  /** Which of these people a title in the library credits, in lower case. */
+  public creditedNames(names: string[]): Set<string> {
+    if (!names.length) return new Set();
+    const rows = this.db.prepare(`SELECT DISTINCT credit.value AS name FROM movies, json_each(movies.cast_json) AS credit
+      WHERE credit.value COLLATE NOCASE IN (SELECT value FROM json_each(?))`).all(JSON.stringify(names)) as Array<{ name: string }>;
+    return new Set(rows.map((row) => row.name.toLowerCase()));
+  }
+
   /** A title crediting exactly this name, one matched on `source` first; undefined when nobody in the library has that name. */
   public titleWithCast(name: string, source: string): TitleSourceRow | undefined {
     return this.db.prepare(`SELECT metadata_source AS source, provider_id AS providerId, metadata_media_type AS mediaType FROM movies

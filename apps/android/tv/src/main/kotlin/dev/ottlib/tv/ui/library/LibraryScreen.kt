@@ -29,19 +29,23 @@ import dev.ottlib.core.presentation.appContainer
 import dev.ottlib.core.presentation.library.LibraryChoices
 import dev.ottlib.core.presentation.library.LibraryPreset
 import dev.ottlib.core.presentation.library.LibraryViewModel
+import dev.ottlib.core.presentation.suggestions.SuggestedTitle
 import dev.ottlib.core.presentation.suggestions.SuggestionSource
+import dev.ottlib.core.presentation.suggestions.rememberQuickFind
 import dev.ottlib.core.presentation.suggestions.rememberSuggestions
 import dev.ottlib.core.presentation.theme.OttlibColors
 import dev.ottlib.tv.ui.components.ChoiceDialog
 import dev.ottlib.tv.ui.components.EmptyMessage
 import dev.ottlib.tv.ui.components.ErrorMessage
 import dev.ottlib.tv.ui.components.FilterButton
+import dev.ottlib.tv.ui.components.FooterFocus
 import dev.ottlib.tv.ui.components.LoadingMessage
 import dev.ottlib.tv.ui.components.PosterGrid
 import dev.ottlib.tv.ui.components.ScreenPadding
 import dev.ottlib.tv.ui.components.TopDestination
 import dev.ottlib.tv.ui.components.TopNavigation
 import dev.ottlib.tv.ui.components.tryRequestFocus
+import dev.ottlib.tv.ui.suggestions.PERSON_SUGGESTIONS_HEADING
 import dev.ottlib.tv.ui.suggestions.personSuggestions
 
 private enum class LibraryDialog { Sort, Watched, Genre, Type }
@@ -61,7 +65,7 @@ fun LibraryScreen(onOpenMovie: (Long) -> Unit, onNavigate: (TopDestination) -> U
  * they are in that the library lacks.
  */
 @Composable
-fun LibraryGrid(onOpenMovie: (Long) -> Unit, preset: LibraryPreset?, header: @Composable () -> Unit) {
+fun LibraryGrid(onOpenMovie: (Long) -> Unit, preset: LibraryPreset?, onOpenSuggested: (SuggestedTitle) -> Unit = {}, header: @Composable () -> Unit) {
     val container = appContainer()
     val viewModel = viewModel(key = preset?.let { "library-$it" }) { LibraryViewModel(container.api, container.librarySync, container.hiddenTitles.keys, preset, container.activeViewer) }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -70,6 +74,10 @@ fun LibraryGrid(onOpenMovie: (Long) -> Unit, preset: LibraryPreset?, header: @Co
     val filters = state.filters
     val actor = preset?.actor
     val suggestions = rememberSuggestions(actor?.let(SuggestionSource::Person))
+    val find = rememberQuickFind()
+    // Read once per entry: Back from a suggestion's details puts focus on its card again.
+    val returnTo = remember { viewModel.openedSuggestion }
+    val returnFocus = remember { FocusRequester() }
 
     Column(Modifier.fillMaxSize()) {
         header()
@@ -106,12 +114,23 @@ fun LibraryGrid(onOpenMovie: (Long) -> Unit, preset: LibraryPreset?, header: @Co
                 onFocused = { viewModel.lastFocusedId = it.id },
                 focusItemId = viewModel.lastFocusedId,
                 focusRequester = firstPoster,
-                footer = { if (actor != null && state.nextCursor == null) personSuggestions(actor, suggestions, container.findLauncher) },
+                footer = {
+                    if (actor != null && state.nextCursor == null) personSuggestions(
+                        actor, suggestions, onOpen = { viewModel.openedSuggestion = it.key; onOpenSuggested(it) }, find = find,
+                        cardModifier = { if (it.key == returnTo) Modifier.focusRequester(returnFocus) else Modifier },
+                    )
+                },
+                footerFocus = suggestions.indexOfFirst { it.key == returnTo }.takeIf { it >= 0 }?.let { FooterFocus(it + PERSON_SUGGESTIONS_HEADING, returnFocus) },
             )
         }
     }
 
-    LaunchedEffect(filters, state.items.isNotEmpty()) { if (state.items.isNotEmpty()) firstPoster.tryRequestFocus() }
+    LaunchedEffect(filters, state.items.isNotEmpty()) {
+        // The grid itself focuses the suggestion this screen was left for.
+        val returning = viewModel.openedSuggestion != null && suggestions.any { it.key == viewModel.openedSuggestion }
+        viewModel.openedSuggestion = null
+        if (state.items.isNotEmpty() && !returning) firstPoster.tryRequestFocus()
+    }
 
     when (dialog) {
         LibraryDialog.Sort -> ChoiceDialog("Sort by", sortChoices, filters.sort, onSelect = { viewModel.setFilters(filters.copy(sort = it)) }, onDismiss = { dialog = null })

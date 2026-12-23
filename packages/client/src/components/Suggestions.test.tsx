@@ -20,7 +20,11 @@ describe('SuggestionsView', () => {
     expect(markup).toContain('as Sophie');
   });
 
-  it('makes the poster a Hashlark button, a torrent search link, or nothing when Find is off', () => {
+  it('opens the details from the poster, whatever Find does', () => {
+    for (const mode of ['off', 'hashlark', 'qbittorrent'] as const) expect(render(mode)).toMatch(/<a[^>]*aria-label="The Illusionist \(2006\)"[^>]*href="\/suggested\/movie\/1491"/);
+  });
+
+  it('sends a title straight to Hashlark or the torrent search, and offers neither when Find is off', () => {
     expect(render('hashlark')).toMatch(/<button[^>]*aria-label="Find in Hashlark: The Illusionist"/);
     expect(render('qbittorrent')).toContain('href="/torrents?q=The%20Illusionist&amp;year=2006"');
     expect(render('qbittorrent', [{ ...film, mediaType: 'tv', title: 'The Sinner' }])).toContain('href="/torrents?q=The%20Sinner"');

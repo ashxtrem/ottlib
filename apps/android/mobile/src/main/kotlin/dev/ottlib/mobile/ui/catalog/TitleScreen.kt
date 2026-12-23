@@ -109,7 +109,7 @@ fun TitleScreen(vm: CatalogViewModel, source: String?, nav: CatalogNavigation, b
         }
     }
     val closeContent: LazyListScope.() -> Unit = {
-        if (vm.live && suggestions.isNotEmpty()) item { SuggestionsRow(suggestions, appContainer().findLauncher) }
+        if (vm.live && suggestions.isNotEmpty()) item { SuggestionsRow(suggestions, nav.suggested) }
         item {
             OutlinedButton(onClick = back, modifier = if (detail == null || !vm.live) Modifier.focusRequester(focus) else Modifier) { Text(stringResource(R.string.catalog_back)) }
         }

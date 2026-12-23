@@ -1,0 +1,45 @@
+{
+  "tmdbId": "7191",
+  "mediaType": "movie",
+  "title": "Enchanted",
+  "year": 2007,
+  "posterUrl": "/media/posters/tmdb-suggested-movie-7191.jpg",
+  "rating": 6.8,
+  "overview": "A princess is sent to New York.",
+  "backdropUrl": "/media/backdrops/tmdb-suggested-movie-7191.jpg",
+  "logoUrl": "/media/logos/tmdb-logo-logo.jpg",
+  "genres": [
+    "Comedy",
+    "Fantasy"
+  ],
+  "directors": [
+    "Kevin Lima"
+  ],
+  "cast": [
+    {
+      "name": "Amy Adams",
+      "photoUrl": "/media/people/tmdb-person-adams.jpg",
+      "inLibrary": true
+    },
+    {
+      "name": "Patrick Dempsey",
+      "photoUrl": null,
+      "inLibrary": false
+    }
+  ],
+  "runtime": 107,
+  "ratings": [
+    {
+      "source": "imdb",
+      "value": 7.1,
+      "max": 10
+    },
+    {
+      "source": "rottenTomatoes",
+      "value": 93,
+      "max": 100
+    }
+  ],
+  "imdbId": "tt0461770",
+  "trailerKey": "xyz"
+}

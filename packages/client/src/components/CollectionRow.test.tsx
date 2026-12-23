@@ -27,6 +27,10 @@ describe('CollectionRow', () => {
     expect(markup).toContain('2024');
   });
 
+  it('links a missing film to its details', () => {
+    expect(render('off')).toContain('href="/suggested/movie/693134"');
+  });
+
   it('links a missing film to torrent search only in qBittorrent mode', () => {
     expect(render('qbittorrent')).toContain('href="/torrents?q=Dune%3A%20Part%20Two&amp;year=2024"');
     expect(render('qbittorrent')).toContain('aria-label="Find Dune: Part Two"');

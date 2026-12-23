@@ -24,6 +24,7 @@ import dev.ottlib.core.data.ProfileState
 import dev.ottlib.core.data.current
 import dev.ottlib.core.presentation.appContainer
 import dev.ottlib.core.presentation.connect.ConnectOutcome
+import dev.ottlib.core.presentation.suggestions.SuggestedTitleRoute
 import dev.ottlib.core.presentation.sync.SyncOutcomeToasts
 import dev.ottlib.tv.ui.components.TopDestination
 import dev.ottlib.tv.ui.compare.CompareScreen
@@ -37,6 +38,7 @@ import dev.ottlib.tv.ui.player.PlayerScreen
 import dev.ottlib.tv.ui.profiles.ProfilesScreen
 import dev.ottlib.tv.ui.search.SearchScreen
 import dev.ottlib.tv.ui.settings.SettingsScreen
+import dev.ottlib.tv.ui.suggestions.SuggestedTitleScreen
 import kotlinx.coroutines.flow.MutableStateFlow
 
 @Composable
@@ -108,6 +110,7 @@ fun OttlibNavHost(deepLinkMovieId: MutableStateFlow<dev.ottlib.tv.LaunchTarget?>
             nav.currentBackStackEntry?.savedStateHandle?.set("directCardStart", true)
         },
         files = { nav.navigate("files") },
+        suggested = { nav.navigate(SuggestedTitleRoute.of(it)) },
     )
     val openMovie: (Long) -> Unit = { nav.navigate(Routes.details(it)) }
     val navigateTop: (TopDestination) -> Unit = { nav.navigateTop(it) }
@@ -236,6 +239,7 @@ fun OttlibNavHost(deepLinkMovieId: MutableStateFlow<dev.ottlib.tv.LaunchTarget?>
                 onCompare = { nav.navigate(Routes.compare(it)) },
                 onOpenActor = { nav.navigate(Routes.filteredByActor(it)) },
                 onOpenCollection = { id, name -> nav.navigate(Routes.filteredByCollection(id, name)) },
+                onOpenSuggested = catalogNav.suggested,
                 onPlay = { id, fromStart ->
                         if (id != entry.arguments!!.getLong("id")) {
                             nav.navigate(Routes.details(id)) { popUpTo(Routes.DETAILS) { inclusive = true } }
@@ -260,6 +264,18 @@ fun OttlibNavHost(deepLinkMovieId: MutableStateFlow<dev.ottlib.tv.LaunchTarget?>
                 collectionId = args.getLong("collection").takeIf { it != Routes.NO_COLLECTION },
                 title = args.getString("title").orEmpty(),
                 onOpenMovie = openMovie,
+                onOpenSuggested = catalogNav.suggested,
+            )
+        }
+        composable(
+            SuggestedTitleRoute.PATTERN,
+            arguments = SuggestedTitleRoute.optionalArguments.map { navArgument(it) { type = NavType.StringType; defaultValue = "" } },
+        ) { entry ->
+            if (blocked(nav, true)) return@composable
+            SuggestedTitleScreen(
+                SuggestedTitleRoute.read(entry.arguments!!),
+                onOpenActor = { nav.navigate(Routes.filteredByActor(it)) },
+                onBack = { if (!nav.popBackStack()) nav.navigate(Routes.HOME) },
             )
         }
         composable(

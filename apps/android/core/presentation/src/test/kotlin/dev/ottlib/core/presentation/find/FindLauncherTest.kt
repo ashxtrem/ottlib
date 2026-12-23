@@ -53,7 +53,7 @@ class FindLauncherTest {
         server.enqueue(MockResponse().setBody("""{"app":"hashlark"}"""))
         val launcher = launcher(MutableStateFlow(info("hashlark")))
         val message = nextMessage(launcher)
-        launcher.find(SuggestedTitle("tv-39852", "tv", "The Sinner", 2017, null, "TV · 2017", "as Cora"))
+        launcher.find(SuggestedTitle("tv", "39852", "The Sinner", 2017, null, "TV · 2017", "as Cora"))
         message.await()
         assertEquals("""{"title":"The Sinner","year":2017,"mediaType":"tv"}""", server.takeRequest().body.readUtf8())
     }

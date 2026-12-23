@@ -1,5 +1,6 @@
 package dev.ottlib.tv.ui.details
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
@@ -61,25 +63,19 @@ fun CastRow(cast: List<CastMember>, onOpen: (String) -> Unit, onFocused: (String
     }
 }
 
+/** One person; without [onClick] just a photo and a name that focus passes by. */
 @Composable
-private fun CastCard(member: CastMember, onClick: () -> Unit, onFocused: () -> Unit, modifier: Modifier) {
+fun CastCard(member: CastMember, onClick: (() -> Unit)?, onFocused: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.width(PhotoSize + 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Card(
+        if (onClick == null) Box(Modifier.size(PhotoSize).clip(CircleShape).background(OttlibColors.SurfaceRaised)) { CastPhoto(member) }
+        else Card(
             onClick = onClick,
             modifier = Modifier.size(PhotoSize).onFocusChanged { if (it.isFocused) onFocused() },
             shape = CardDefaults.shape(CircleShape),
             scale = CardDefaults.scale(focusedScale = 1.08f),
             border = CardDefaults.border(focusedBorder = Border(androidx.compose.foundation.BorderStroke(3.dp, OttlibColors.Accent), shape = CircleShape)),
             colors = CardDefaults.colors(containerColor = OttlibColors.SurfaceRaised),
-        ) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                if (member.photoUrl != null) {
-                    AsyncImage(model = member.photoUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                } else {
-                    Text(member.initials(), style = MaterialTheme.typography.titleLarge, color = OttlibColors.Muted)
-                }
-            }
-        }
+        ) { CastPhoto(member) }
         Text(
             member.name,
             style = MaterialTheme.typography.labelMedium,
@@ -89,6 +85,17 @@ private fun CastCard(member: CastMember, onClick: () -> Unit, onFocused: () -> U
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
         )
+    }
+}
+
+@Composable
+private fun CastPhoto(member: CastMember) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        if (member.photoUrl != null) {
+            AsyncImage(model = member.photoUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        } else {
+            Text(member.initials(), style = MaterialTheme.typography.titleLarge, color = OttlibColors.Muted)
+        }
     }
 }
 

@@ -8,7 +8,7 @@ import dev.ottlib.core.presentation.toPosterItem
 data class CollectionSummary(val id: Long, val name: String, val owned: List<PosterItem>, val missingCount: Int, val missing: List<MissingPart>)
 
 /** A part of the saga the library lacks; [posterUrl] is already resolved against the active server. */
-data class MissingPart(val title: String, val year: Int?, val posterUrl: String?)
+data class MissingPart(val tmdbId: String, val title: String, val year: Int?, val posterUrl: String?)
 
 /** [owned] leaves out [currentId], the title the details screen is open on. */
 fun MovieCollection.toSummary(currentId: Long, resolve: (String?) -> String?) =
@@ -17,5 +17,5 @@ fun MovieCollection.toSummary(currentId: Long, resolve: (String?) -> String?) =
         name,
         owned.filter { it.id != currentId }.map { it.toPosterItem(resolve) },
         missing.size,
-        missing.map { MissingPart(it.title, it.year, resolve(it.posterUrl)) },
+        missing.map { MissingPart(it.tmdbId, it.title, it.year, resolve(it.posterUrl)) },
     )

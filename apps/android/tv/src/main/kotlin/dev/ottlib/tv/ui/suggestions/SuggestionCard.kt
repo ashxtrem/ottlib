@@ -38,17 +38,34 @@ import dev.ottlib.tv.ui.components.PosterWidth
 
 private val shape = RoundedCornerShape(10.dp)
 
-/** A title the library doesn't have. OK hands it to Hashlark in place; the focused card says so over its poster. */
+/** What the remote does on a focused card of a title the library doesn't have, over the foot of its poster. */
 @Composable
-fun SuggestionCard(item: SuggestedTitle, onFind: () -> Unit, modifier: Modifier = Modifier) {
+fun CardHint(canFind: Boolean, modifier: Modifier = Modifier) {
+    Text(
+        if (canFind) "OK: Details\nHold OK: Find in Hashlark" else "OK: Details",
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.Bold,
+        textAlign = TextAlign.Center,
+        color = OttlibColors.Accent,
+        modifier = modifier.fillMaxWidth().background(OttlibColors.Canvas.copy(alpha = 0.85f)).padding(horizontal = 4.dp, vertical = 6.dp),
+    )
+}
+
+/** A title the library doesn't have. OK opens its details; holding OK runs [onFind], the quick way to Hashlark, in place. */
+@Composable
+fun SuggestionCard(item: SuggestedTitle, onOpen: () -> Unit, onFind: (() -> Unit)?, modifier: Modifier = Modifier, onFocused: () -> Unit = {}) {
     var focused by remember { mutableStateOf(false) }
     // Focus alone scrolls to the poster; the captions under it have to come along.
     val whole = remember { BringIntoViewRequester() }
     LaunchedEffect(focused) { if (focused) whole.bringIntoView() }
     Column(modifier.width(PosterWidth).bringIntoViewRequester(whole)) {
         Card(
-            onClick = onFind,
-            modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).onFocusChanged { focused = it.isFocused },
+            onClick = onOpen,
+            onLongClick = onFind,
+            modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) onFocused()
+            },
             shape = CardDefaults.shape(shape),
             scale = CardDefaults.scale(focusedScale = 1.08f),
             border = CardDefaults.border(focusedBorder = Border(BorderStroke(3.dp, OttlibColors.Accent), shape = shape)),
@@ -60,14 +77,7 @@ fun SuggestionCard(item: SuggestedTitle, onFind: () -> Unit, modifier: Modifier 
                 } else {
                     Text(item.title, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center, color = OttlibColors.Muted, modifier = Modifier.align(Alignment.Center).padding(12.dp))
                 }
-                if (focused) Text(
-                    "Find in Hashlark",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center,
-                    color = OttlibColors.Accent,
-                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(OttlibColors.Canvas.copy(alpha = 0.85f)).padding(vertical = 8.dp),
-                )
+                if (focused) CardHint(canFind = onFind != null, modifier = Modifier.align(Alignment.BottomCenter))
             }
         }
         Text(

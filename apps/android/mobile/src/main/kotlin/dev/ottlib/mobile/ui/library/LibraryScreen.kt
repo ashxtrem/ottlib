@@ -35,7 +35,9 @@ import dev.ottlib.core.presentation.appContainer
 import dev.ottlib.core.presentation.library.LibraryChoices
 import dev.ottlib.core.presentation.library.LibraryPreset
 import dev.ottlib.core.presentation.library.LibraryViewModel
+import dev.ottlib.core.presentation.suggestions.SuggestedTitle
 import dev.ottlib.core.presentation.suggestions.SuggestionSource
+import dev.ottlib.core.presentation.suggestions.rememberQuickFind
 import dev.ottlib.core.presentation.suggestions.rememberSuggestions
 import dev.ottlib.core.presentation.theme.OttlibColors
 import dev.ottlib.mobile.ui.components.ChoiceDialog
@@ -52,7 +54,7 @@ private enum class LibraryDialog { Sort, Watched, Genre, Type }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LibraryScreen(onOpenMovie: (Long) -> Unit, preset: LibraryPreset? = null, title: String = "Library", onBack: (() -> Unit)? = null) {
+fun LibraryScreen(onOpenMovie: (Long) -> Unit, preset: LibraryPreset? = null, title: String = "Library", onBack: (() -> Unit)? = null, onOpenSuggested: (SuggestedTitle) -> Unit = {}) {
     val container = appContainer()
     // A preset grid gets its own ViewModel, never the top-level library's.
     val viewModel = viewModel(key = preset?.let { "library-$it" }) { LibraryViewModel(container.api, container.librarySync, container.hiddenTitles.keys, preset, container.activeViewer) }
@@ -61,6 +63,7 @@ fun LibraryScreen(onOpenMovie: (Long) -> Unit, preset: LibraryPreset? = null, ti
     val filters = state.filters
     val actor = preset?.actor
     val suggestions = rememberSuggestions(actor?.let(SuggestionSource::Person))
+    val find = rememberQuickFind()
 
     Scaffold(
         topBar = {
@@ -100,7 +103,7 @@ fun LibraryScreen(onOpenMovie: (Long) -> Unit, preset: LibraryPreset? = null, ti
                     } else container.playbackSequence.clear()
                     onOpenMovie(it.id)
                 }, onNearEnd = viewModel::loadMore, footer = {
-                    if (actor != null && state.nextCursor == null) personSuggestions(actor, suggestions, container.findLauncher)
+                    if (actor != null && state.nextCursor == null) personSuggestions(actor, suggestions, onOpenSuggested, find)
                 })
             }
         }

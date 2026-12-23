@@ -37,11 +37,10 @@ import dev.ottlib.core.presentation.details.DetailsViewModel
 import dev.ottlib.core.presentation.details.MissingPart
 import dev.ottlib.core.presentation.metadata.MetadataViewModel
 import dev.ottlib.core.presentation.openInExternalPlayer
+import dev.ottlib.core.presentation.suggestions.SuggestedTitle
 import dev.ottlib.core.presentation.theme.OttlibColors
 import dev.ottlib.mobile.ui.components.ErrorMessage
 import dev.ottlib.mobile.ui.components.LoadingMessage
-import dev.ottlib.mobile.ui.components.WindowWidth
-import dev.ottlib.mobile.ui.components.windowWidth
 
 @Composable
 fun DetailsScreen(
@@ -50,6 +49,7 @@ fun DetailsScreen(
     onOpenMovie: (Long) -> Unit,
     onOpenActor: (String) -> Unit,
     onOpenCollection: (id: Long, name: String) -> Unit,
+    onOpenSuggested: (SuggestedTitle) -> Unit,
     onBack: () -> Unit,
 ) {
     val container = appContainer()
@@ -107,12 +107,11 @@ fun DetailsScreen(
                     findAvailable = findAvailable,
                     onFind = { container.findLauncher.find(current.value.title, current.value.year, current.value.imdbId) },
                     onFindMissing = { part -> container.findLauncher.find(part.title, part.year) },
+                    onOpenSuggested = onOpenSuggested,
                 )
                 val imageUrl = container.api.resolve(current.value.backdropUrl ?: current.value.posterUrl)
                 val posterUrl = container.api.resolve(current.value.posterUrl)
-                // Two panes once the window is wide enough (unfolded, or phone landscape); one scrolling column otherwise.
-                if (windowWidth() == WindowWidth.Compact) CompactDetails(current.value, imageUrl, posterUrl, busy, actions)
-                else WideDetails(current.value, imageUrl, posterUrl, busy, actions)
+                MovieDetails(current.value, imageUrl, posterUrl, busy, actions)
                 Box(Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(8.dp)) {
                     IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More options") }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
@@ -134,12 +133,15 @@ fun DetailsScreen(
                 }
             }
         }
-        IconButton(
-            onClick = onBack,
-            modifier = Modifier.align(Alignment.TopStart).safeDrawingPadding().padding(8.dp).background(OttlibColors.Canvas.copy(alpha = 0.6f), CircleShape),
-        ) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-        }
+        FloatingBackButton(onBack, Modifier.align(Alignment.TopStart))
+    }
+}
+
+/** Back over the artwork of a details page. */
+@Composable
+fun FloatingBackButton(onBack: () -> Unit, modifier: Modifier = Modifier) {
+    IconButton(onClick = onBack, modifier = modifier.safeDrawingPadding().padding(8.dp).background(OttlibColors.Canvas.copy(alpha = 0.6f), CircleShape)) {
+        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
     }
 }
 
@@ -161,6 +163,7 @@ class DetailsActions(
     val findAvailable: Boolean = false,
     val onFind: () -> Unit = {},
     val onFindMissing: (MissingPart) -> Unit = {},
+    val onOpenSuggested: (SuggestedTitle) -> Unit = {},
 )
 
 /** The richer title data shown when the server has it: logo art, outside ratings, cast photos and the collection. */

@@ -74,6 +74,8 @@ class CatalogViewModel(
     var anchor by mutableStateOf<Pair<String, String>?>(null)
     var anchorIndex = 0
     var anchorRow = 0
+    /** The suggestion whose details were opened from this title, so TV focus can go back to its card. */
+    var openedSuggestion: String? = null
     private var previewKey by mutableStateOf<Pair<String, String>?>(null)
 
     fun preview(rowId: String, itemKey: String) {

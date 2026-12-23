@@ -10,6 +10,8 @@ class CatalogNavigation(
     val file: (Long) -> Unit,
     val play: (Long, Boolean) -> Unit,
     val files: () -> Unit,
+    /** The details of a title the library lacks. */
+    val suggested: (dev.ottlib.core.presentation.suggestions.SuggestedTitle) -> Unit,
 )
 
 fun CatalogViewModel.actions(

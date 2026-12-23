@@ -49,8 +49,10 @@ import dev.ottlib.core.presentation.openInExternalPlayer
 import dev.ottlib.core.presentation.player.episodeGapAfter
 import dev.ottlib.core.presentation.player.nextLabel
 import dev.ottlib.core.presentation.ratingsLine
+import dev.ottlib.core.presentation.suggestions.SuggestedTitle
 import dev.ottlib.core.presentation.suggestions.SuggestionSource
 import dev.ottlib.core.presentation.suggestions.rememberSuggestions
+import dev.ottlib.core.presentation.suggestions.toSuggestedTitle
 import dev.ottlib.core.presentation.theme.OttlibColors
 import dev.ottlib.tv.ui.components.AmbientBackdrop
 import dev.ottlib.tv.ui.components.ErrorMessage
@@ -67,6 +69,7 @@ class DetailsActions(
     val onCompare: (Long) -> Unit,
     val onOpenActor: (String) -> Unit,
     val onOpenCollection: (id: Long, name: String) -> Unit,
+    val onOpenSuggested: (SuggestedTitle) -> Unit,
 )
 
 @Composable
@@ -77,6 +80,7 @@ fun DetailsScreen(
     onCompare: (Long) -> Unit,
     onOpenActor: (String) -> Unit,
     onOpenCollection: (id: Long, name: String) -> Unit,
+    onOpenSuggested: (SuggestedTitle) -> Unit,
     onBack: () -> Unit,
 ) {
     val container = appContainer()
@@ -90,13 +94,13 @@ fun DetailsScreen(
     when (val current = state) {
         LoadState.Loading -> LoadingMessage()
         is LoadState.Failed -> ErrorMessage(current.message, actionLabel = "Back", onAction = onBack)
-        is LoadState.Loaded -> MovieDetails(current.value, viewModel, DetailsActions(onPlay, onOpenMovie, onCompare, onOpenActor, onOpenCollection))
+        is LoadState.Loaded -> MovieDetails(current.value, viewModel, DetailsActions(onPlay, onOpenMovie, onCompare, onOpenActor, onOpenCollection, onOpenSuggested))
     }
 }
 
 /**
  * Focus runs top to bottom: Play row (initial focus), the metadata and Compare row, cast, collection, recommendations, suggestions.
- * The focused cast, collection or recommendation card is kept in [DetailsViewModel.lastFocusedKey] so Back lands on it again.
+ * The focused cast, collection, recommendation or suggestion card is kept in [DetailsViewModel.lastFocusedKey] so Back lands on it again.
  */
 @Composable
 private fun MovieDetails(movie: Movie, viewModel: DetailsViewModel, actions: DetailsActions) {
@@ -217,6 +221,7 @@ private fun MovieDetails(movie: Movie, viewModel: DetailsViewModel, actions: Det
                     restore = restore,
                     modifier = Modifier.padding(top = 8.dp),
                     onFind = if (findAvailable) { part -> container.findLauncher.find(part.title, part.year) } else null,
+                    onOpenMissing = { part -> actions.onOpenSuggested(part.toSuggestedTitle()) },
                 )
             }
             if (recommendations.isNotEmpty()) {
@@ -236,7 +241,13 @@ private fun MovieDetails(movie: Movie, viewModel: DetailsViewModel, actions: Det
                 )
                 Text(focusedReason ?: " ", style = MaterialTheme.typography.bodyMedium, color = OttlibColors.Muted)
             }
-            SuggestionsRow(rememberSuggestions(SuggestionSource.Title(movie.id)), container.findLauncher, Modifier.padding(top = 8.dp))
+            SuggestionsRow(
+                rememberSuggestions(SuggestionSource.Title(movie.id)),
+                onOpen = actions.onOpenSuggested,
+                modifier = Modifier.padding(top = 8.dp),
+                onFocused = { recordFocus(suggestionKey(it.key)) },
+                cardModifier = { item -> if (suggestionKey(item.key) == restoreKey) Modifier.focusRequester(restore) else Modifier },
+            )
         }
     }
     // First entry focuses Play, or More if unavailable. Returning puts focus back on
@@ -259,3 +270,4 @@ private fun MovieDetails(movie: Movie, viewModel: DetailsViewModel, actions: Det
 }
 
 private fun recommendationKey(id: Long) = "rec:$id"
+private fun suggestionKey(key: String) = "suggestion:$key"

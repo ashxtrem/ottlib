@@ -10,7 +10,7 @@ import org.junit.Test
 
 class CollectionRowRulesTest {
     private val owned = PosterItem(1, "Part One", 2001, null, null, watched = false, resumePositionMs = null, durationMs = null)
-    private val part = MissingPart("Part Two", 2003, "/media/posters/two.jpg")
+    private val part = MissingPart("2", "Part Two", 2003, "/media/posters/two.jpg")
     private val saga = CollectionSummary(7, "Saga", listOf(owned), missingCount = 1, missing = listOf(part))
 
     @Test

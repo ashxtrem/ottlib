@@ -45,6 +45,9 @@ fun TitleScreen(vm: CatalogViewModel, source: String?, nav: CatalogNavigation, b
     val episodeOffset = 4 + retries.size + (if (versions) 1 else 0)
     val compact = false
     val suggestions = rememberSuggestions(detail?.item?.movieId?.let(SuggestionSource::Title))
+    // Read once per entry: Back from a suggestion's details puts focus on its card again.
+    val returnTo = remember { vm.openedSuggestion }
+    val returnFocus = remember { FocusRequester() }
     var menu by remember { mutableStateOf<Pair<String, List<CatalogAction>>?>(null) }
     LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (detail != null) {
@@ -122,14 +125,27 @@ fun TitleScreen(vm: CatalogViewModel, source: String?, nav: CatalogNavigation, b
                 OutlinedButton(onClick = { vm.load(season.id, true) }) { Text(stringResource(R.string.catalog_episodes)) }
             }
         }
-        if (vm.live && suggestions.isNotEmpty()) item { SuggestionsRow(suggestions, appContainer().findLauncher) }
+        if (vm.live && suggestions.isNotEmpty()) item {
+            SuggestionsRow(
+                suggestions, onOpen = { vm.openedSuggestion = it.key; nav.suggested(it) },
+                cardModifier = { if (it.key == returnTo) Modifier.focusRequester(returnFocus) else Modifier },
+            )
+        }
         item {
             OutlinedButton(onClick = back, modifier = if (detail == null || !vm.live) Modifier.focusRequester(focus) else Modifier) { Text(stringResource(R.string.catalog_back)) }
         }
     }
     LaunchedEffect(detail?.item?.key) {
+        val returning = vm.openedSuggestion != null && vm.live && suggestions.any { it.key == vm.openedSuggestion }
+        if (detail != null) vm.openedSuggestion = null
         if (detail == null) {
             focus.tryRequestFocus()
+        } else if (returning) {
+            withFrameNanos { }
+            // The row sits just above the closing Back button.
+            list.scrollToItem((list.layoutInfo.totalItemsCount - 2).coerceAtLeast(0))
+            withFrameNanos { }
+            returnFocus.tryRequestFocus()
         } else if (vm.anchor != null && vm.anchor?.first == season?.id && target >= 0) {
             list.scrollToItem(episodeOffset + target)
             withFrameNanos { }

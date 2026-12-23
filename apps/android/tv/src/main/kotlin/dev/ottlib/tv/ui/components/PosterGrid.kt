@@ -20,6 +20,9 @@ import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.unit.dp
 import dev.ottlib.core.presentation.PosterItem
 
+/** A cell of a grid's footer, counted from its start, that gets the focus instead of a poster when the grid opens. */
+class FooterFocus(val index: Int, val requester: FocusRequester)
+
 /**
  * A poster grid that asks for more items when focus gets within two rows of the end. [focusRequester]
  * is attached to [focusItemId] (or the first poster), so a screen can put focus back where the user was.
@@ -36,6 +39,7 @@ fun PosterGrid(
     focusItemId: Long? = null,
     focusRequester: FocusRequester? = null,
     footer: LazyGridScope.() -> Unit = {},
+    footerFocus: FooterFocus? = null,
 ) {
     val targetId = focusItemId?.takeIf { id -> items.any { it.id == id } } ?: items.firstOrNull()?.id
     val grid = rememberLazyGridState()
@@ -45,12 +49,13 @@ fun PosterGrid(
         scope.launch { grid.scrollToItem(0); withFrameNanos { }; first.tryRequestFocus() }
     }
     LaunchedEffect(Unit) {
-        if (focusItemId != null && focusRequester != null) {
-            val index = items.indexOfFirst { it.id == targetId }.coerceAtLeast(0)
+        val requester = footerFocus?.requester ?: focusRequester
+        if ((focusItemId != null || footerFocus != null) && requester != null) {
+            val index = footerFocus?.let { items.size + it.index } ?: items.indexOfFirst { it.id == targetId }.coerceAtLeast(0)
             withFrameNanos { }
             if (grid.layoutInfo.visibleItemsInfo.none { it.index == index }) grid.scrollToItem(index)
             withFrameNanos { }
-            focusRequester.tryRequestFocus()
+            requester.tryRequestFocus()
         }
     }
     LazyVerticalGrid(

@@ -19,6 +19,7 @@ import { ScanStatusBanner } from './components/ScanStatusBanner';
 import { HomePage } from './pages/HomePage';
 import { LibraryPage } from './pages/LibraryPage';
 import { MovieDetailPage } from './pages/MovieDetailPage';
+import { UnownedTitlePage } from './pages/UnownedTitlePage';
 import { SettingsPage } from './pages/SettingsPage';
 import { ShelvesPage } from './pages/ShelvesPage';
 import { ShelfDetailPage } from './pages/ShelfDetailPage';
@@ -47,7 +48,7 @@ function FloatingNavigationButtons() {
   const canMaintain = useMaintenanceStatus().data?.canMaintain === true;
   const findMode = useFindMode();
   const isShelfDetail = /^\/shelves\/\d+$/.test(pathname);
-  const inCatalog=/^\/(catalog|titles|series|my-list|feed|rows|review|customize-home)(\/|$)/.test(pathname);
+  const inCatalog=/^\/(catalog|titles|series|my-list|feed|rows|review|customize-home|suggested)(\/|$)/.test(pathname);
   const onBack = inCatalog ? ()=>window.history.state?.idx>0?navigate(-1):navigate('/') : isShelfDetail ? () => navigate('/shelves') : backToLibrary;
   const backLabel = inCatalog?'Back':isShelfDetail ? 'Back to shelves' : backToLibraryLabel;
   const back = <button type="button" onClick={onBack} aria-label={backLabel} title={backLabel} className={`${floatingButtonClassName} animate-pop-in`}><BackIcon /><span className="sr-only">{backLabel}</span></button>;
@@ -175,7 +176,7 @@ function Sections({restricted}:{restricted:boolean}) {
       : <Route path="/" element={caps?.features.protectedMedia && catalog?<Discover/>:restricted?<p>Enable catalogue browsing to continue.</p>:<HomePage />} />}
     {!restricted && !caps?.features.protectedMedia && <Route path="/classic" element={<HomePage/>}/>}
     <Route path="*" element={<CatalogueRoutes/>}/>
-    {!restricted && <><Route path="/library" element={<LibraryPage />} /><Route path="/movie/:id" element={<MovieDetailPage />} /><Route path="/settings" element={<SettingsPage />} /><Route path="/torrents" element={<TorrentSearchPage />} /><Route path="/torrents/upgrades" element={<UpgradeFinderPage />} /><Route path="/hidden" element={<HiddenTitlesPage />} /><Route path="/shelves" element={<ShelvesPage />} /><Route path="/shelves/:id" element={<ShelfDetailPage />} /></>}
+    {!restricted && <><Route path="/library" element={<LibraryPage />} /><Route path="/movie/:id" element={<MovieDetailPage />} /><Route path="/suggested/:mediaType/:tmdbId" element={<UnownedTitlePage />} /><Route path="/settings" element={<SettingsPage />} /><Route path="/torrents" element={<TorrentSearchPage />} /><Route path="/torrents/upgrades" element={<UpgradeFinderPage />} /><Route path="/hidden" element={<HiddenTitlesPage />} /><Route path="/shelves" element={<ShelvesPage />} /><Route path="/shelves/:id" element={<ShelfDetailPage />} /></>}
     </Routes>
     </main>
     {!restricted && !groupedHome && <FloatingNavigationButtons />}
