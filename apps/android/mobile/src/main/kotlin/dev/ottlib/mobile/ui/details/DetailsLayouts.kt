@@ -30,18 +30,43 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import dev.ottlib.core.model.Movie
-import dev.ottlib.core.presentation.appContainer
 import dev.ottlib.core.presentation.metaLine
 import dev.ottlib.core.presentation.suggestions.SuggestionSource
 import dev.ottlib.core.presentation.suggestions.rememberSuggestions
+import dev.ottlib.core.presentation.suggestions.toSuggestedTitle
 import dev.ottlib.core.presentation.theme.OttlibColors
 import dev.ottlib.mobile.ui.components.TitleLogo
+import dev.ottlib.mobile.ui.components.WindowWidth
+import dev.ottlib.mobile.ui.components.windowWidth
 import dev.ottlib.mobile.ui.catalog.PlayOnTv
 import dev.ottlib.mobile.ui.suggestions.SuggestionsRow
 
+/** A library title's page: its buttons, details and the rows of other titles. */
+@Composable
+fun MovieDetails(movie: Movie, imageUrl: String?, posterUrl: String?, busy: Boolean, actions: DetailsActions) {
+    DetailsLayout(imageUrl, posterUrl, title = { TitleBlock(movie, actions.extras, it) }) { fillWidth ->
+        ActionButtons(movie, busy, actions, fillWidth)
+        if (!movie.missing) PlayOnTv(movie.id, movie.title)
+        MovieInfo(movie, actions)
+        CollectionRow(
+            actions.extras.collection, actions.onOpenMovie, actions.onOpenCollection, actions.findAvailable, actions.onFindMissing,
+            onOpenMissing = { actions.onOpenSuggested(it.toSuggestedTitle()) },
+        )
+        RecommendationsRow(actions.recommendations, actions.onOpenMovie)
+        SuggestionsRow(rememberSuggestions(SuggestionSource.Title(movie.id)), actions.onOpenSuggested)
+    }
+}
+
+/** A details page around its content: [title] beside the poster, [body] below it. Two panes once the window is wide enough (unfolded, or phone landscape); one scrolling column otherwise. */
+@Composable
+fun DetailsLayout(imageUrl: String?, posterUrl: String?, title: @Composable (Modifier) -> Unit, body: @Composable (fillWidth: Boolean) -> Unit) {
+    if (windowWidth() == WindowWidth.Compact) CompactDetails(imageUrl, posterUrl, title) { body(true) }
+    else WideDetails(imageUrl, posterUrl, title) { body(false) }
+}
+
 /** Cover screen / portrait phone: backdrop banner, poster overlapping it, then everything in one column. */
 @Composable
-fun CompactDetails(movie: Movie, imageUrl: String?, posterUrl: String?, busy: Boolean, actions: DetailsActions) {
+private fun CompactDetails(imageUrl: String?, posterUrl: String?, title: @Composable (Modifier) -> Unit, body: @Composable () -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
             AsyncImage(model = imageUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -50,22 +75,15 @@ fun CompactDetails(movie: Movie, imageUrl: String?, posterUrl: String?, busy: Bo
         }
         Row(Modifier.padding(horizontal = 16.dp).offset(y = (-40).dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Bottom) {
             Poster(posterUrl, 104.dp)
-            TitleBlock(movie, actions.extras, Modifier.padding(bottom = 4.dp))
+            title(Modifier.padding(bottom = 4.dp))
         }
-        Column(Modifier.padding(horizontal = 16.dp).offset(y = (-24).dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            ActionButtons(movie, busy, actions, fillWidth = true)
-            if (!movie.missing) PlayOnTv(movie.id, movie.title)
-            MovieInfo(movie, actions)
-            CollectionRow(actions.extras.collection, actions.onOpenMovie, actions.onOpenCollection, actions.findAvailable, actions.onFindMissing)
-            RecommendationsRow(actions.recommendations, actions.onOpenMovie)
-            SuggestionsRow(rememberSuggestions(SuggestionSource.Title(movie.id)), appContainer().findLauncher)
-        }
+        Column(Modifier.padding(horizontal = 16.dp).offset(y = (-24).dp), verticalArrangement = Arrangement.spacedBy(16.dp)) { body() }
     }
 }
 
 /** Unfolded or landscape: the backdrop fills the screen behind a poster pane and a scrolling info pane. */
 @Composable
-fun WideDetails(movie: Movie, imageUrl: String?, posterUrl: String?, busy: Boolean, actions: DetailsActions) {
+private fun WideDetails(imageUrl: String?, posterUrl: String?, title: @Composable (Modifier) -> Unit, body: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize()) {
         AsyncImage(model = imageUrl, contentDescription = null, contentScale = ContentScale.Crop, alpha = 0.45f, modifier = Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to OttlibColors.Canvas, 0.75f to OttlibColors.Canvas.copy(alpha = 0.7f), 1f to Color.Transparent)))
@@ -75,13 +93,8 @@ fun WideDetails(movie: Movie, imageUrl: String?, posterUrl: String?, busy: Boole
                 Modifier.weight(1f).widthIn(max = 720.dp).verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                TitleBlock(movie, actions.extras)
-                ActionButtons(movie, busy, actions, fillWidth = false)
-                if (!movie.missing) PlayOnTv(movie.id, movie.title)
-                MovieInfo(movie, actions)
-                CollectionRow(actions.extras.collection, actions.onOpenMovie, actions.onOpenCollection, actions.findAvailable, actions.onFindMissing)
-                RecommendationsRow(actions.recommendations, actions.onOpenMovie)
-                SuggestionsRow(rememberSuggestions(SuggestionSource.Title(movie.id)), appContainer().findLauncher)
+                title(Modifier)
+                body()
             }
         }
     }

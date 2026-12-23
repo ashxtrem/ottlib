@@ -22,7 +22,7 @@ import dev.ottlib.mobile.ui.components.PosterCard
 
 /**
  * The saga this title belongs to: the other parts the library owns, "See all" for the whole collection, and what is missing.
- * In Hashlark mode ([findAvailable]) the missing parts are cards a tap hands to Hashlark; otherwise just a count.
+ * In Hashlark mode ([findAvailable]) the missing parts are cards that open their details or go straight to Hashlark; otherwise just a count.
  */
 @Composable
 fun CollectionRow(
@@ -31,6 +31,7 @@ fun CollectionRow(
     onSeeAll: (id: Long, name: String) -> Unit,
     findAvailable: Boolean = false,
     onFindMissing: (MissingPart) -> Unit = {},
+    onOpenMissing: (MissingPart) -> Unit = {},
 ) {
     val sequence = dev.ottlib.core.presentation.appContainer().playbackSequence
     if (collection == null || !collection.hasAnythingToShow(findAvailable)) return
@@ -43,7 +44,7 @@ fun CollectionRow(
         if (collection.owned.isNotEmpty() || missingCards.isNotEmpty()) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(collection.owned, key = { it.id }) { item -> PosterCard(item, onClick = { sequence.choose(item.id, dev.ottlib.core.model.QueueContext("collection")); onOpenMovie(item.id) }, modifier = Modifier.width(112.dp)) }
-                items(missingCards) { part -> MissingPartCard(part, onFind = { onFindMissing(part) }, modifier = Modifier.width(112.dp)) }
+                items(missingCards) { part -> MissingPartCard(part, onOpen = { onOpenMissing(part) }, onFind = { onFindMissing(part) }, modifier = Modifier.width(112.dp)) }
             }
         }
         if (collection.showsMissingCount(findAvailable)) {

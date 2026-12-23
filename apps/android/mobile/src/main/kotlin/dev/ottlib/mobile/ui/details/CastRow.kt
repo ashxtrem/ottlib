@@ -33,22 +33,23 @@ import dev.ottlib.core.presentation.theme.OttlibColors
 
 private val photoShape = RoundedCornerShape(8.dp)
 
-/** The cast as photo cards; a tap opens the library filtered to that actor. */
+/** The cast as photo cards; a tap opens the library filtered to that actor, for those [canOpen] says have something there. */
 @Composable
-fun CastRow(cast: List<CastMember>, onOpenActor: (String) -> Unit) {
+fun CastRow(cast: List<CastMember>, onOpenActor: (String) -> Unit, canOpen: (CastMember) -> Boolean = { true }) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Cast", style = MaterialTheme.typography.titleMedium)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             // Names can repeat (one actor, two roles): the index keeps keys unique.
-            itemsIndexed(cast, key = { index, member -> "$index-${member.name}" }) { _, member -> CastCard(member, onClick = { onOpenActor(member.name) }) }
+            itemsIndexed(cast, key = { index, member -> "$index-${member.name}" }) { _, member -> CastCard(member, onClick = if (canOpen(member)) ({ onOpenActor(member.name) }) else null) }
         }
     }
 }
 
 @Composable
-private fun CastCard(member: CastMember, onClick: () -> Unit) {
+private fun CastCard(member: CastMember, onClick: (() -> Unit)?) {
     Column(
-        Modifier.width(88.dp).clip(photoShape).clickable(onClickLabel = "Titles with ${member.name}", role = Role.Button, onClick = onClick),
+        Modifier.width(88.dp).clip(photoShape)
+            .then(if (onClick != null) Modifier.clickable(onClickLabel = "Titles with ${member.name}", role = Role.Button, onClick = onClick) else Modifier),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(photoShape).background(OttlibColors.SurfaceRaised), contentAlignment = Alignment.Center) {

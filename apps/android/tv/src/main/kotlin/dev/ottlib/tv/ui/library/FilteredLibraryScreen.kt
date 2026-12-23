@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import dev.ottlib.core.presentation.library.LibraryPreset
+import dev.ottlib.core.presentation.suggestions.SuggestedTitle
 import dev.ottlib.core.presentation.theme.OttlibColors
 import dev.ottlib.tv.ui.components.ScreenPadding
 
@@ -18,9 +19,9 @@ import dev.ottlib.tv.ui.components.ScreenPadding
  * actor or collection; focus starts on the first poster and Back returns to Details.
  */
 @Composable
-fun FilteredLibraryScreen(actor: String?, collectionId: Long?, title: String, onOpenMovie: (Long) -> Unit) {
+fun FilteredLibraryScreen(actor: String?, collectionId: Long?, title: String, onOpenMovie: (Long) -> Unit, onOpenSuggested: (SuggestedTitle) -> Unit) {
     val preset = remember(actor, collectionId) { LibraryPreset(actor = actor, collectionId = collectionId) }
-    LibraryGrid(onOpenMovie, preset) {
+    LibraryGrid(onOpenMovie, preset, onOpenSuggested) {
         Text(
             title,
             style = MaterialTheme.typography.headlineSmall,

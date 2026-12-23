@@ -24,13 +24,14 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import dev.ottlib.core.presentation.details.MissingPart
 import dev.ottlib.core.presentation.theme.OttlibColors
+import dev.ottlib.mobile.ui.suggestions.QuickFindButton
 
 private val posterShape = RoundedCornerShape(8.dp)
 
-/** A collection part the library doesn't own: dimmed poster, title, year and a "Find" caption; a tap hands it to Hashlark. */
+/** A collection part the library doesn't own: dimmed poster, title and year; a tap opens its details, "Find" hands it straight to Hashlark. */
 @Composable
-fun MissingPartCard(part: MissingPart, onFind: () -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier.clickable(role = Role.Button, onClickLabel = "Find in Hashlark", onClick = onFind)) {
+fun MissingPartCard(part: MissingPart, onOpen: () -> Unit, onFind: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.clickable(role = Role.Button, onClickLabel = "Details", onClick = onOpen)) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(posterShape).background(OttlibColors.SurfaceRaised)) {
             if (part.posterUrl != null) {
                 AsyncImage(model = part.posterUrl, contentDescription = part.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().alpha(0.4f))
@@ -52,12 +53,7 @@ fun MissingPartCard(part: MissingPart, onFind: () -> Unit, modifier: Modifier = 
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 6.dp, start = 2.dp, end = 2.dp),
         )
-        Text(
-            listOfNotNull(part.year?.toString(), "Find").joinToString(" · "),
-            style = MaterialTheme.typography.labelSmall,
-            color = OttlibColors.Accent,
-            maxLines = 1,
-            modifier = Modifier.padding(horizontal = 2.dp),
-        )
+        part.year?.let { Text("$it", style = MaterialTheme.typography.labelSmall, color = OttlibColors.Muted, maxLines = 1, modifier = Modifier.padding(horizontal = 2.dp)) }
+        QuickFindButton(part.title, onFind)
     }
 }

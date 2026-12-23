@@ -80,6 +80,8 @@ import { CollectionRepository } from './repositories/collectionRepository.js';
 import { registerSuggestionRoutes } from './routes/suggestions.js';
 import { SuggestionService } from './services/suggestions/suggestionService.js';
 import { SuggestionCacheRepository } from './repositories/suggestionCacheRepository.js';
+import { UnownedTitleService } from './services/suggestions/unownedTitleService.js';
+import { TitleDetailsCacheRepository } from './repositories/titleDetailsCacheRepository.js';
 import { OwnedTitleRepository } from './repositories/ownedTitleRepository.js';
 import { RecommendationService } from './services/recommendations/recommendationService.js';
 import { RecommendationSignalRepository } from './repositories/recommendationSignalRepository.js';
@@ -224,7 +226,9 @@ export function buildApp(db: Database.Database, appDataPath: string, port: numbe
   registerLibraryRoutes(app, movies, progress, metadata, library, new LibraryDeletionService(movies, sameCut)); registerRecommendationRoutes(app, movies, new RecommendationService(movies, new RecommendationSignalRepository(db), () => settings.get())); registerPlaybackProgressRoutes(app, movies, progress); registerNextPlaybackRoutes(app, nextPlayback, progress, library); registerShelfRoutes(app, shelves); registerHideRoutes(app, new HideService(new HideRepository(db))); registerPlayRoutes(app, movies, playHistory); registerFolderRoutes(app, new FolderService(folders, movies)); registerSettingsRoutes(app, new SettingsService(settings, scheduler, backupScheduler));
   const collections = new CollectionService(movies, new CollectionRepository(db), posters, () => settings.get());
   registerCollectionRoutes(app, collections);
-  registerSuggestionRoutes(app, movies, new SuggestionService(new OwnedTitleRepository(db), new SuggestionCacheRepository(db), collections, posters, () => settings.get()));
+  const ownedTitles = new OwnedTitleRepository(db);
+  registerSuggestionRoutes(app, movies, new SuggestionService(ownedTitles, new SuggestionCacheRepository(db), collections, posters, () => settings.get()),
+    new UnownedTitleService(ownedTitles, new TitleDetailsCacheRepository(db), posters, () => settings.get()));
   registerScanRoutes(app, scanner, runs); registerStreamRoutes(app, streams, playback); registerPlaybackRoutes(app, playback, progress); registerEmbeddedSubtitleRoutes(app, playback, embeddedSubtitles);
   registerCreditsRoutes(app, new CreditsEditService(movies, autoSkip, creditsResolver));
   registerHlsRoutes(app, hlsSessions, new TranscodeInfoService(locate, encodersFor, encoderSetting));

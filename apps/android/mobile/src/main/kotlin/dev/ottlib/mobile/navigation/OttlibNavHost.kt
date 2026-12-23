@@ -24,6 +24,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import dev.ottlib.core.presentation.appContainer
 import dev.ottlib.core.presentation.connect.ConnectOutcome
+import dev.ottlib.core.presentation.suggestions.SuggestedTitleRoute
 import dev.ottlib.core.presentation.sync.SyncOutcomeToasts
 import dev.ottlib.mobile.ui.profiles.ProfileManageScreen
 import dev.ottlib.mobile.ui.profiles.ProfilesScreen
@@ -36,6 +37,7 @@ import dev.ottlib.mobile.ui.library.LibraryScreen
 import dev.ottlib.mobile.ui.player.PlayerScreen
 import dev.ottlib.mobile.ui.search.SearchScreen
 import dev.ottlib.mobile.ui.settings.SettingsScreen
+import dev.ottlib.mobile.ui.suggestions.SuggestedTitleScreen
 
 @Composable
 fun OttlibNavHost() {
@@ -71,6 +73,7 @@ fun OttlibNavHost() {
             nav.currentBackStackEntry?.savedStateHandle?.set("directCardStart", true)
         },
         files = { nav.navigate("files") },
+        suggested = { nav.navigate(SuggestedTitleRoute.of(it)) },
     )
     val openMovie: (Long) -> Unit = { nav.navigate(Routes.details(it)) }
     val profileSession = appContainer().profileSession
@@ -169,7 +172,19 @@ fun OttlibNavHost() {
                     collectionId = args.getLong("collection").takeIf { it > 0 },
                     title = args.getString("title") ?: "Library",
                     onOpenMovie = openMovie,
+                    onOpenSuggested = catalogNav.suggested,
                     onBack = { nav.popBackStack() },
+                )
+            }
+            composable(
+                SuggestedTitleRoute.PATTERN,
+                arguments = SuggestedTitleRoute.optionalArguments.map { navArgument(it) { type = NavType.StringType; defaultValue = "" } },
+            ) { backStackEntry ->
+                if (blocked(nav, true)) return@composable
+                SuggestedTitleScreen(
+                    SuggestedTitleRoute.read(backStackEntry.arguments!!),
+                    onOpenActor = { nav.navigate(Routes.actor(it)) },
+                    onBack = { if (!nav.popBackStack()) nav.navigate(Routes.HOME) },
                 )
             }
             composable(Routes.SEARCH) {
@@ -201,6 +216,7 @@ fun OttlibNavHost() {
                     onOpenMovie = openMovie,
                     onOpenActor = { nav.navigate(Routes.actor(it)) },
                     onOpenCollection = { id, name -> nav.navigate(Routes.collection(id, name)) },
+                    onOpenSuggested = catalogNav.suggested,
                     onPlay = { id, fromStart ->
                         if (id != backStackEntry.arguments!!.getLong("id")) {
                             nav.navigate(Routes.details(id)) { popUpTo(Routes.DETAILS) { inclusive = true } }

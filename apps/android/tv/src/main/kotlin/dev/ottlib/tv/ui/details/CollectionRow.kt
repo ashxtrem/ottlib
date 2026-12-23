@@ -54,8 +54,9 @@ fun CollectionRow(
     restoreKey: String?,
     restore: FocusRequester,
     modifier: Modifier = Modifier,
-    /** Non-null only in Hashlark mode: missing parts then show as cards that hand the title to Find. */
+    /** Non-null only in Hashlark mode: missing parts then show as cards that open their details, or on a long press hand the title to Find. */
     onFind: ((MissingPart) -> Unit)? = null,
+    onOpenMissing: (MissingPart) -> Unit = {},
 ) {
     val sequence = dev.ottlib.core.presentation.appContainer().playbackSequence
     fun Modifier.restoring(key: String) = if (key == restoreKey) focusRequester(restore) else this
@@ -70,10 +71,10 @@ fun CollectionRow(
                 val key = collectionPosterKey(item.id)
                 PosterCard(item, onClick = { sequence.choose(item.id, dev.ottlib.core.model.QueueContext("collection")); onOpenMovie(item.id) }, onFocused = { onFocused(key) }, modifier = Modifier.restoring(key))
             }
-            // Hashlark mode: the parts the library lacks follow the owned ones; OK finds in place, so focus stays put.
+            // Hashlark mode: the parts the library lacks follow the owned ones.
             if (onFind != null) itemsIndexed(collection.missing, key = { index, _ -> collectionMissingKey(index) }) { index, part ->
                 val key = collectionMissingKey(index)
-                MissingPartCard(part, onFind = { onFind(part) }, onFocused = { onFocused(key) }, modifier = Modifier.restoring(key))
+                MissingPartCard(part, onOpen = { onOpenMissing(part) }, onFind = { onFind(part) }, onFocused = { onFocused(key) }, modifier = Modifier.restoring(key))
             }
             item(key = COLLECTION_SEE_ALL_KEY) {
                 SeeAllCard(onClick = onSeeAll, onFocused = { onFocused(COLLECTION_SEE_ALL_KEY) }, modifier = Modifier.restoring(COLLECTION_SEE_ALL_KEY))

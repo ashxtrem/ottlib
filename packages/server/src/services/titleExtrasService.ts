@@ -1,4 +1,3 @@
-import { basename, extname } from 'node:path';
 import type { CastMember } from '@ottlib/shared';
 import type { MovieMetadata } from '../providers/metadata/MetadataProvider.js';
 import { RatingsLimitReachedError } from '../providers/metadata/RatingsProvider.js';
@@ -6,6 +5,7 @@ import { createRatingsProviders } from '../providers/metadata/ratingsProviders.j
 import type { MovieExtrasRepository } from '../repositories/movieExtrasRepository.js';
 import type { SettingRepository } from '../repositories/settingRepository.js';
 import type { PosterCacheService } from './posterCacheService.js';
+import { cacheCastPhotos, cacheStableImage } from './titleImages.js';
 
 export const ratingsRefreshDays = 30;
 /** After a failed ratings lookup the title is asked again after this many days. */
@@ -16,12 +16,6 @@ export interface RatingsRun { limitReached: boolean; limitMessage: string | null
 export const newRatingsRun = (): RatingsRun => ({ limitReached: false, limitMessage: null });
 export const ratingsLimitNotice = (run: RatingsRun): string | null =>
   run.limitReached ? `Ratings skipped for the rest of this run: ${run.limitMessage ?? 'request limit reached'}` : null;
-
-/** A cached file name that follows the remote file, so a title sharing it reuses the same file and a changed image gets a new name. */
-function stableKey(prefix: string, url: string): string {
-  const path = new URL(url).pathname;
-  return `${prefix}-${basename(path, extname(path))}`;
-}
 
 // Saves what a metadata match brings besides the core fields: cast photos, logo, collection, trailer and outside ratings.
 export class TitleExtrasService {
@@ -35,7 +29,7 @@ export class TitleExtrasService {
    * OMDb with no extras at all) leaves the stored one in place; a different title replaces everything.
    */
   public async save(movieId: number, providerName: string, show: MovieMetadata, run: RatingsRun, keepStored = true): Promise<void> {
-    const [castMembers, logoFile] = await Promise.all([this.cacheCast(providerName, show), this.cacheFile(show.logoUrl ?? null, 'logos', `${providerName}-logo`)]);
+    const [castMembers, logoFile] = await Promise.all([cacheCastPhotos(this.cache, providerName, show.castMembers ?? []), cacheStableImage(this.cache, show.logoUrl ?? null, 'logos', `${providerName}-logo`)]);
     const stored = keepStored ? this.extras.extrasFor(movieId) : undefined;
     this.extras.applyExtras(movieId, {
       directors:show.directors ?? (keepStored ? undefined : []),
@@ -50,19 +44,6 @@ export class TitleExtrasService {
     if (!fresh.length) return stored;
     const photos = new Map(stored.flatMap((member) => member.photoUrl ? [[member.name, member.photoUrl] as const] : []));
     return fresh.map((member) => member.photoUrl ? member : { name: member.name, photoUrl: photos.get(member.name) ?? null });
-  }
-
-  private cacheCast(providerName: string, show: MovieMetadata): Promise<CastMember[]> {
-    return Promise.all((show.castMembers ?? []).map(async (member) => {
-      const file = await this.cacheFile(member.photoUrl, 'people', `${providerName}-person`);
-      return { name: member.name, photoUrl: file ? `/media/people/${file}` : null };
-    }));
-  }
-
-  /** Never refreshes: the name already changes with the remote path. A failed download leaves the image out. */
-  private async cacheFile(url: string | null, kind: 'logos' | 'people', prefix: string): Promise<string | null> {
-    if (!url) return null;
-    try { return await this.cache.cache(url, kind, stableKey(prefix, url), false); } catch { return null; }
   }
 
   /** A ratings failure never fails the save; a used-up quota stops ratings for the rest of the run. */

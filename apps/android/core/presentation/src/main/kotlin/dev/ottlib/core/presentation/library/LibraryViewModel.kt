@@ -67,6 +67,8 @@ class LibraryViewModel(
     private val requestRevisions = mutableMapOf<Long, Long>()
     /** Restores focus to the same poster after returning from a movie. */
     var lastFocusedId: Long? = null
+    /** The suggestion whose details were opened from this grid, so TV focus can go back to its card. */
+    var openedSuggestion: String? = null
 
     init {
         loadGenres()

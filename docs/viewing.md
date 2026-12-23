@@ -31,9 +31,11 @@ On web, servers with grouped Home enabled open it by default. **Browse** searche
 
 ### Find something you don't have yet
 
-Title pages end with **More like this, not in your library**. Open a cast member to see the titles you have with them, followed by **More with** that person: other films and shows they act in that the library lacks. Select one to search for it in Hashlark on the server PC. On the web, qBittorrent mode opens the in-app torrent search instead.
+Title pages end with **More like this, not in your library**. Open a cast member to see the titles you have with them, followed by **More with** that person: other films and shows they act in that the library lacks. Select one to read about it: the plot, runtime, director, cast, and its IMDb, Rotten Tomatoes and Metacritic scores when the server has an OMDb key. The missing films of a collection open the same page.
 
-Suggestions come from TMDb, so they need a TMDb key and a title matched on TMDb. Answers are kept for 30 days, and a title drops out as soon as the library has it. Android TV and the phone app show suggestions only while Find is set to Hashlark. Restricted profiles never see them.
+**Find in Hashlark** on that page searches for the title on the server PC. To send a title without opening it, use **Find** under its poster on the web and phone, or hold OK on its card on Android TV. On the web, qBittorrent mode opens the in-app torrent search instead. Cast members open their own page when a title in your library credits them.
+
+Suggestions come from TMDb, so they need a TMDb key and a title matched on TMDb. Answers are kept for 30 days, and a title drops out as soon as the library has it. While Find is off, suggestions can still be read about but not sent anywhere. Restricted profiles never see them.
 
 ## What plays next
 

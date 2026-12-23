@@ -11,6 +11,7 @@ import { NextTitlePanel } from '../components/NextTitlePanel';
 import { MovieShelfDialog } from '../components/MovieShelfDialog';
 import { useShelfActions, useShelves } from '../hooks/useShelves';
 import { getTitleOriginShelfId, useBackToLibrary, useBackToLibraryLabel } from '../hooks/useBackToLibrary';
+import { useBrowseAnchor } from '../hooks/useBrowseAnchor';
 import { NoArtworkCard } from '../components/NoArtworkCard';
 import { ErrorState } from '../components/ErrorState';
 import { MetadataRefreshDialog } from '../components/MetadataRefreshDialog';
@@ -64,8 +65,10 @@ export function MovieDetailPage() {
   const hiddenTitles = useHiddenTitles(); const { show } = useToast();
   const backToLibrary = useBackToLibrary();
   const backToLibraryLabel = useBackToLibraryLabel();
+  // Set when Back returns here from a card (a suggestion or a missing collection part): that card is scrolled to instead.
+  const returningToCard = useBrowseAnchor()?.id !== undefined;
   useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'auto' });
+    if (!returningToCard) window.scrollTo({ top: 0, behavior: 'auto' });
     setManualCandidates(null);
     setOverride(undefined);
     setImdbInput("");

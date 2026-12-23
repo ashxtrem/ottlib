@@ -6,9 +6,10 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { PROFILE_SESSION_HEADER, authStatusSchema, autoSkipDefaultsSchema, findHandoffResultSchema,profileMeSchema, profileSelectResultSchema, profileSummarySchema, recommendationSchema, titleSuggestionSchema, manualMatchCandidateSchema, matchCandidateSchema, movieCollectionSchema, movieFilterOptionsSchema, movieListItemSchema, movieListPageSchema, movieSchema, pinLoginResultSchema, playbackProgressResultSchema, playbackSourceSchema, scanRunSchema, serverInfoSchema, shelfDetailSchema, shelfSummarySchema } from '@ottlib/shared';
+import { PROFILE_SESSION_HEADER, authStatusSchema, autoSkipDefaultsSchema, findHandoffResultSchema,profileMeSchema, profileSelectResultSchema, profileSummarySchema, recommendationSchema, titleSuggestionSchema, unownedTitleSchema, manualMatchCandidateSchema, matchCandidateSchema, movieCollectionSchema, movieFilterOptionsSchema, movieListItemSchema, movieListPageSchema, movieSchema, pinLoginResultSchema, playbackProgressResultSchema, playbackSourceSchema, scanRunSchema, serverInfoSchema, shelfDetailSchema, shelfSummarySchema } from '@ottlib/shared';
 import * as metadataProviders from '../providers/metadata/metadataProviders.js';
 import type { MetadataProvider } from '../providers/metadata/MetadataProvider.js';
+import * as ratingsProviders from '../providers/metadata/ratingsProviders.js';
 import { subtitleDownloadResponseSchema, subtitleOptionsSchema, subtitleSearchResponseSchema } from '@ottlib/shared/subtitles';
 import { OpensubtitlesProvider } from '../providers/subtitles/opensubtitlesProvider.js';
 import { buildApp, type AppOverrides } from '../app.js';
@@ -449,6 +450,24 @@ describe('native client endpoints', () => {
       const suggestions = titleSuggestionSchema.array().parse(response.json());
       expect(suggestions.map((item) => item.title)).toEqual(['Enchanted', 'Sharp Objects']);
       await snapshot('title-suggestions', suggestions, media);
+    } finally { await app.close(); db.close(); }
+  });
+
+  it('serve the details of a title the library lacks in the shape the native client decodes', async () => {
+    const { app, db, media } = fixture();
+    vi.spyOn(metadataProviders, 'createMetadataProviders').mockReturnValue([{ name: 'tmdb', searchCandidates: async () => [], getDetails: async () => ({
+      providerId: '7191', title: 'Enchanted', year: 2007, overview: 'A princess is sent to New York.', posterUrl: 'https://image.tmdb.org/t/p/w500/enchanted.jpg', backdropUrl: 'https://image.tmdb.org/t/p/w1280/city.jpg',
+      genres: ['Comedy', 'Fantasy'], cast: ['Amy Adams', 'Patrick Dempsey'], rating: 6.8, runtime: 107, imdbId: 'tt0461770', directors: ['Kevin Lima'], trailerKey: 'xyz', logoUrl: 'https://image.tmdb.org/t/p/w500/logo.png',
+      castMembers: [{ name: 'Amy Adams', photoUrl: 'https://image.tmdb.org/t/p/w185/adams.jpg' }, { name: 'Patrick Dempsey', photoUrl: null }]
+    }) }]);
+    vi.spyOn(ratingsProviders, 'createRatingsProviders').mockReturnValue([{ name: 'omdb', getRatings: async () => [{ source: 'imdb', value: 7.1, max: 10 }, { source: 'rottenTomatoes', value: 93, max: 100 }] }]);
+    vi.spyOn(PosterCacheService.prototype, 'cache').mockImplementation(async (url, _kind, key) => (url ? `${key}.jpg` : null));
+    try {
+      const response = await app.inject({ method: 'GET', url: '/api/suggestions/movie/7191', headers });
+      expect(response.statusCode).toBe(200);
+      const title = unownedTitleSchema.parse(response.json());
+      expect(title.cast.map((member) => member.inLibrary)).toEqual([true, false]);
+      await snapshot('unowned-title', title, media);
     } finally { await app.close(); db.close(); }
   });
 

@@ -15,7 +15,10 @@ This replaces the earlier call against a filmography endpoint (HolyArrs review, 
 | What is left out? | Titles the library has (also when their drive is offline), unreleased titles, adult titles, and for a title page the parts its collection row already shows. For people also talk shows, news, reality, "as themselves" and shows with only one or two episodes. |
 | Order | Title: TMDb's order, recommendations first. Person: most-voted first. |
 | Where are they shown? | Title page (classic and grouped) under "More like this", and the person page under the owned titles. |
-| What does selecting one do? | The existing Find hand-off: Hashlark on the server PC, or the web torrent search in qBittorrent mode. TV and phone show suggestions only while Hashlark can be used, as with missing collection parts. |
+| What does selecting one do? | Opens its details, with Find on that page (the user's call of 2026-12-23; it used to go straight to Find). The card keeps a quick way to Find: a button under the poster on web and phone, holding OK on TV. |
+| What do the details show? | TMDb's plot, runtime, director, cast, artwork and trailer (web), plus OMDb scores. Fetched when opened and kept for 30 days. Find works from the card's title and year, so it never waits; once the details are in, it sends the IMDb id too. |
+| Which cast members can be opened? | Those a library title credits. Anyone else's page would be empty. |
+| And while Find is off? | Suggestions still show, to read about. Missing collection parts stay a count on TV and phone. |
 | Restricted profiles | No suggestions. The household guard refuses routes it does not list. |
 | Caching | Provider answers for 30 days in SQLite, unfiltered, so a newly added title drops out at once. Posters go in the poster cache. |
 
@@ -23,9 +26,10 @@ This replaces the earlier call against a filmography endpoint (HolyArrs review, 
 
 - `GET /api/movies/:id/suggestions` and `GET /api/people/suggestions?name=` both answer `TitleSuggestion[]`
   (`tmdbId, mediaType, title, year, posterUrl, rating, role`).
+- `GET /api/suggestions/:mediaType/:tmdbId` answers `UnownedTitle`: `unownedTitleService`, `titleDetailsCacheRepository` (migration 032).
 - Providers: optional `getRelatedTitles` and `getPersonTitles` on `MetadataProvider`; TMDb implements them.
 - Server: `suggestionService`, `suggestionCacheRepository` (migration 031), `ownedTitleRepository`.
-- Android: `SuggestionsViewModel` in `core/presentation`, one row and one grid section per app.
+- Android: `SuggestionsViewModel` and `SuggestedTitleViewModel` in `core/presentation`; one row, one grid section and one details screen per app.
 
 ## Checks
 
