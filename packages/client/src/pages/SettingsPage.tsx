@@ -22,6 +22,7 @@ import { ProfilesSettingsSection } from '../components/ProfilesSettingsSection';
 import { useAuthStatus } from '../hooks/useAccessPin';
 import { SubtitleSettingsSection } from '../components/SubtitleSettingsSection';
 import { PlayerSettingsSection } from '../components/PlayerSettingsSection';
+import { AskSettingsSection } from '../ask/AskSettingsSection';
 import { TranscodeSettingsSection } from '../components/settings/TranscodeSettingsSection';
 import { BackupSettingsSection } from '../components/settings/BackupSettingsSection';
 import { HealthSettingsSection } from '../components/settings/HealthSettingsSection';
@@ -116,6 +117,7 @@ export function SettingsPage() {
     </section>
 
     <PlayerSettingsSection />
+    <AskSettingsSection maintenanceRestricted={maintenanceRestricted} />
     <AccessPinSettingsSection maintenanceRestricted={maintenanceRestricted} />
     <ProfilesSettingsSection maintenanceRestricted={maintenanceRestricted} />
     <fieldset disabled={maintenanceRestricted} className="space-y-8">

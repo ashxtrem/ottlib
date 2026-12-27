@@ -33,8 +33,9 @@ import dev.ottlib.tv.ui.components.tryRequestFocus
 
 @Composable
 fun SearchScreen(onOpenMovie: (Long) -> Unit, onNavigate: (TopDestination) -> Unit,
-    remoteQuery: String? = null, consumed: () -> Unit = {},
+    remoteQuery: String? = null, consumed: () -> Unit = {}, onAsk: (() -> Unit)? = null,
 ) {
+    val ask = dev.ottlib.tv.ui.components.rememberAskShortcut(onAsk)
     val container = appContainer()
     val viewModel = viewModel { SearchViewModel(container.api, container.hiddenTitles.keys, container.recentSearches, container.recentSearchScope) }
     LaunchedEffect(remoteQuery) { remoteQuery?.let { viewModel.onTextChange(it); consumed() } }
@@ -58,7 +59,7 @@ fun SearchScreen(onOpenMovie: (Long) -> Unit, onNavigate: (TopDestination) -> Un
     val findFocus = remember { FocusRequester() }
 
     Column(Modifier.fillMaxSize()) {
-        TopNavigation(TopDestination.Search, onNavigate)
+        TopNavigation(TopDestination.Search, onNavigate, ask = ask)
         TvTextField(
             value = text,
             onValueChange = viewModel::onTextChange,
@@ -99,6 +100,7 @@ fun SearchScreen(onOpenMovie: (Long) -> Unit, onNavigate: (TopDestination) -> Un
     // After a chip: the first result once results arrive, or back to the box when nothing matched.
     val settled = results is LoadState.Loaded || results is LoadState.Failed
     LaunchedEffect(settled) {
+        if (ask?.returning == true && !awaitingRecent && viewModel.lastFocusedId == null) return@LaunchedEffect
         when {
             awaitingRecent -> if (settled) {
                 awaitingRecent = false

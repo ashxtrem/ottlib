@@ -4,6 +4,8 @@ import android.widget.Toast
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.ottlib.core.presentation.catalog.*
+import dev.ottlib.core.presentation.ask.canAsk
+import dev.ottlib.core.presentation.ask.canConfigureAsk
 import dev.ottlib.mobile.ui.catalog.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -58,10 +60,19 @@ fun OttlibNavHost() {
     val entry by nav.currentBackStackEntryAsState()
     val current = TopLevel.entries.firstOrNull { it.route == entry?.destination?.route }
     // Follows the window, not the device: a bottom bar on the Fold's cover screen, a rail when unfolded.
-    val layoutType = if (current == null) NavigationSuiteType.None else NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfo())
+    val asking = entry?.destination?.route in setOf(Routes.ASK, Routes.ASK_SETTINGS)
+    val layoutType = if (current == null && !asking) NavigationSuiteType.None
+        else NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfo())
     val session by container.catalogSession.collectAsStateWithLifecycle()
     val scanner = dev.ottlib.mobile.ui.settings.rememberPairingScanner(session)
     val grouped = session?.enabled == true
+    val maintain by container.canMaintain.collectAsStateWithLifecycle()
+    val ask: (() -> Unit)? = if (session.canAsk) {
+        { nav.navigate(Routes.ASK) { launchSingleTop = true } }
+    } else null
+    val askSettings: (() -> Unit)? = if (session.canAsk || (session.canConfigureAsk && maintain)) {
+        { nav.navigate(Routes.ASK_SETTINGS) { launchSingleTop = true } }
+    } else null
     val catalogNav = CatalogNavigation(
         open = { item, row ->
             val type = if (item.kind == "series") "show" else "title"
@@ -90,7 +101,14 @@ fun OttlibNavHost() {
             TopLevel.entries.filter { grouped || it != TopLevel.MyList }.forEach { destination ->
                 item(
                     selected = destination == current,
-                    onClick = { if (destination != current) nav.navigateTop(destination) },
+                    onClick = {
+                        if (asking) {
+                            // Do not put a private Ask entry in a tab's saved back stack.
+                            if (nav.currentDestination?.route == Routes.ASK_SETTINGS) nav.popBackStack()
+                            if (nav.currentDestination?.route == Routes.ASK) nav.popBackStack()
+                        }
+                        if (destination.route != nav.currentDestination?.route) nav.navigateTop(destination)
+                    },
                     icon = { Icon(destination.icon, contentDescription = null) },
                     label = { Text(destination.label) },
                 )
@@ -116,13 +134,15 @@ fun OttlibNavHost() {
             composable(Routes.PROFILES_MANAGE) {
                 if (blocked(nav, true)) return@composable
                 ProfileManageScreen(onBack = { nav.popBackStack() }) }
+            askRoutes(nav, catalogNav)
             composable(Routes.HOME) {
                 if (blocked(nav, false)) return@composable
                 val bound = session
                 if (bound?.enabled == true) {
                     val vm = viewModel(key = "home-${bound.scope}") { CatalogViewModel(container, bound, "home") }
-                    CatalogScreen(vm, catalogNav)
-                } else HomeScreen(onOpenMovie = openMovie, onPlay = { nav.navigate(Routes.player(it, fromStart = false)) }, onSwitchProfile = switchProfile)
+                    CatalogScreen(vm, catalogNav, ask)
+                } else HomeScreen(onOpenMovie = openMovie, onPlay = { nav.navigate(Routes.player(it, fromStart = false)) },
+                    onSwitchProfile = switchProfile, onAsk = ask)
             }
             composable(Routes.LIBRARY) {
                 if (blocked(nav, false)) return@composable
@@ -192,12 +212,13 @@ fun OttlibNavHost() {
                 val bound = session
                 if (bound?.enabled == true) {
                     val vm = viewModel(key = "search-${bound.scope}") { CatalogViewModel(container, bound, "search") }
-                    CatalogScreen(vm, catalogNav)
-                } else SearchScreen(onOpenMovie = openMovie)
+                    CatalogScreen(vm, catalogNav, ask)
+                } else SearchScreen(onOpenMovie = openMovie, onAsk = ask)
             }
             composable(Routes.SETTINGS) {
                 if (blocked(nav, false)) return@composable
                 SettingsScreen(
+                    onAskSettings = askSettings,
                     scanner = scanner,
                     catalogNav = catalogNav,
                     onOpenHidden = { nav.navigate(Routes.HIDDEN) },

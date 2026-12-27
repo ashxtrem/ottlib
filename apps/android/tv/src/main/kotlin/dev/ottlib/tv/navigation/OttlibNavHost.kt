@@ -4,6 +4,8 @@ import android.app.Activity
 import android.widget.Toast
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.ottlib.core.presentation.catalog.*
+import dev.ottlib.core.presentation.ask.canAsk
+import dev.ottlib.core.presentation.ask.canConfigureAsk
 import dev.ottlib.tv.ui.catalog.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -99,6 +101,13 @@ fun OttlibNavHost(deepLinkMovieId: MutableStateFlow<dev.ottlib.tv.LaunchTarget?>
     val session by container.catalogSession.collectAsStateWithLifecycle()
     val remote = rememberRemote(container, nav, session)
     val grouped = session?.enabled == true
+    val maintain by container.canMaintain.collectAsStateWithLifecycle()
+    val ask: (() -> Unit)? = if (session.canAsk) {
+        { nav.navigate(Routes.ASK) { launchSingleTop = true } }
+    } else null
+    val askSettings: (() -> Unit)? = if (session.canAsk || (session.canConfigureAsk && maintain)) {
+        { nav.navigate(Routes.ASK_SETTINGS) { launchSingleTop = true } }
+    } else null
     val catalogNav = CatalogNavigation(
         open = { item, row ->
             val type = if (item.kind == "series") "show" else "title"
@@ -145,13 +154,14 @@ fun OttlibNavHost(deepLinkMovieId: MutableStateFlow<dev.ottlib.tv.LaunchTarget?>
                 onExit = { activity?.finish() },
             )
         }
+        askRoutes(nav, catalogNav)
         composable(Routes.HOME) {
             if (blocked(nav, false)) return@composable
             val bound = session
             if (bound?.enabled == true) {
                 val vm = viewModel(key = "home-${bound.scope}") { CatalogViewModel(container, bound, "home") }
-                CatalogScreen(vm, catalogNav, TopDestination.Home, navigateTop)
-            } else HomeScreen(onOpenMovie = openMovie, onNavigate = navigateTop)
+                CatalogScreen(vm, catalogNav, TopDestination.Home, navigateTop, ask)
+            } else HomeScreen(onOpenMovie = openMovie, onNavigate = navigateTop, onAsk = ask)
         }
         composable(Routes.LIBRARY) {
             if (blocked(nav, true)) return@composable
@@ -206,12 +216,14 @@ fun OttlibNavHost(deepLinkMovieId: MutableStateFlow<dev.ottlib.tv.LaunchTarget?>
                     remote.search?.let { vm.change(vm.options.copy(text = it)) }
                     remote.search = null
                 }
-                CatalogScreen(vm, catalogNav, TopDestination.Search, navigateTop)
-            } else SearchScreen(onOpenMovie = openMovie, onNavigate = navigateTop, remoteQuery = remote.search, consumed = { remote.search = null })
+                CatalogScreen(vm, catalogNav, TopDestination.Search, navigateTop, ask)
+            } else SearchScreen(onOpenMovie = openMovie, onNavigate = navigateTop, remoteQuery = remote.search,
+                consumed = { remote.search = null }, onAsk = ask)
         }
         composable(Routes.SETTINGS) {
             if (blocked(nav, false)) return@composable
             SettingsScreen(
+                onAskSettings = askSettings,
                 catalogNav = catalogNav,
                 onNavigate = navigateTop,
                 onOpenHidden = { nav.navigate(Routes.HIDDEN) },

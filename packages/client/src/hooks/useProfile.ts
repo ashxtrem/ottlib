@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient, type Query } from '@tanstack/rea
 import { useEffect, useSyncExternalStore } from 'react';
 import type { ProfileSelectResult, ProfileSummary } from '@ottlib/shared';
 import { api, ApiError } from './apiClient';
+import { closeAskBeforeSwitch } from '../ask/viewerChange';
 import { clearProfileToken, getProfileToken, profileRequiredEvent, setLastProfileId, setProfileToken, subscribeProfileToken } from './profileSession';
 
 export const profileKeys = { all: ['profile'], me: ['profile', 'me'], list: ['profile', 'list'] } as const;
@@ -43,6 +44,7 @@ const keptAcrossProfiles = (query: Query) => query.queryKey[0] === profileKeys.a
 export function useSelectProfile() {
   const client = useQueryClient();
   return useMutation({
+    onMutate: closeAskBeforeSwitch,
     mutationFn: ({ id, pin }: { id: number; pin?: string }) => api<ProfileSelectResult>(`/api/profiles/${id}/select`, { method: 'POST', body: JSON.stringify(pin ? { pin } : {}) }),
     onSuccess: (result) => {
       const current: CurrentProfile = { profile: result.profile, token: result.token };
@@ -59,6 +61,7 @@ export function useSelectProfile() {
 export function useDeselectProfile() {
   const client = useQueryClient();
   return useMutation({
+    onMutate: closeAskBeforeSwitch,
     mutationFn: () => api<void>('/api/profiles/deselect', { method: 'POST' }),
     onSettled: () => {
       client.removeQueries({ predicate: query => query.queryKey[0] !== "auth-status" });

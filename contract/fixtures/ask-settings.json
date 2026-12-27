@@ -1,0 +1,54 @@
+{
+  "settings": {
+    "revision": 1,
+    "enabled": true,
+    "provider": "codex",
+    "model": "old",
+    "effort": null,
+    "fallback": true,
+    "libraryLimit": 10,
+    "discoverLimit": 5,
+    "allowedProfileIds": [
+      1
+    ]
+  },
+  "providers": [
+    {
+      "id": "codex",
+      "state": "ready",
+      "version": "0.177.4",
+      "models": [
+        {
+          "id": "example",
+          "name": "example",
+          "isDefault": true,
+          "efforts": [
+            "low"
+          ],
+          "defaultEffort": "low"
+        },
+        {
+          "id": "old",
+          "name": "old",
+          "isDefault": false,
+          "efforts": [
+            "low"
+          ],
+          "defaultEffort": "low"
+        }
+      ]
+    },
+    {
+      "id": "claude",
+      "state": "not_installed",
+      "version": null,
+      "models": []
+    },
+    {
+      "id": "antigravity",
+      "state": "not_installed",
+      "version": null,
+      "models": []
+    }
+  ]
+}

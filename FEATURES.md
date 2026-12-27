@@ -22,6 +22,7 @@ Current source features. See [viewing](docs/viewing.md) and [rollout settings](d
 ## Browsing UI
 - [x] Library grid — poster wall, responsive (desktop → phone)
 - [x] Search by title
+- [x] [Ask OttLib](docs/ask-ottlib.md) on web, Android TV and mobile with editable voice input, streaming library and discovery results, per-profile memory, history and private search. Codex is the live-tested provider. Claude and Antigravity have separate readiness checks.
 - [x] Filter by watched/unwatched, genre, actor, and minimum rating
 - [x] Sort (title/year/date added)
 - [x] Movie detail page — backdrop, poster, plot, cast, genres, rating, runtime, and IMDb link

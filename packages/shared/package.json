@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./ask": { "types": "./dist/ask.d.ts", "default": "./dist/ask.js" },
     "./household": { "types": "./dist/household.d.ts", "default": "./dist/household.js" },
     "./catalog": { "types": "./dist/catalog.d.ts", "default": "./dist/catalog.js" },
     "./subtitles": {

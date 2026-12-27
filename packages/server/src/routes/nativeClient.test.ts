@@ -1,4 +1,6 @@
 import * as household from '@ottlib/shared/household';
+import * as ask from '@ottlib/shared/ask';
+import { ProviderError, type RecommendationProvider } from '../providers/recommendations/RecommendationProvider.js';
 import * as catalog from '@ottlib/shared/catalog';
 import { fileIdentity, fileMtimeMs } from '../services/scanner/fileIdentity.js';
 import { lstatSync } from 'node:fs';
@@ -85,6 +87,58 @@ afterEach(() => {
 });
 
 describe('native client endpoints', () => {
+  it('publishes Ask settings, streamed recommendations and profile data', async () => {
+    const model = (id: string, isDefault: boolean) => ({ id, name: id, isDefault, efforts: ['low'], defaultEffort: 'low' });
+    let retired = false;
+    const provider: RecommendationProvider = {
+      id: 'codex',
+      async probe() { return { id: 'codex', version: '0.177.4', state: 'ready',
+        models: retired ? [model('example', true)] : [model('example', true), model('old', false)] }; },
+      async *stream(input) {
+        if (input.model === 'old') { retired = true; throw new ProviderError('model_unavailable'); }
+        yield '{"type":"criteria"}\n{"type":"library","ref":"c1","why":"A thoughtful first contact story."}\n';
+        yield '{"type":"discover","title":"Contact","year":1997,"mediaType":"movie","why":"Another science mystery."}\n';
+        yield '{"type":"memory","changes":[{"op":"add","field":"likes","value":"science fiction","source":"explicit"}]}';
+      }
+    };
+    const { app, db, media } = fixture({ askProviders: [provider] });
+    const ids = new Map<string, string>();
+    const save = (name: string, response: unknown) => snapshot('ask-' + name, JSON.parse(JSON.stringify(response, (key, value) => {
+      if (key === 'createdAtMs') return 1780000000000;
+      if (!['runId', 'pickId', 'conversationId'].includes(key)) return value;
+      if (!ids.has(value)) ids.set(value, '00000000-0000-4000-8000-00000000000' + (ids.size + 2));
+      return ids.get(value);
+    })), media);
+    try {
+      vi.spyOn(metadataProviders, 'createMetadataProviders').mockReturnValue([{
+        name: 'tmdb', searchCandidates: async () => [], getDetails: async () => null,
+        identifyReleased: async () => ({ id: '686', mediaType: 'movie', title: 'Contact', releaseDate: '1997-07-11',
+          role: null, posterUrl: null, rating: 7.4 })
+      }]);
+      const call = async (path: string, method: 'GET' | 'PUT' | 'POST' = 'GET', payload?: Record<string, unknown>) => {
+        const result = await app.inject({ method, url: '/api/ask/' + path, headers, payload });
+        expect(result.statusCode, result.body).toBeLessThan(300);
+        return result.json();
+      };
+      await save('provider', ask.askProviderInfoSchema.parse(await call('providers/codex/probe', 'POST')));
+      const settings = { ...(await call('settings')).settings, enabled: true, model: 'old' };
+      await save('settings', ask.askSettingsResponseSchema.parse(await call('settings', 'PUT', settings)));
+      await save('status', ask.askStatusSchema.parse(await call('status')));
+      const run = ask.askRunSchema.parse(await call('runs', 'POST', { requestId: device, text: 'I love science fiction.',
+        scopes: ['library', 'discover'], private: false, unwatched: false }));
+      await save('run', run);
+      const events = await app.inject({ url: '/api/ask/runs/' + run.runId + '/events?after=0', headers });
+      const records = events.body.trim().split('\n').filter(Boolean).map(line => ask.askEventSchema.parse(JSON.parse(line)));
+      expect(records.at(-1)).toMatchObject({ outcome: 'complete', libraryCount: 1, discoverCount: 1 });
+      await save('events', records);
+      await save('memory', ask.askMemorySchema.parse(await call('memory')));
+      await save('preferences', ask.askPreferencesSchema.parse(await call('preferences')));
+      const history = ask.askHistorySchema.parse(await call('history'));
+      await save('history', history);
+      await save('detail', ask.askHistoryDetailSchema.parse(await call('history/' + history.entries[0].id)));
+    } finally { await app.close(); db.close(); }
+  });
+
   it('publishes opt-in household fixtures',async()=>{
     for (const flag of ['KIDS','HISTORY','PAIRING','MARKERS']) vi.stubEnv('OTTLIB_'+flag,'1');
     const {app,db,media}=fixture();

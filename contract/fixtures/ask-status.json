@@ -1,0 +1,10 @@
+{
+  "enabled": true,
+  "provider": "codex",
+  "model": "old",
+  "state": "ready",
+  "scopes": [
+    "library",
+    "discover"
+  ]
+}

@@ -1,4 +1,6 @@
 import type { CastMember } from '@ottlib/shared';
+import type { DiscoveryQuery } from './MetadataProvider.js';
+import { identifyReleased } from './tmdbDiscovery.js';
 import type { EpisodeMetadata, MediaType, MetadataCandidate, MetadataProvider, MovieMetadata, RelatedTitle, TitleCollection } from './MetadataProvider.js';
 import { personIdNamed, personTitles, relatedTitles } from './tmdbRelated.js';
 import { externalRequestTimeoutMs } from '../../config/defaults.js';
@@ -53,9 +55,16 @@ export class TmdbProvider implements MetadataProvider {
     });
   }
 
-  public async getDetails(providerId: string, mediaType: MediaType): Promise<MovieMetadata | null> {
+  public async identifyReleased(query: DiscoveryQuery, signal: AbortSignal): Promise<RelatedTitle | null> {
+    const key = query.mediaType === 'movie' ? 'year' : 'first_air_date_year';
+    const page = await this.read('search/' + query.mediaType,
+      { query: query.title, [key]: String(query.year), include_adult: 'false' }, signal);
+    return identifyReleased(page, query);
+  }
+
+  public async getDetails(providerId: string, mediaType: MediaType, signal?: AbortSignal): Promise<MovieMetadata | null> {
     const params = new URLSearchParams({ append_to_response: 'credits,external_ids,images,videos', include_image_language: 'en,null' }); if (!this.isAccessToken()) params.set('api_key', this.apiKey);
-    const response = await this.request(`https://api.themoviedb.org/3/${mediaType}/${encodeURIComponent(providerId)}?${params}`);
+    const response = await this.request(`https://api.themoviedb.org/3/${mediaType}/${encodeURIComponent(providerId)}?${params}`, signal);
     if (!response.ok) return null; const item = await response.json() as any;
     const releaseDate = mediaType === 'movie' ? item.release_date : item.first_air_date;
     return { providerId, title: mediaType === 'movie' ? item.title : item.name, year: releaseDate ? Number(releaseDate.slice(0, 4)) : null, overview: item.overview || null,
@@ -119,15 +128,16 @@ export class TmdbProvider implements MetadataProvider {
   }
 
   /** A JSON answer from the TMDb API; throws unless it is a success. */
-  private async read(path: string, query: Record<string, string> = {}): Promise<any> {
+  private async read(path: string, query: Record<string, string> = {}, signal?: AbortSignal): Promise<any> {
     const params = new URLSearchParams(query); if (!this.isAccessToken()) params.set('api_key', this.apiKey);
-    const response = await this.request(`https://api.themoviedb.org/3/${path}?${params}`);
+    const response = await this.request(`https://api.themoviedb.org/3/${path}?${params}`, signal);
     if (!response.ok) throw new Error(`TMDb request failed (${response.status})`);
     return response.json();
   }
 
   private isAccessToken(): boolean { return this.apiKey.split('.').length === 3; }
-  private request(url: string): Promise<Response> {
-    return fetch(url, { signal: AbortSignal.timeout(externalRequestTimeoutMs), headers: this.isAccessToken() ? { authorization: `Bearer ${this.apiKey}`, accept: 'application/json' } : { accept: 'application/json' } });
+  private request(url: string, signal?: AbortSignal): Promise<Response> {
+    const timeout = AbortSignal.timeout(externalRequestTimeoutMs);
+    return fetch(url, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout, headers: this.isAccessToken() ? { authorization: `Bearer ${this.apiKey}`, accept: 'application/json' } : { accept: 'application/json' } });
   }
 }

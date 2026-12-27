@@ -27,12 +27,14 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun CatalogScreen(vm: CatalogViewModel, nav: CatalogNavigation, tab: TopDestination, navigate: (TopDestination) -> Unit) {
+fun CatalogScreen(vm: CatalogViewModel, nav: CatalogNavigation, tab: TopDestination, navigate: (TopDestination) -> Unit,
+                  onAsk: (() -> Unit)? = null) {
+    val ask = rememberAskShortcut(onAsk)
     val home = vm.screen == "home"
     val search = vm.screen == "search"
-    var restoring by remember(vm) { mutableStateOf(home || (search && vm.anchor != null)) }
+    var restoring by remember(vm) { mutableStateOf(ask?.returning != true && (home || (search && vm.anchor != null))) }
     androidx.lifecycle.compose.LifecycleResumeEffect(vm) {
-        if (home) restoring = true
+        if (home && ask?.returning != true) restoring = true
         vm.resume()
         onPauseOrDispose { vm.pause() }
     }
@@ -71,7 +73,7 @@ fun CatalogScreen(vm: CatalogViewModel, nav: CatalogNavigation, tab: TopDestinat
         }
     }
     LaunchedEffect(Unit) {
-        if (!restoring && !home) field.tryRequestFocus()
+        if (!restoring && !home && ask?.returning != true) field.tryRequestFocus()
     }
     // Observe data changes, never anchor writes from ordinary D-pad movement.
     LaunchedEffect(rows, visible, restoring, empty, vm.errors.size, vm.hidden) {
@@ -94,7 +96,7 @@ fun CatalogScreen(vm: CatalogViewModel, nav: CatalogNavigation, tab: TopDestinat
     }
     Column(Modifier.fillMaxSize()) {
         TopNavigation(tab, navigate, if (home) Modifier.focusRequester(field)
-            .onFocusChanged { if (it.hasFocus) inRows.value = false } else Modifier)
+            .onFocusChanged { if (it.hasFocus) inRows.value = false } else Modifier, ask = ask)
         if (home) HomeHero(vm, visible)
         if (search) {
             Row(Modifier.fillMaxWidth().padding(horizontal = ScreenPadding), horizontalArrangement = Arrangement.spacedBy(12.dp)) {

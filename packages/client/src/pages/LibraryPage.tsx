@@ -25,6 +25,7 @@ import { DelayedSkeleton, SkeletonPosterGrid } from '../components/Skeleton';
 import { useHiddenTitles } from '../hooks/useHiddenTitles';
 import { useRecentSearches } from '../hooks/useRecentSearches';
 import { librarySearchInputId } from '../components/LibrarySearchInput';
+import { AskShortcut } from '../ask/AskShortcut';
 
 export function LibraryPage() {
   const { state: locationState } = useLocation();
@@ -65,6 +66,7 @@ export function LibraryPage() {
   const toolbar = <div className="min-w-0"><LibraryFilters values={filterValues} options={filterOptions.data} onSearchChange={setSearch} onAvailabilityChange={setAvailability} onMediaTypeChange={setMediaType} onGenreChange={setGenre} onCollectionChange={setCollection} onActorChange={setActor} onQualityChange={setQuality} onAudioLanguageChange={setAudioLanguage} onMinRatingChange={setMinRating} onWatchedChange={setWatched} onSortChange={setSort} onNeedsReviewChange={setNeedsReview} onClearFilters={clearFilters} onCommitFilters={commitFilters} idPrefix="library" searchInputId={librarySearchInputId} recentSearches={recentSearches.recents} onRecentSearchRemove={recentSearches.forget} onSearchCommit={recentSearches.remember} trailingContent={<LibraryOverview titleCount={libraryTitleCount.data} unavailableCount={unavailableMovies.data} matchingTitleCount={matchingTitleCount} acceptedMatchCount={acceptedMatchCount} className="mb-0" />} /></div>;
   return <section data-loading-anchor={restoring ? true : undefined} data-browse-empty={!movies.hasNextPage && !visibleItems?.length && movies.data ? true : undefined}>
     {toolbarTarget && createPortal(toolbar, toolbarTarget)}
+    <div className="mb-4 empty:hidden"><AskShortcut compact /></div>
     {hiddenTitles.hidden.length > 0 && <p className="mb-4 text-sm text-muted">{hiddenTitles.hidden.length} hidden on this device · <Link to="/hidden" className="text-accent hover:underline">Manage hidden titles</Link></p>}
     {search.trim() && <div className="mb-6"><a href={`https://www.imdb.com/find/?q=${encodeURIComponent(search.trim())}&s=tt`} target="_blank" rel="noopener noreferrer" className="text-sm text-imdb hover:text-imdb-hover hover:underline">Search IMDb</a></div>}
     {canMaintain && (autoAcceptBackfill.status.data?.eligible ?? 0) > 0 && <div className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-accent-soft-border bg-accent-soft p-4 text-sm text-accent-soft-foreground">

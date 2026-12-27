@@ -11,7 +11,7 @@ export class PosterCacheService {
    * refresh=true writes a new hash-suffixed name each time. Files shared between titles (people photos) and files whose name
    * already follows the remote path (logos) must use refresh=false so the stable name is reused.
    */
-  public async cache(url: string | null, kind: MediaStaticFolder, key: string, refresh = false): Promise<string | null> {
+  public async cache(url: string | null, kind: MediaStaticFolder, key: string, refresh = false, signal?: AbortSignal): Promise<string | null> {
     if (!url) return null;
     const extension = MEDIA_STATIC_EXTENSIONS.includes(extname(new URL(url).pathname).toLowerCase()) ? extname(new URL(url).pathname) : '.jpg';
     const safeKey = key.replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -20,7 +20,8 @@ export class PosterCacheService {
     if (!refresh) {
       try { await access(join(directory, filename)); return filename; } catch { /* download below */ }
     }
-    const response = await fetch(url, { signal: AbortSignal.timeout(externalRequestTimeoutMs) });
+    const timeout = AbortSignal.timeout(externalRequestTimeoutMs);
+    const response = await fetch(url, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
     if (!response.ok) {
       if (refresh) throw new Error(`Artwork refresh failed (${response.status})`);
       return null;

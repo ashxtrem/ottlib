@@ -46,7 +46,7 @@ import dev.ottlib.mobile.ui.components.gutter
 import dev.ottlib.mobile.ui.components.windowWidth
 
 @Composable
-fun SearchScreen(onOpenMovie: (Long) -> Unit) {
+fun SearchScreen(onOpenMovie: (Long) -> Unit, onAsk: (() -> Unit)? = null) {
     val container = appContainer()
     val viewModel = viewModel { SearchViewModel(container.api, container.hiddenTitles.keys, container.recentSearches, container.recentSearchScope) }
     val text by viewModel.text.collectAsStateWithLifecycle()
@@ -75,6 +75,7 @@ fun SearchScreen(onOpenMovie: (Long) -> Unit) {
                 keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = gutter, vertical = 8.dp).focusRequester(field),
             )
+            dev.ottlib.mobile.ui.ask.AskShortcut(onAsk, Modifier.padding(horizontal = gutter))
             if (paging.error != null || paging.paused) {
                 androidx.compose.material3.OutlinedButton(onClick = viewModel::retry, modifier = Modifier.padding(horizontal = 24.dp)) {
                     androidx.compose.material3.Text(paging.error?.let { "Retry · $it" } ?: stringResource(dev.ottlib.mobile.R.string.browse_hidden_load_more))

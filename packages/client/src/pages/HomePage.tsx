@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { AskShortcut } from '../ask/AskShortcut';
 import { HomeAttentionCard } from '../components/HomeAttentionCard';
 import { HomeHero } from '../components/HomeHero';
 import { HomeRowSection, rowPlaceholderClass } from '../components/HomeRowSection';
@@ -36,10 +37,11 @@ export function HomePage() {
   const anchor = useBrowseAnchor();
   const restore = !!anchor;
   const empty = core.every(q => q.isSuccess) && !rows.some(row => row.items.length) && !optional.length && shelves.isSuccess && options.isSuccess;
-  if (empty) return <section data-browse-empty className="rounded-xl border border-dashed border-border p-12 text-center"><h1 className="text-lg font-semibold">Nothing to show yet</h1><p className="mt-2 text-sm text-muted">Add folders and run a scan to fill your library.</p><div className="mt-5 flex justify-center gap-3"><Link to="/library" className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-accent-foreground hover:bg-accent-hover">Open library</Link><Link to="/settings" className="rounded-lg border border-border-strong px-4 py-2 text-sm font-medium hover:bg-surface-raised">Settings</Link></div></section>;
+  if (empty) return <div className="space-y-6"><AskShortcut /><section data-browse-empty className="rounded-xl border border-dashed border-border p-12 text-center"><h1 className="text-lg font-semibold">Nothing to show yet</h1><p className="mt-2 text-sm text-muted">Add folders and run a scan to fill your library.</p><div className="mt-5 flex justify-center gap-3"><Link to="/library" className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-accent-foreground hover:bg-accent-hover">Open library</Link><Link to="/settings" className="rounded-lg border border-border-strong px-4 py-2 text-sm font-medium hover:bg-surface-raised">Settings</Link></div></section></div>;
   return <div className="space-y-8">
     {core.every(q => q.isSuccess) && !rows.some(row => row.items.length) && <p className="text-muted">No visible titles in your main rows. <Link className="text-accent underline" to="/library">Open library</Link></p>}
     <HomeAttentionCard />
+    <AskShortcut />
     <HomeHero hero={hero} />
     {rows.map((row, index) => {
       const query = core[index];

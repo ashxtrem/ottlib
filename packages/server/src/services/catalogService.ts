@@ -38,6 +38,7 @@ export class CatalogService {
     const permissions={localOnly,canMaintain:canMaintain && !extra?.features.restricted};
     const policyRevision=digest([profileId,permissions,extra?.epoch]);
     const features:Record<string,number>={...extra?.features,...(this.enabled?catalogFeatures:{queue:1}),...(this.editions?{editions:1}:{})};
+    if (!permissions.canMaintain) delete features.askAdmin;
     if (features.restricted) {
       delete features.filters;
       delete features.markerAnalysis;

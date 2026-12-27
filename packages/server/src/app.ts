@@ -147,6 +147,9 @@ import { readAppVersion } from './config/appVersion.js';
 import { registerHealthRoutes } from './routes/health.js';
 import { startTitleExtrasBackfill } from './services/titleExtrasBackfill.js';
 import { createMetadataProviders } from './providers/metadata/metadataProviders.js';
+import { createAskModule, type AskModule } from './askModule.js';
+import type { RecommendationProvider } from './providers/recommendations/RecommendationProvider.js';
+import { registerAsk } from './routes/ask.js';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -162,7 +165,7 @@ declare module 'fastify' {
 }
 
 /** Startup options and collaborators a test can replace. */
-export interface AppOverrides { verifiedEditions?:boolean; sessions?: HlsSessionOpener; ffmpegAvailable?: () => Promise<boolean>; hlsSessions?: TranscodeSessionService; ffmpeg?: FfmpegLocator; findHandoff?: FindHandoff; localMaintenanceOnly?: boolean }
+export interface AppOverrides { askProviders?: RecommendationProvider[]; verifiedEditions?:boolean; sessions?: HlsSessionOpener; ffmpegAvailable?: () => Promise<boolean>; hlsSessions?: TranscodeSessionService; ffmpeg?: FfmpegLocator; findHandoff?: FindHandoff; localMaintenanceOnly?: boolean }
 
 export function buildApp(db: Database.Database, appDataPath: string, port: number, overrides: AppOverrides = {}) {
   const app = Fastify({ ...requestLoggingOptions, trustProxy: false });
@@ -216,13 +219,20 @@ export function buildApp(db: Database.Database, appDataPath: string, port: numbe
     profileLists, new SavedFilterRepository(db), new CatalogFeed(shelfRecords, shelfMovies), progress, catalogEnabled, editions, policy.allowed,profileId=>{
       const info=policy.features(profileId);
       if (pins.enabled()) info.features.accessPin=1;
+      Object.assign(info.features, ask.config.features(profileId));
       return info;
     });
+  const ask: AskModule = createAskModule(db, appDataPath, { profiles: profileRecords, sessions: profileSessions,
+    policy, pins, preferences, catalog, playback, posters, settings, providers: overrides.askProviders });
+  registerAsk(app, ask, overrides.localMaintenanceOnly ?? false);
   registerCatalogRoutes(app, catalog, new CatalogArtwork(catalogFiles, appDataPath, locate, playbackBusy, playback,
     new ArtworkAccess(new InstallationRepository(db), policy, pins, profileSessions)),
     overrides.localMaintenanceOnly ?? false, new CatalogIdentity(catalog, profileRecords, catalogFiles,
       new CatalogTitleRepository(db), new IdentityChangeRepository(db),profileLists,new DisplacedViewerStateRepository(db)), catalogEnabled);
-  registerProfileRoutes(app, new ProfileService(profileRecords, profilePins, profileSessionRecords), profileSessions, new LocalResetService(profileRecords, pins), overrides.localMaintenanceOnly);
+  registerProfileRoutes(app, new ProfileService(profileRecords, profilePins, profileSessionRecords, id => {
+    ask.runs.invalidate(id);
+    ask.memory.deleted(id);
+  }), profileSessions, new LocalResetService(profileRecords, pins), overrides.localMaintenanceOnly);
   registerLibraryRoutes(app, movies, progress, metadata, library, new LibraryDeletionService(movies, sameCut)); registerRecommendationRoutes(app, movies, new RecommendationService(movies, new RecommendationSignalRepository(db), () => settings.get())); registerPlaybackProgressRoutes(app, movies, progress); registerNextPlaybackRoutes(app, nextPlayback, progress, library); registerShelfRoutes(app, shelves); registerHideRoutes(app, new HideService(new HideRepository(db))); registerPlayRoutes(app, movies, playHistory); registerFolderRoutes(app, new FolderService(folders, movies)); registerSettingsRoutes(app, new SettingsService(settings, scheduler, backupScheduler));
   const collections = new CollectionService(movies, new CollectionRepository(db), posters, () => settings.get());
   registerCollectionRoutes(app, collections);

@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "conversationId": "00000000-0000-4000-8000-000000000003",
+      "createdAtMs": 1780000000000,
+      "text": "I love science fiction.",
+      "libraryCount": 1,
+      "discoverCount": 1
+    }
+  ]
+}

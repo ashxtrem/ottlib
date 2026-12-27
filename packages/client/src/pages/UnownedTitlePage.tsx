@@ -13,6 +13,7 @@ import { focusRing, pressable } from '../components/interactionStyles';
 import { useFindMode } from '../hooks/useFindMode';
 import { useUnownedTitle } from '../hooks/useSuggestions';
 import { previewFromState, type TitlePreview } from '../utils/titlePreview';
+import { useAskAccess } from '../ask/context';
 
 const secondaryButton = `rounded-lg border border-border-strong px-4 py-2 text-sm hover:bg-surface-raised ${pressable} ${focusRing}`;
 
@@ -69,10 +70,12 @@ export function UnownedTitleView({ title, details, problem, findMode, onRetry }:
 export function UnownedTitlePage() {
   const { mediaType, tmdbId } = useParams();
   const navigate = useNavigate();
-  const { state } = useLocation();
+  const { state, pathname } = useLocation();
+  const anchor = useAskAccess()?.session.anchor;
+  const askPreview = anchor?.path === pathname && anchor.pick.kind === 'discover' ? anchor.pick.suggestion : undefined;
   const query = useUnownedTitle(mediaType, tmdbId);
   const findMode = useFindMode();
-  const title = query.data ?? previewFromState(state, mediaType, tmdbId);
+  const title = query.data ?? askPreview ?? previewFromState(state, mediaType, tmdbId);
   const problem = query.isFetching ? undefined : query.error?.message;
   useEffect(() => { window.scrollTo({ top: 0, behavior: 'auto' }); }, [mediaType, tmdbId]);
   return <section className="space-y-6">

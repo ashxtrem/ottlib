@@ -13,11 +13,14 @@ export interface CollectionPart { id: string; title: string; year: number | null
 export interface TitleCollection { id: number; name: string; parts: CollectionPart[] }
 /** A title the provider links to another title or to a person. `releaseDate` is ISO, or null when it has none yet. */
 export interface RelatedTitle { id: string; mediaType: MediaType; title: string; releaseDate: string | null; posterUrl: string | null; rating: number | null; role: string | null }
+export interface DiscoveryQuery { title: string; year: number; mediaType: MediaType }
 export interface EpisodeMetadata { title: string; overview: string | null; stillUrl: string | null; rating: number | null }
 export interface MetadataProvider {
   name: string;
   searchCandidates(title: string, year?: number, limit?: number): Promise<MetadataCandidate[]>;
-  getDetails(providerId: string, mediaType: MediaType): Promise<MovieMetadata | null>;
+  getDetails(providerId: string, mediaType: MediaType, signal?: AbortSignal): Promise<MovieMetadata | null>;
+  /** An exact, unambiguous, released, non-adult title. Never choose the nearest search result. */
+  identifyReleased?(query: DiscoveryQuery, signal: AbortSignal): Promise<RelatedTitle | null>;
   getByImdbId?(imdbId: string): Promise<MetadataCandidate | null>;
   getEpisodeDetails?(providerId: string, season: number, episode: number): Promise<EpisodeMetadata | null>;
   /** Provider ids of titles viewers of this one also liked, best first. Optional: only some providers have the data. */

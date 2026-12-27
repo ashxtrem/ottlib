@@ -34,5 +34,5 @@ export function useHiddenTitles() {
   const hide = useCallback((movie: HideableMovie) => write(withHidden(read(), movie)), []);
   const unhide = useCallback((key: string) => write(withoutHidden(read(), key)), []);
   const unhideAll = useCallback(() => write([]), []);
-  return { hidden, isHidden, hide, unhide, unhideAll };
+  return { hidden, keys, isHidden, hide, unhide, unhideAll };
 }

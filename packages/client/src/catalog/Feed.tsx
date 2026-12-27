@@ -1,6 +1,7 @@
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import type { BrowsePage, Home, HomeRow } from '@ottlib/shared/catalog';
 import { useHiddenTitles } from '../hooks/useHiddenTitles';
+import { AskShortcut } from '../ask/AskShortcut';
 import { HomeAttentionCard } from '../components/HomeAttentionCard';
 import { FeaturedTitle } from './FeaturedTitle';
 import { useLazyRow } from '../hooks/useLazyRow';
@@ -32,6 +33,7 @@ export function Feed() {
     !item.movieId || !isHidden({id:item.movieId,showKey:item.showKey}))})).find(entry=>entry.item);
   return <section className="space-y-6">
     <Status query={home}/>
+    <AskShortcut />
     {!caps?.features.restricted && !caps?.features.protectedMedia && <HomeAttentionCard compact/>}
     {featured?.item && <FeaturedTitle item={featured.item} row={featured.row.id} offline={home.offline}/>}
     {rows && <div className="space-y-6">

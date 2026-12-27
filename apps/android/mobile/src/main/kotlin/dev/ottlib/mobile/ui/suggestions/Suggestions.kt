@@ -48,7 +48,7 @@ fun QuickFindButton(title: String, onFind: () -> Unit) {
 
 /** A title the library doesn't have; a tap opens its details. "Find" shows while the title can go to Hashlark. */
 @Composable
-private fun SuggestionCard(item: SuggestedTitle, onOpen: () -> Unit, onFind: (() -> Unit)?, modifier: Modifier = Modifier) {
+internal fun SuggestionCard(item: SuggestedTitle, onOpen: () -> Unit, onFind: (() -> Unit)?, modifier: Modifier = Modifier) {
     Column(modifier.clickable(role = Role.Button, onClickLabel = "Details", onClick = onOpen)) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)).background(OttlibColors.SurfaceRaised)) {
             if (item.posterUrl != null) {

@@ -29,11 +29,13 @@ internal suspend fun Call.awaitBody(): String = suspendCancellableCoroutine { co
 
 private fun Response.bodyOrThrow(): String = use {
     val text = body?.string().orEmpty()
-    if (!isSuccessful) {
-        val error = parseError(text)
-        throw ApiException(code, error?.message ?: "Server returned HTTP $code", error?.code)
-    }
+    if (!isSuccessful) throw httpError(code, text)
     text
+}
+
+internal fun httpError(code: Int, body: String): ApiException {
+    val error = parseError(body)
+    return ApiException(code, error?.message ?: "Server returned HTTP $code", error?.code)
 }
 
 private class ParsedError(val message: String, val code: String?)

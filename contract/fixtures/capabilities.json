@@ -9,6 +9,7 @@
     "canMaintain": true
   },
   "features": {
+    "askAdmin": 1,
     "fileLookup": 1,
     "catalog": 1,
     "queue": 1,

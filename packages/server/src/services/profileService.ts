@@ -20,7 +20,8 @@ export class ProfileService {
   public constructor(
     private readonly profiles: ProfileRepository,
     private readonly pins: ProfilePinCheck,
-    private readonly sessions: ProfileSessionRepository
+    private readonly sessions: ProfileSessionRepository,
+    private readonly afterDelete?: (profileId: number) => void
   ) {}
 
   public list(): ProfileSummary[] { return this.profiles.list().map(toProfileSummary); }
@@ -70,6 +71,7 @@ export class ProfileService {
     const target = this.find(targetId);
     if (target.isOwner) throw new ProfileError(403, 'The owner profile cannot be deleted.');
     this.profiles.delete(target.id);
+    this.afterDelete?.(target.id);
   }
 
   private endOtherSessions(profileId: number, keepToken: string | undefined): void {

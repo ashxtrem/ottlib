@@ -43,7 +43,7 @@ import dev.ottlib.mobile.ui.profiles.ProfileChip
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(onOpenMovie: (Long) -> Unit, onPlay: (Long) -> Unit, onSwitchProfile: () -> Unit) {
+fun HomeScreen(onOpenMovie: (Long) -> Unit, onPlay: (Long) -> Unit, onSwitchProfile: () -> Unit, onAsk: (() -> Unit)? = null) {
     val container = appContainer()
     val viewModel = viewModel { HomeViewModel(container.api, container.librarySync, container.hiddenTitles.keys, container.activeViewer) }
     val errors by viewModel.rowErrors.collectAsStateWithLifecycle()
@@ -61,6 +61,7 @@ fun HomeScreen(onOpenMovie: (Long) -> Unit, onPlay: (Long) -> Unit, onSwitchProf
         (profile as? ProfileState.Selected)?.takeIf { it.canSwitchProfile }?.let { ProfileChip(it.profile, onClick = onSwitchProfile) }
     }) }) { padding ->
         Column(Modifier.padding(padding)) {
+            dev.ottlib.mobile.ui.ask.AskShortcut(onAsk, Modifier.padding(horizontal = width.gutter))
             UpdateBanner(Modifier.padding(horizontal = width.gutter, vertical = 8.dp))
             if (errors.isNotEmpty()) {
                 androidx.compose.material3.OutlinedButton(onClick = viewModel::load, modifier = Modifier.padding(horizontal = 32.dp)) {

@@ -4,7 +4,7 @@ import type { ToastApi } from '../components/ToastProvider';
 import { api, ApiError } from './apiClient';
 import { useToast } from './useToast';
 
-export const hashlarkOpenedMessage = 'Opened in Hashlark on the server PC.';
+export const hashlarkOpenedMessage = 'Sent to Hashlark on the server PC.';
 export const hashlarkNotFoundMessage = "Hashlark isn't installed on the server PC.";
 
 export interface FindQuery { title: string; year?: number | null; imdbId?: string | null; mediaType?: 'movie' | 'tv' }
