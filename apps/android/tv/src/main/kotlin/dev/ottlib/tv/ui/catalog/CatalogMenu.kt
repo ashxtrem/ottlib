@@ -1,10 +1,5 @@
 package dev.ottlib.tv.ui.catalog
 
-import android.app.Activity
-import android.content.Intent
-import android.speech.RecognizerIntent
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -15,13 +10,13 @@ import dev.ottlib.tv.R
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.tv.material3.*
 import dev.ottlib.core.presentation.catalog.*
 import dev.ottlib.core.presentation.theme.OttlibColors
 import dev.ottlib.tv.ui.components.*
+import dev.ottlib.tv.ui.voice.rememberTvVoice
 
 @Composable
 internal fun ActionButton(action: CatalogAction, modifier: Modifier = Modifier) {
@@ -53,17 +48,11 @@ internal fun Entry(value: String, hint: String, modifier: Modifier = Modifier, u
 
 @Composable
 internal fun VoiceSearch(update: (String) -> Unit) {
-    val context = LocalContext.current
-    val intent = remember {
-        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+    val label = stringResource(R.string.catalog_voice)
+    val speak = rememberTvVoice(label) { words, _ ->
+        words?.let { update(it.take(128)) }
     }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == Activity.RESULT_OK) result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-            ?.firstOrNull()?.let { update(it.take(128)) }
-    }
-    var available by remember { mutableStateOf(intent.resolveActivity(context.packageManager) != null) }
-    if (available) OutlinedButton(onClick = { runCatching { launcher.launch(intent) }.onFailure { available = false } }) { Text(stringResource(R.string.catalog_voice)) }
+    if (speak != null) OutlinedButton(onClick = speak) { Text(label) }
 }
 
 @Composable

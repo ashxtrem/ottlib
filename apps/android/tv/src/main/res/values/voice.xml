@@ -1,0 +1,11 @@
+<resources>
+    <string name="tv_voice_starting">Starting microphone…</string>
+    <string name="tv_voice_listening">Listening… Speak into your remote.</string>
+    <string name="tv_voice_processing">Recognizing speech…</string>
+    <string name="tv_voice_permission">Allow microphone access for Ottlib in TV settings to use voice search.</string>
+    <string name="tv_voice_silence">No speech detected. Try speaking closer to your remote.</string>
+    <string name="tv_voice_network">Voice search couldn’t connect. Check your network and try again.</string>
+    <string name="tv_voice_service">The microphone or speech service didn’t respond. Try again or type your search.</string>
+    <string name="tv_voice_retry">Retry</string>
+    <string name="tv_voice_system">System voice</string>
+</resources>
