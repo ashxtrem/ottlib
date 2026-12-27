@@ -30,6 +30,12 @@ export class ProfileSessionService {
 
   public deselect(token: string): void { this.sessions.delete(tokenHash(token)); }
 
+  /** A sign-in created by a known device cannot be replayed as a different device. */
+  public matchesViewer(token: string, profile: number, device: string | null): boolean {
+    const session = this.sessions.find(tokenHash(token));
+    return !!session && session.profileId === profile && (session.deviceId === null || session.deviceId === device);
+  }
+
   /** The profile a session token belongs to, or undefined for an unknown token. Refreshes `last_seen_at` now and then. */
   public sessionProfile(token: string): number | undefined {
     const hash = tokenHash(token);

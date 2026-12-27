@@ -24,7 +24,7 @@ import dev.ottlib.mobile.ui.components.*
 import dev.ottlib.mobile.ui.search.RecentSearches
 
 @Composable
-fun CatalogScreen(vm: CatalogViewModel, nav: CatalogNavigation) {
+fun CatalogScreen(vm: CatalogViewModel, nav: CatalogNavigation, onAsk: (() -> Unit)? = null) {
     androidx.lifecycle.compose.LifecycleResumeEffect(vm) {
         vm.resume()
         onPauseOrDispose { vm.pause() }
@@ -41,6 +41,7 @@ fun CatalogScreen(vm: CatalogViewModel, nav: CatalogNavigation) {
     val empty = home && vm.hidden != null && vm.loading["home"] != true && vm.errors["home"] == null &&
         rows.all { row -> vm.pages[row.id]?.let { it.nextCursor == null && vm.visible(row.id).isEmpty() } == true }
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = width.gutter).padding(top = 8.dp)) {
+        dev.ottlib.mobile.ui.ask.AskShortcut(onAsk)
         if (search) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Entry(vm.options.text, "Titles, people or IMDb ID", Modifier.weight(1f)) {

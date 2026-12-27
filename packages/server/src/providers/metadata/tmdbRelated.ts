@@ -12,7 +12,7 @@ const talkGenre = 10767;
 const nonActingGenres = new Set([newsGenre, realityGenre, talkGenre]);
 const asThemselves = /^(self|himself|herself|themselves|themself)\b|archive footage/i;
 
-function toRelated(item: any, mediaType: MediaType, role: string | null = null): RelatedTitle | null {
+export function toRelated(item: any, mediaType: MediaType, role: string | null = null): RelatedTitle | null {
   const title = mediaType === 'movie' ? item?.title : item?.name;
   if (!item?.id || typeof title !== 'string' || !title.trim() || item.adult) return null;
   return {

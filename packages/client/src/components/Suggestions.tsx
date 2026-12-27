@@ -18,11 +18,13 @@ export function suggestionFacts({ mediaType, year, rating }: Pick<TitleSuggestio
   return [mediaType === 'tv' ? 'TV' : null, year, rating ? `★ ${rating.toFixed(1)}` : null].filter(Boolean).join(' · ');
 }
 
-function SuggestionCard({ item, findMode }: { item: TitleSuggestion; findMode: FindMode }) {
+export function SuggestionCard({ item, findMode, transient = false }: { item: TitleSuggestion; findMode: FindMode; transient?: boolean }) {
   const find = findMode === 'hashlark' ? 'Find in Hashlark' : 'Find';
+  const link = previewLink(item);
   return <>
-    <Link {...previewLink(item)} aria-label={`${item.title}${item.year ? ` (${item.year})` : ''}`} className={`block aspect-[2/3] overflow-hidden rounded-xl bg-surface-raised ring-1 ring-border hover:ring-accent ${liftable} ${focusRing}`}>
+    <Link to={link.to} state={transient ? undefined : link.state} aria-label={`${item.title}${item.year ? ` (${item.year})` : ''}${transient ? ' · Not in your library' : ''}`} className={`relative block aspect-[2/3] overflow-hidden rounded-xl bg-surface-raised ring-1 ring-border hover:ring-accent ${liftable} ${focusRing}`}>
       {item.posterUrl ? <PosterImage src={item.posterUrl} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" /> : <NoArtworkCard title={item.title} year={item.year} status="matched" />}
+      {transient && <span className="absolute bottom-2 left-2 max-w-[calc(100%-1rem)] rounded-lg bg-black/80 px-2 py-1 text-xs font-medium text-white">Not in your library</span>}
     </Link>
     <p className="mt-2 line-clamp-2 break-words text-sm font-medium">{item.title}</p>
     <p className="text-xs text-muted">{suggestionFacts(item)}</p>

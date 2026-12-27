@@ -79,6 +79,7 @@ class OttlibApi(
     private val baseUrl: () -> HttpUrl?,
 ) {
     val catalog = CatalogApi(client, ::watchViewer, ::changed)
+    val ask = AskApi(client, ::watchViewer)
     private val progressChanges = MutableSharedFlow<WatchViewer>(extraBufferCapacity = 8)
     val progressAccepted = progressChanges.asSharedFlow()
     private val removals = MutableSharedFlow<Pair<WatchViewer, Long>>(extraBufferCapacity = 16)

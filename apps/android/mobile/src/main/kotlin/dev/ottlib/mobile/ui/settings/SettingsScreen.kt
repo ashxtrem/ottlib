@@ -49,6 +49,7 @@ private enum class SettingsDialog { Audio, Subtitles, SkipBack, SkipForward, Pic
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SettingsScreen(
+    onAskSettings: (() -> Unit)?,
     catalogNav: CatalogNavigation,
     scanner: PairingScanner,
     onOpenHidden: () -> Unit,
@@ -92,6 +93,11 @@ internal fun SettingsScreen(
                     if (session?.restricted != true) Setting("Manage profiles", "Names, colours and PINs", trailing = "Manage", onClick = onManageProfiles)
                 }
 
+                if (onAskSettings != null) Setting(
+                    androidx.compose.ui.res.stringResource(dev.ottlib.core.presentation.R.string.ask_settings),
+                    androidx.compose.ui.res.stringResource(dev.ottlib.core.presentation.R.string.ask_title),
+                    onClick = onAskSettings,
+                )
                 session?.let { bound ->
                     androidx.compose.runtime.key(bound.viewer, bound.scope) { HouseholdSection(bound, scanner) }
                 }

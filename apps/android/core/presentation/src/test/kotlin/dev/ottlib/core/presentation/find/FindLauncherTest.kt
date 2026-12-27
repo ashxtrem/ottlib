@@ -63,7 +63,7 @@ class FindLauncherTest {
         val launcher = launcher(MutableStateFlow(info("hashlark")))
         val message = nextMessage(launcher)
         launcher.find("Arrival", 2016, null)
-        assertEquals("Opened in Hashlark on Den PC.", message.await())
+        assertEquals("Sent to Hashlark on Den PC.", message.await())
         val request = server.takeRequest()
         assertEquals("/api/find/handoff", request.path)
         assertEquals("""{"title":"Arrival","year":2016}""", request.body.readUtf8())

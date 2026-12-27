@@ -7,8 +7,9 @@ A library can have up to six profiles, so each person in the house can keep thei
 - hidden titles on the web
 - My List and catalogue preferences
 - play history
+- [Ask OttLib](ask-ottlib.md) preferences, feedback and conversation history when enabled
 
-Shelves and settings are shared by everyone. Profiles are stored on the server, not on a device, so if you start a movie on your phone and pick the same profile on the TV, it resumes at the same point.
+Shelves and server settings are shared. Profile data lives on the server, so a movie started on your phone resumes at the same point on the TV when you select the same profile.
 
 The first profile is called **Home**. It is the owner profile, and it is created for you the first time the library runs.
 

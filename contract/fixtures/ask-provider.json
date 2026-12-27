@@ -1,0 +1,25 @@
+{
+  "id": "codex",
+  "state": "ready",
+  "version": "0.177.4",
+  "models": [
+    {
+      "id": "example",
+      "name": "example",
+      "isDefault": true,
+      "efforts": [
+        "low"
+      ],
+      "defaultEffort": "low"
+    },
+    {
+      "id": "old",
+      "name": "old",
+      "isDefault": false,
+      "efforts": [
+        "low"
+      ],
+      "defaultEffort": "low"
+    }
+  ]
+}

@@ -7,6 +7,7 @@ OttLib is a self-hosted movie-library app for a trusted home network. Point it a
 - Scan one or more media folders, with configurable extensions and ignored paths.
 - Match movies against TMDb, with OMDb as a fallback, and cache artwork locally.
 - Browse movies and series, filter results, save titles to My List and resume across devices on the same profile.
+- Ask for recommendations by voice or text on web, Android TV and mobile with [Ask OttLib](docs/ask-ottlib.md). The optional feature uses the server's signed-in CLI and remembers tastes per profile.
 - Review duplicate copies and their technical details.
 - Play locally, hand off to a LAN player, open in Android media players, or stream with byte-range support.
 - Watch on Android TV / Google TV with a native app: remote-friendly browsing, a built-in player with resume, and automatic server discovery.

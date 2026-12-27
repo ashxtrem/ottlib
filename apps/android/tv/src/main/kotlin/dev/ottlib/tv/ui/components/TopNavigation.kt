@@ -18,6 +18,8 @@ import androidx.compose.ui.semantics.selected
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -39,7 +41,7 @@ enum class TopDestination(val label: String, val icon: ImageVector) {
 }
 
 @Composable
-fun TopNavigation(current: TopDestination, onNavigate: (TopDestination) -> Unit, modifier: Modifier = Modifier) {
+fun TopNavigation(current: TopDestination, onNavigate: (TopDestination) -> Unit, modifier: Modifier = Modifier, ask: AskShortcut? = null) {
 
     Row(
         modifier.fillMaxWidth().padding(start = ScreenPadding, end = ScreenPadding, top = 24.dp, bottom = 8.dp),
@@ -74,6 +76,9 @@ fun TopNavigation(current: TopDestination, onNavigate: (TopDestination) -> Unit,
         }
         // Pushed to the far end: the tabs above are places to go, this is an action.
         Spacer(Modifier.weight(1f))
+        if (ask != null) androidx.tv.material3.OutlinedButton(
+            onClick = ask.open, modifier = Modifier.focusRequester(ask.focus),
+        ) { Text(stringResource(dev.ottlib.core.presentation.R.string.ask_title)) }
         val sync = dev.ottlib.core.presentation.appContainer().librarySync.state.collectAsStateWithLifecycle().value
         if (sync is dev.ottlib.core.presentation.sync.SyncState.Running) Text("Sync · ${sync.filesProcessed}")
     }

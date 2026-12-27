@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api, ApiError, maintenanceDeniedEvent } from './apiClient';
+import { api, apiResponse, ApiError, maintenanceDeniedEvent } from './apiClient';
 import { clearProfileToken, getProfileToken, profileRequiredEvent, setProfileToken, subscribeProfileToken } from './profileSession';
 
 vi.mock('./useDeviceId', () => ({ getDeviceId: () => 'device-1' }));
@@ -44,6 +44,26 @@ describe('api', () => {
   });
 
   const sentHeaders = () => new Headers(fetchMock.mock.calls[0][1]?.headers);
+
+  it('opens an unread stream using the captured viewer and device headers and abort signal', async () => {
+    setProfileToken('second');
+    const signal = new AbortController().signal;
+    const stream = new Response('{"seq":1}\n');
+    fetchMock.mockResolvedValue(stream);
+    const result = await apiResponse('/api/ask/runs/run/events?after=0', { signal }, 'first');
+    expect(result.bodyUsed).toBe(false);
+    expect(sentHeaders().get('x-device-id')).toBe('device-1');
+    expect(sentHeaders().get('x-profile-session')).toBe('first');
+    expect(fetchMock.mock.calls[0][1]?.signal).toBe(signal);
+  });
+
+  it('distinguishes Ask permission errors from administrative denials', async () => {
+    fetchMock.mockResolvedValueOnce(json(403, {})).mockResolvedValueOnce(json(403, {}));
+    await expect(apiResponse('/api/ask/runs/one/events')).rejects.toMatchObject({ status: 403 });
+    expect(events).toEqual([]);
+    await expect(api('/api/ask/settings')).rejects.toMatchObject({ status: 403 });
+    expect(events).toEqual([maintenanceDeniedEvent]);
+  });
 
   it('sends the stored profile token as the profile header', async () => {
     localStorage.setItem('ottlib-profile-session', 'token-1');

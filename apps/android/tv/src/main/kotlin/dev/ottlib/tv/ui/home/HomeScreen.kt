@@ -59,7 +59,8 @@ private val RowPivot = 60.dp
 private val RowCacheWindow = LazyLayoutCacheWindow(ahead = 320.dp, behind = 320.dp)
 
 @Composable
-fun HomeScreen(onOpenMovie: (Long) -> Unit, onNavigate: (TopDestination) -> Unit) {
+fun HomeScreen(onOpenMovie: (Long) -> Unit, onNavigate: (TopDestination) -> Unit, onAsk: (() -> Unit)? = null) {
+    val ask = dev.ottlib.tv.ui.components.rememberAskShortcut(onAsk)
     val container = appContainer()
     val viewModel = viewModel { HomeViewModel(container.api, container.librarySync, container.hiddenTitles.keys, container.activeViewer, pickedHero = false) }
     val errors by viewModel.rowErrors.collectAsStateWithLifecycle()
@@ -73,11 +74,11 @@ fun HomeScreen(onOpenMovie: (Long) -> Unit, onNavigate: (TopDestination) -> Unit
     // No full-screen artwork behind the rows: blending it every frame kept TV GPUs (measured on a BenQ GP01) from 60 fps.
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            TopNavigation(TopDestination.Home, onNavigate)
+            TopNavigation(TopDestination.Home, onNavigate, ask = ask)
             if (errors.isNotEmpty()) {
                 val retry = remember { FocusRequester() }
                 LaunchedEffect(state is LoadState.Loaded) {
-                    if ((state as? LoadState.Loaded)?.value.isNullOrEmpty()) retry.tryRequestFocus()
+                    if (ask?.returning != true && (state as? LoadState.Loaded)?.value.isNullOrEmpty()) retry.tryRequestFocus()
                 }
                 androidx.tv.material3.OutlinedButton(onClick = viewModel::load, modifier = Modifier.padding(horizontal = 32.dp).focusRequester(retry)) {
                     Text("Retry · " + errors.entries.joinToString { "${it.key} — ${it.value}" }, maxLines = 1)
@@ -87,6 +88,7 @@ fun HomeScreen(onOpenMovie: (Long) -> Unit, onNavigate: (TopDestination) -> Unit
                 LoadState.Loading -> LoadingMessage()
                 is LoadState.Failed -> ErrorMessage(current.message) { viewModel.load() }
                 is LoadState.Loaded -> if (current.value.isEmpty()) {
+                    LaunchedEffect(ask?.focus) { if (errors.isEmpty()) ask?.focus?.tryRequestFocus() }
                     if (errors.isEmpty()) EmptyMessage("Your library is empty.\nAdd folders and run a scan from the Ottlib web app.")
                 } else {
                     var focused by remember { mutableStateOf<FocusTarget?>(null) }
@@ -94,7 +96,7 @@ fun HomeScreen(onOpenMovie: (Long) -> Unit, onNavigate: (TopDestination) -> Unit
                         current.value.firstOrNull { it.key == focus.rowKey }?.items?.firstOrNull { it.id == focus.itemId }
                     }
                     HeroText(poster)
-                    HomeRows(current.value, viewModel, onOpenMovie, onFocused = { focused = it })
+                    HomeRows(current.value, viewModel, onOpenMovie, ask?.returning == true, onFocused = { focused = it })
                 }
             }
         }
@@ -103,7 +105,8 @@ fun HomeScreen(onOpenMovie: (Long) -> Unit, onNavigate: (TopDestination) -> Unit
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun HomeRows(rows: List<HomeRow>, viewModel: HomeViewModel, onOpenMovie: (Long) -> Unit, onFocused: (FocusTarget) -> Unit) {
+private fun HomeRows(rows: List<HomeRow>, viewModel: HomeViewModel, onOpenMovie: (Long) -> Unit,
+                     returningToAsk: Boolean, onFocused: (FocusTarget) -> Unit) {
     val appSequence = appContainer().playbackSequence
     val restore = remember { FocusRequester() }
     val previous = viewModel.lastFocus
@@ -162,6 +165,7 @@ private fun HomeRows(rows: List<HomeRow>, viewModel: HomeViewModel, onOpenMovie:
             row.key == previous.rowKey && row.items.any { it.id == previous.itemId }
         } } == true
         LaunchedEffect(lost) {
+            if (returningToAsk && !lost) return@LaunchedEffect
             val index = rows.indexOfFirst { it.key == target.rowKey }
             if (list.layoutInfo.visibleItemsInfo.none { it.index == index }) list.scrollToItem(index)
             repeat(8) {

@@ -15,6 +15,10 @@ My List belongs to a profile. Shared shelves belong to the library. Hiding on An
 
 The server stores Home row order and visibility, personalization, language preferences and separate autoplay choices for series and ordered shelves per profile. Defaults use the server row order, no hidden rows, personalization on, no language preference and both autoplay options on. Individual clients may offer only some of these controls. TV artwork, larger text and reduced motion are local choices. **Standard** is the default Home presentation. Try **Cinematic** in TV Settings and return to Standard if scrolling slows down.
 
+### Ask for recommendations
+
+If the owner enabled [Ask OttLib](ask-ottlib.md), open it from Home or Search. Speak or type a request, review the text and select **Send**. Open a movie while the other picks arrive. **Stop** ends the search and keeps the visible picks. For a one-off request, turn on **Private** before sending.
+
 ### Grouped Home on TV
 
 Use Left and Right to browse a row and Up and Down to move directly between rows of cards. Press OK to open a title. Press Menu or hold OK on a card to see its actions, followed by the available row actions. On an eligible shelf, choose **Play all in shelf order** to start the sequence.

@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { useAskAccess } from '../ask/context';
 
 function getTitleOriginScrollPosition(state: unknown): number | undefined {
   if (typeof state !== 'object' || state === null || !('fromLibrary' in state) || state.fromLibrary !== true || !('libraryScrollY' in state)) return undefined;
@@ -40,16 +41,23 @@ export function getLibraryRestoreScrollPosition(state: unknown): number | undefi
 }
 
 export function useBackToLibraryLabel(): string {
-  const { state } = useLocation();
+  const { state, pathname } = useLocation();
+  if (useAskAccess()?.session.anchor?.path === pathname) return 'Back to Ask OttLib';
   if (getTitleOriginShelfPath(state)) return 'Back to shelf';
   return getTitleOriginPath(state) === '/' ? 'Back to home' : 'Back to library';
 }
 
 export function useBackToLibrary(): () => void {
   const navigate = useNavigate();
-  const { state } = useLocation();
+  const { state, pathname } = useLocation();
+  const fromAsk = useAskAccess()?.session.anchor?.path === pathname;
 
   return useCallback(() => {
+    if (fromAsk) {
+      if (window.history.state?.idx > 0) navigate(-1);
+      else navigate('/ask');
+      return;
+    }
     const shelfPath = getTitleOriginShelfPath(state);
     if (shelfPath) {
       navigate(shelfPath, { state: { restoreShelfScrollY: getTitleOriginShelfScrollPosition(state) }, viewTransition: true });
@@ -61,5 +69,5 @@ export function useBackToLibrary(): () => void {
       return;
     }
     navigate(getTitleOriginPath(state), { viewTransition: true });
-  }, [navigate, state]);
+  }, [navigate, state, fromAsk]);
 }

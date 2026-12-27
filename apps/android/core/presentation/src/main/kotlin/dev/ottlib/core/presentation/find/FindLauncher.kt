@@ -39,7 +39,7 @@ class FindLauncher(
             val message = try {
                 // The server rejects a longer title or a malformed id with a 400, so trim to what it accepts.
                 handoff(FindHandoffRequest(title = title.take(MAX_TITLE), year = year, imdbId = imdbId?.takeIf { IMDB_ID.matches(it) }, mediaType = mediaType))
-                "Opened in Hashlark on ${serverName.value?.name ?: "the server PC"}."
+                "Sent to Hashlark on ${serverName.value?.name ?: "the server PC"}."
             } catch (error: CancellationException) {
                 throw error
             } catch (error: ApiException) {

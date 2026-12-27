@@ -5,6 +5,15 @@ import { isTrustedLoopback } from './loopback.js';
 const readMethods = new Set(['GET', 'HEAD', 'OPTIONS']);
 const maintenanceReadRoutes = new Set(['/api/movies/:id/relink']);
 const viewerWrites = new Set([
+  'POST /api/ask/runs',
+  'DELETE /api/ask/runs/:runId',
+  'PUT /api/ask/memory',
+  'DELETE /api/ask/memory',
+  'PATCH /api/ask/preferences',
+  'DELETE /api/ask/history',
+  'DELETE /api/ask/history/:id',
+  'PUT /api/ask/feedback',
+  'POST /api/ask/reset',
   'POST /api/movies/:id/media-grant',
   'DELETE /api/profiles/current/history',
   'PUT /api/movies/:id/activity',

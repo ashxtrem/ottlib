@@ -1,0 +1,74 @@
+{
+  "entry": {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "conversationId": "00000000-0000-4000-8000-000000000003",
+    "createdAtMs": 1780000000000,
+    "text": "I love science fiction.",
+    "libraryCount": 1,
+    "discoverCount": 1
+  },
+  "picks": [
+    {
+      "kind": "library",
+      "pickId": "00000000-0000-4000-8000-000000000004",
+      "reason": "A thoughtful first contact story.",
+      "item": {
+        "key": "00000000-0000-4000-8000-000000000001",
+        "kind": "movie",
+        "title": "Arrival",
+        "year": 2016,
+        "showKey": null,
+        "selectedSeason": null,
+        "selectedEpisode": null,
+        "seriesId": null,
+        "season": null,
+        "episode": null,
+        "provenance": "provider",
+        "posterUrl": "/media/posters/arrival.jpg",
+        "backdropUrl": "/media/backdrops/arrival-backdrop.jpg",
+        "artwork": {
+          "poster240": "/api/artwork/1/poster/240/adff7a020d4f0b1c",
+          "poster480": "/api/artwork/1/poster/480/adff7a020d4f0b1c",
+          "backdrop480": "/api/artwork/1/backdrop/480/e047db615e22bafd",
+          "backdrop960": "/api/artwork/1/backdrop/960/e047db615e22bafd",
+          "backdrop1280": "/api/artwork/1/backdrop/1280/e047db615e22bafd"
+        },
+        "overview": "A linguist is recruited to talk to visitors.",
+        "genres": [
+          "Drama",
+          "Science Fiction"
+        ],
+        "rating": 7.6,
+        "available": true,
+        "watched": false,
+        "rewatch": false,
+        "resumePositionMs": null,
+        "durationMs": 6960000,
+        "editionId": "00000000-0000-4000-8000-000000000001",
+        "movieId": 1,
+        "inList": false,
+        "versionCount": 1,
+        "directors": [],
+        "metadataIncomplete": true,
+        "requiresConfirmation": false,
+        "reason": null,
+        "canPlay": true,
+        "canMaintain": true
+      }
+    },
+    {
+      "kind": "discover",
+      "pickId": "00000000-0000-4000-8000-000000000005",
+      "reason": "Another science mystery.",
+      "suggestion": {
+        "tmdbId": "686",
+        "mediaType": "movie",
+        "title": "Contact",
+        "year": 1997,
+        "posterUrl": null,
+        "rating": 7.4,
+        "role": null
+      }
+    }
+  ]
+}

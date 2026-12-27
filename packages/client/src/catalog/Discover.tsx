@@ -2,6 +2,7 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { changeSearch, groups, searchRequest } from './searchParams';
 import { formatMediaLanguage, type MovieFilterOptions } from '@ottlib/shared';
 import { VoiceSearch } from './VoiceSearch';
+import { AskShortcut } from '../ask/AskShortcut';
 import { useRef,useState } from 'react';
 import { filterSchema, type BrowsePage, type SavedFilter } from '@ottlib/shared/catalog';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
@@ -73,7 +74,10 @@ export function Discover() {
           links.current.querySelector('a')?.focus();
         }
       }} onChange={e=>change('q',e.target.value,true)}/>
-    <VoiceSearch onText={text=>change('q',text)}/>
+    <div className="flex flex-wrap items-center gap-3 empty:hidden">
+      <VoiceSearch onText={text=>change('q',text)}/>
+      {!list && <AskShortcut compact />}
+    </div>
     <div ref={links} className="flex flex-wrap gap-3" onKeyDown={e=>{
       if(!term || !['ArrowDown','ArrowUp','Escape'].includes(e.key))return;
       const items=Array.from(e.currentTarget.querySelectorAll('a'));

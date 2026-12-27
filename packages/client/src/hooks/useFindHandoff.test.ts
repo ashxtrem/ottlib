@@ -26,7 +26,7 @@ describe('findHandoffMutationOptions', () => {
     expect(apiMock).toHaveBeenCalledWith('/api/find/handoff', { method: 'POST', body: JSON.stringify({ title: 'Arrival', year: 2016 }) });
     options.onSuccess();
     expect(show).toHaveBeenCalledWith(hashlarkOpenedMessage, 'success');
-    expect(hashlarkOpenedMessage).toBe('Opened in Hashlark on the server PC.');
+    expect(hashlarkOpenedMessage).toBe('Sent to Hashlark on the server PC.');
   });
 
   it('says Hashlark is not installed on HASHLARK_NOT_FOUND, else shows the server error', () => {

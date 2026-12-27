@@ -37,6 +37,9 @@ import { ProfileMenu } from './components/ProfileMenu';
 import { useFindMode } from './hooks/useFindMode';
 import { FindButton } from './components/FindButton';
 import { useSearchShortcut } from './hooks/useSearchShortcut';
+import { AskProvider } from './ask/AskProvider';
+import { AskPage } from './ask/AskPage';
+import { useAskAccess } from './ask/context';
 
 const floatingButtonClassName = `inline-flex h-14 w-14 items-center justify-center rounded-full bg-accent text-accent-foreground shadow-lg shadow-accent-soft/50 transition-[background-color,transform] duration-fast ease-emphasis hover:scale-105 hover:bg-accent-hover ${focusRing} ${pressable}`;
 
@@ -48,7 +51,7 @@ function FloatingNavigationButtons() {
   const canMaintain = useMaintenanceStatus().data?.canMaintain === true;
   const findMode = useFindMode();
   const isShelfDetail = /^\/shelves\/\d+$/.test(pathname);
-  const inCatalog=/^\/(catalog|titles|series|my-list|feed|rows|review|customize-home|suggested)(\/|$)/.test(pathname);
+  const inCatalog=/^\/(catalog|titles|series|my-list|feed|rows|review|customize-home|suggested|ask)(\/|$)/.test(pathname);
   const onBack = inCatalog ? ()=>window.history.state?.idx>0?navigate(-1):navigate('/') : isShelfDetail ? () => navigate('/shelves') : backToLibrary;
   const backLabel = inCatalog?'Back':isShelfDetail ? 'Back to shelves' : backToLibraryLabel;
   const back = <button type="button" onClick={onBack} aria-label={backLabel} title={backLabel} className={`${floatingButtonClassName} animate-pop-in`}><BackIcon /><span className="sr-only">{backLabel}</span></button>;
@@ -77,7 +80,7 @@ function SectionLinks() {
 /** The full-screen player sits outside the header layout but inside the access-PIN and profile gates. */
 export function App() {
   useMaintenanceRecheck();
-  return <PinGate><ProfileGate><Routes><Route path="/watch/:id" element={<WatchPage />} /><Route path="*" element={<HeaderLayout />} /></Routes></ProfileGate></PinGate>;
+  return <PinGate><ProfileGate><AskProvider><Routes><Route path="/watch/:id" element={<WatchPage />} /><Route path="*" element={<HeaderLayout />} /></Routes></AskProvider></ProfileGate></PinGate>;
 }
 
 function CatalogueRoutes() {
@@ -137,6 +140,7 @@ function RestrictedSession() {
 
 function Sections({restricted}:{restricted:boolean}) {
   const {caps,owner,catalog}=useCapabilities();
+  const ask = useAskAccess();
   const { pathname } = useLocation();
   useSearchShortcut();
   const scrollSentinel = useRef<HTMLDivElement>(null);
@@ -168,6 +172,7 @@ function Sections({restricted}:{restricted:boolean}) {
     {!restricted && <ScanRefresh/>}
     <main className={`mx-auto max-w-7xl pt-6 pb-[calc(6rem+env(safe-area-inset-bottom))] ${gutters}`}>
     <Routes>
+    {!restricted && ask?.canAsk && <Route path="/ask" element={<AskPage key={ask.session.key} />} />}
     {caps?.features.history===1 && <Route path="/history" element={<HistoryPage/>}/>}
     {caps?.features.pairing===1 && <Route path="/remote" element={<Remote/>}/>}
     {owner && caps?.features.kids===1 && <Route path="/kids" element={<Policies/>}/>}

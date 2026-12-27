@@ -37,7 +37,9 @@ fun <T> ChoiceDialog(title: String, choices: List<Choice<T>>, selected: T, onSel
         Surface(shape = RoundedCornerShape(16.dp), colors = SurfaceDefaults.colors(containerColor = OttlibColors.Surface)) {
             Column(Modifier.width(520.dp).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(title, style = MaterialTheme.typography.headlineSmall, color = OttlibColors.Foreground)
-                LazyColumn(Modifier.heightIn(max = 480.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                LazyColumn(Modifier.heightIn(max = 480.dp),
+                    state = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = selectedIndex),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     itemsIndexed(choices) { index, choice ->
                         ListItem(
                             selected = index == selectedIndex,

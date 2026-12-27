@@ -24,6 +24,7 @@ import dev.ottlib.core.network.DeviceIdInterceptor
 import dev.ottlib.core.network.OttlibApi
 import dev.ottlib.core.network.ProfileSessionInterceptor
 import dev.ottlib.core.network.WatchViewer
+import dev.ottlib.core.presentation.ask.AskRuns
 import dev.ottlib.core.player.OttlibPlayerFactory
 import dev.ottlib.core.presentation.sync.LibrarySync
 import dev.ottlib.core.presentation.find.FindLauncher
@@ -73,13 +74,18 @@ class AppContainer(
     private val permissionRevision = MutableStateFlow(0L)
     fun refreshMaintenance() { permissionRevision.update { it + 1 } }
     val canMaintain = MutableStateFlow(false)
+    /** A profile clearing Ask history also retires its in-memory conversation under a child screen. */
+    internal val askResets = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 4)
+    internal val askRuns = AskRuns()
 
     val httpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .addInterceptor { chain ->
             chain.proceed(chain.request()).also { response ->
-                if (response.code == 403 && response.request.url.encodedPath !in setOf("/api/maintenance/status", "/api/capabilities")) {
+                val path = response.request.url.encodedPath
+                if (response.code == 403 && !path.startsWith("/api/ask/") &&
+                    path !in setOf("/api/maintenance/status", "/api/capabilities")) {
                     canMaintain.value = false
                     refreshMaintenance()
                 }
@@ -104,7 +110,10 @@ class AppContainer(
      */
     val profileSession = ProfileSession(
         profileTokens,
-        ProfileAccess(api::profiles, api::selectProfile, api::deselectProfile, api::profileMe),
+        ProfileAccess(api::profiles, api::selectProfile, deselect = {
+            api.watchViewer()?.let { askRuns.beforeDeselect(it) }
+            api.deselectProfile()
+        }, me = api::profileMe),
         { connection.activeServer.value },
         { withContext(Dispatchers.IO) { progressPublisher.clear() } },
     )

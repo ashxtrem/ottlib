@@ -30,6 +30,10 @@ Leave the launcher window open; closing it stops the server. To change the port 
 
 **Firewall:** allow the server (Node.js) through your firewall for private networks, including inbound UDP so the TV and phone apps can discover it automatically.
 
+### Optional recommendations
+
+For [Ask OttLib](ask-ottlib.md), install and sign in to a supported CLI under the server's OS account. Open **Settings → AI recommendations** as the owner to verify the provider and enable access. Clients only need their usual OttLib connection.
+
 ### Upgrading
 
 1. Finish playback and sync pending saves. In **Settings → Backups**, choose **Back up now** and check the new entry. Back up video files separately.

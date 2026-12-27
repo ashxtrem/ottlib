@@ -18,6 +18,15 @@ class ContractFixturesTest {
     private val fixtures = File(requireNotNull(System.getProperty("contract.fixtures")) { "contract.fixtures system property is not set" })
 
     private val serializers: Map<String, KSerializer<*>> = mapOf(
+        "ask-settings" to AskSettingsResponse.serializer(),
+        "ask-provider" to AskProviderInfo.serializer(),
+        "ask-status" to AskStatus.serializer(),
+        "ask-run" to AskRun.serializer(),
+        "ask-events" to ListSerializer(AskEvent.serializer()),
+        "ask-memory" to AskMemory.serializer(),
+        "ask-preferences" to AskPreferences.serializer(),
+        "ask-history" to AskHistory.serializer(),
+        "ask-detail" to AskHistoryDetail.serializer(),
         "catalog-file" to CatalogFile.serializer(),
         "history" to History.serializer(),
         "markers" to Markers.serializer(),

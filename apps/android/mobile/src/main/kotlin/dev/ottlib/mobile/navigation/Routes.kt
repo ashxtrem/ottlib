@@ -7,6 +7,8 @@ object Routes {
     const val HOME = "home"
     const val LIBRARY = "library"
     const val SEARCH = "search"
+    const val ASK = "ask"
+    const val ASK_SETTINGS = "ask-settings"
     const val SETTINGS = "settings"
     const val HIDDEN = "hidden"
     const val PROFILES = "profiles"

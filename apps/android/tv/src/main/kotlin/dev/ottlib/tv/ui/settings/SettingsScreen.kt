@@ -40,7 +40,9 @@ import dev.ottlib.tv.ui.profiles.rememberSwitchProfileFocus
 private enum class SettingsDialog { Audio, Subtitles, SkipBack, SkipForward, Picture, AutoPlay }
 
 @Composable
-fun SettingsScreen(catalogNav: dev.ottlib.core.presentation.catalog.CatalogNavigation, onNavigate: (TopDestination) -> Unit, onOpenHidden: () -> Unit, onChangeServer: () -> Unit) {
+fun SettingsScreen(catalogNav: dev.ottlib.core.presentation.catalog.CatalogNavigation, onNavigate: (TopDestination) -> Unit,
+                   onOpenHidden: () -> Unit, onChangeServer: () -> Unit, onAskSettings: (() -> Unit)?) {
+    val ask = dev.ottlib.tv.ui.components.rememberAskShortcut(onAskSettings)
     val container = appContainer()
     val session by container.catalogSession.collectAsStateWithLifecycle()
     val viewModel = viewModel { SettingsViewModel(container.connection, container.playbackPreferences, container.api, container.deviceIdentity, session?.restricted == true) }
@@ -76,8 +78,10 @@ fun SettingsScreen(catalogNav: dev.ottlib.core.presentation.catalog.CatalogNavig
                 trailingContent = { Text(if (options.large) "On" else "Off") })
             ListItem(selected = false, onClick = options::changeMotion, headlineContent = { Text(stringResource(dev.ottlib.tv.R.string.browse_reduce_motion)) },
                 trailingContent = { Text(if (options.reduced) "On" else "Off") })
-            androidx.compose.runtime.LaunchedEffect(Unit) { first.requestFocus() }
+            androidx.compose.runtime.LaunchedEffect(Unit) { if (ask?.returning != true) first.requestFocus() }
             ProfileSettingsSection(switchFocus)
+            if (ask != null) ListItem(selected = false, onClick = ask.open, modifier = Modifier.focusRequester(ask.focus),
+                headlineContent = { Text(stringResource(dev.ottlib.core.presentation.R.string.ask_settings)) })
             if (container.canMaintain.collectAsStateWithLifecycle().value) dev.ottlib.tv.ui.components.LibrarySyncButton()
             else Text(stringResource(dev.ottlib.tv.R.string.browse_maintenance_pc), color = OttlibColors.Muted)
             dev.ottlib.tv.ui.components.UpdateBanner(Modifier.padding(vertical = 4.dp))
