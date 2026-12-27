@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { get, type IncomingMessage } from 'node:http';
 import { createInterface } from 'node:readline';
-import { Readable } from 'node:stream';
 import { unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
@@ -20,13 +20,18 @@ it('flushes a verified card over a real socket before the provider completes, th
   const url = await app.listen({ host: '127.0.0.1', port: 0 });
   await enable();
   const run = await start();
-  const response = await fetch(url + '/api/ask/runs/' + run.runId + '/events?after=0', { headers, signal: AbortSignal.timeout(5000) });
-  expect(response.headers.get('content-type')).toContain('application/x-ndjson');
-  expect(response.headers.get('cache-control')).toContain('no-store');
-  const reader = Readable.fromWeb(response.body! as Parameters<typeof Readable.fromWeb>[0]);
+  // Use a single socket. A pooled fetch can open a replacement connection
+  // when we deliberately disconnect mid-stream, delaying app.close().
+  let response: IncomingMessage | undefined;
   let last = 0;
   try {
-    for await (const line of createInterface({ input: reader })) {
+    response = await new Promise<IncomingMessage>((resolve, reject) => {
+      get(url + '/api/ask/runs/' + run.runId + '/events?after=0',
+        { headers, agent: false, signal: AbortSignal.timeout(5000) }, resolve).on('error', reject);
+    });
+    expect(response.headers['content-type']).toContain('application/x-ndjson');
+    expect(response.headers['cache-control']).toContain('no-store');
+    for await (const line of createInterface({ input: response })) {
       const event = askEventSchema.parse(JSON.parse(line));
       expect(event.seq).toBe(++last);
       if (event.kind === 'library') {
@@ -34,9 +39,11 @@ it('flushes a verified card over a real socket before the provider completes, th
         break;
       }
     }
-    reader.destroy();
     expect(last).toBe(4);
-  } finally { delayed.release(); }
+  } finally {
+    response?.destroy();
+    delayed.release();
+  }
   const rest = await finish(run.runId, headers, last);
   expect(rest[0]).toMatchObject({ kind: 'library', seq: last + 1 });
   expect(rest.filter(r => r.kind === 'finished')).toHaveLength(1);

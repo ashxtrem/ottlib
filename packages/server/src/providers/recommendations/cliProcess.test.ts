@@ -1,4 +1,4 @@
-import { access } from 'node:fs/promises';
+import { access, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isAbsolute, relative } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -147,7 +147,20 @@ describe('private bounded pipes', () => {
       expect(pid).toBeGreaterThan(1);
       controller.abort();
       await cli.close();
-      expect(() => process.kill(pid, 0)).toThrow();
+      // We can wait on the direct child, but the OS reaps its orphaned child.
+      // Linux still answers kill(pid, 0) while that process is a zombie.
+      await vi.waitFor(async () => {
+        if (process.platform !== 'linux') {
+          expect(() => process.kill(pid, 0)).toThrow();
+          return;
+        }
+        try {
+          const stat = await readFile(`/proc/${pid}/stat`, 'utf8');
+          expect(stat[stat.lastIndexOf(')') + 2]).toMatch(/^[ZX]$/);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        }
+      });
     } finally { await cli.close(); }
   });
 
