@@ -30,7 +30,11 @@ export const oldVideoCodecs = ['MPEG-4', 'MPEG-2', 'MPEG2VIDEO', 'XVID', 'VC1', 
 /** Heights a preferred resolution needs; mirrors the buckets of `formatResolution`. */
 export const preferredResolutionMinimumHeight = { '2160p': 2160, '1080p': 1080, '720p': 720 } as const;
 export const upgradeCandidateLimit = 200;
-export const releaseTags = new RegExp(`${releaseQualityTagPatterns.resolution.source}|${releaseQualityTagPatterns.source.source}|${releaseQualityTagPatterns.codec.source}|\\b(?:aac|dts|atmos|truehd|dual[ .-]?audio|multi|proper|repack|extended|unrated|limited)\\b`, 'gi');
+export const releaseTags = new RegExp(`${releaseQualityTagPatterns.resolution.source}|${releaseQualityTagPatterns.source.source}|${releaseQualityTagPatterns.codec.source}|\\b(?:aac|dts|atmos|truehd|dual[ .-]?audio|uhd|hdr(?:10)?|h 26[45])\\b`, 'i');
+// These can be title words too. Only treat them as evidence after a possible year.
+export const releaseNotes = /^(?:multi|proper|repack|extended|unrated|limited|remastered|eng subs)\b/i;
+export const trackMetadata = /\s+-\s+\S+\s+(?=\d{4}\s+eng\s+subs\b)/i;
+export const releaseYearLowerBound = 1888;
 export const episodeTags = /\b(?:s\d{1,2}\s?e\d{1,3}|\d{1,2}x\d{2,3}|season\s?\d{1,2}(?:\s?episode\s?\d{1,3})?|episode\s?\d{1,3})\b/gi;
 export const releaseYearUpperBoundOffset = 1;
 /** A title added within this many days (and unwatched) carries the "new" mark. */

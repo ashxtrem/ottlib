@@ -38,6 +38,10 @@ export class TmdbProvider implements MetadataProvider {
 
   public async searchCandidates(title: string, year?: number, limit = 5): Promise<MetadataCandidate[]> {
     const [movies, shows] = await Promise.all([this.searchByType(title, year, 'movie'), this.searchByType(title, year, 'tv')]);
+    if (year && movies.length === 0 && shows.length === 0) {
+      // A filename year can be part of the title. Retry once without a filter or score bonus.
+      return this.searchCandidates(title, undefined, limit);
+    }
     return [...movies, ...shows].sort((a, b) => b.score - a.score).slice(0, limit);
   }
 
