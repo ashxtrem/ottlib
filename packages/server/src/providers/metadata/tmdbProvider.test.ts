@@ -27,6 +27,60 @@ function movieDetails() {
 
 afterEach(() => vi.unstubAllGlobals());
 
+describe('TmdbProvider search', () => {
+  it('retries an empty year search without either filter or a year bonus', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ results: [] }))
+      .mockResolvedValueOnce(jsonResponse({ results: [] }))
+      .mockResolvedValueOnce(jsonResponse({ results: [{ id: 1, title: '1917', release_date: '2019-12-25' }] }))
+      .mockResolvedValueOnce(jsonResponse({ results: [{ id: 2, name: '1917 Series', first_air_date: '2020-01-01' }] }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const candidates = await new TmdbProvider('key').searchCandidates('1917', 1917, 1);
+    expect(candidates).toEqual([{ id: '1', title: '1917', year: 2019, score: 0.75, mediaType: 'movie' }]);
+    const urls = fetchMock.mock.calls.map(([url]) => new URL(url));
+    expect(urls).toHaveLength(4);
+    expect(urls[0].searchParams.get('year')).toBe('1917');
+    expect(urls[1].searchParams.get('first_air_date_year')).toBe('1917');
+    for (const url of urls.slice(2)) {
+      expect(url.searchParams.get('query')).toBe('1917');
+      expect(url.searchParams.has('year')).toBe(false);
+      expect(url.searchParams.has('first_air_date_year')).toBe(false);
+    }
+  });
+
+  it('keeps a TV hit without broadening the movie search', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ results: [] }))
+      .mockResolvedValueOnce(jsonResponse({ results: [{ id: 1, name: 'Fargo', first_air_date: '2014-04-15' }] }));
+    vi.stubGlobal('fetch', fetchMock);
+    const matches = await new TmdbProvider('key').searchCandidates('Fargo', 2014);
+    expect(matches[0]).toMatchObject({ mediaType: 'tv', score: 1 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not repeat an empty search without a year', async () => {
+    const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(jsonResponse({ results: [] })));
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(new TmdbProvider('key').searchCandidates('Unknown')).resolves.toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops after one empty retry', async () => {
+    const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(jsonResponse({ results: [] })));
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(new TmdbProvider('key').searchCandidates('Unknown', 2010)).resolves.toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it('propagates a failed year search without retrying', async () => {
+    const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(jsonResponse({}, 401)));
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(new TmdbProvider('key').searchCandidates('Fargo', 2014)).rejects.toThrow('TMDb search failed (401)');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('TmdbProvider extras', () => {
   it('asks for images and videos and maps cast photos, logo, collection and trailer', async () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse(movieDetails()));
